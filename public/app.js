@@ -1,0 +1,1815 @@
+'use strict';
+
+/* =========================================================
+   자소서 작업실 — 클라이언트
+   ========================================================= */
+
+// ---------- 유틸 ----------
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const fmt = (n) => Number(n || 0).toLocaleString('ko-KR');
+const pad = (n) => String(n).padStart(2, '0');
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+function fmtTime(t) {
+  if (!t) return '';
+  const d = new Date(t), now = new Date();
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) return `오늘 ${hm}`;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `어제 ${hm}`;
+  return `${d.getFullYear() !== now.getFullYear() ? d.getFullYear() + '. ' : ''}${d.getMonth() + 1}. ${d.getDate()}. ${hm}`;
+}
+
+function fmtDeadline(s) {
+  if (!s) return '';
+  const d = new Date(s);
+  if (isNaN(d)) return s;
+  const days = ['일', '월', '화', '수', '목', '금', '토'];
+  const time = s.includes('T') ? ` ${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 (${days[d.getDay()]})${time}`;
+}
+
+function dday(deadline) {
+  if (!deadline) return null;
+  const d = new Date(deadline);
+  if (isNaN(d)) return null;
+  const a = new Date(); a.setHours(0, 0, 0, 0);
+  const b = new Date(d); b.setHours(0, 0, 0, 0);
+  const diff = Math.round((b - a) / 86400000);
+  return {
+    diff,
+    label: diff === 0 ? 'D-DAY' : diff > 0 ? `D-${diff}` : `D+${-diff}`,
+    cls: diff < 0 ? 'past' : diff <= 3 ? 'urgent' : diff <= 7 ? 'soon' : '',
+  };
+}
+
+function opt(value, label, cur) {
+  return `<option value="${esc(value)}"${String(value) === String(cur) ? ' selected' : ''}>${esc(label)}</option>`;
+}
+
+function download(name, text, type = 'text/plain;charset=utf-8') {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function toast(msg, kind = '') {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.className = `show ${kind}`;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.className = ''; }, 2200);
+}
+
+async function api(method, url, body) {
+  const r = await fetch('/api' + url, {
+    method,
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).error || msg; } catch { /* noop */ }
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+const store = {
+  get(k, fb) { try { const v = localStorage.getItem(k); return v == null ? fb : JSON.parse(v); } catch { return fb; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* noop */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* noop */ } },
+};
+
+// ---------- 분량 계산 ----------
+const DEFAULT_LIMIT = { unit: 'bytes', min: 0, max: 1000, enc: 'utf8', nl: 1 };
+const UNIT_LABEL = { bytes: '바이트', chars: '자', charsNoSpace: '자' };
+const UNIT_NAME = { bytes: '바이트', chars: '글자 (공백 포함)', charsNoSpace: '글자 (공백 제외)' };
+
+function normText(t) { return String(t || '').replace(/\r\n?/g, '\n'); }
+
+function byteLen(text, enc = 'utf8', nl = 1) {
+  let b = 0;
+  for (const ch of normText(text)) {
+    if (ch === '\n') { b += Number(nl) || 1; continue; }
+    const c = ch.codePointAt(0);
+    if (enc === 'euckr') b += c < 0x80 ? 1 : 2;
+    else b += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
+  return b;
+}
+
+function charLen(text) { return [...normText(text)].length; }
+function charLenNoSpace(text) { return [...normText(text).replace(/\s/g, '')].length; }
+
+function measure(text, L = DEFAULT_LIMIT) {
+  if (L.unit === 'chars') return charLen(text);
+  if (L.unit === 'charsNoSpace') return charLenNoSpace(text);
+  return byteLen(text, L.enc, L.nl);
+}
+
+function meterState(v, L) {
+  const max = Number(L.max) || 0, min = Number(L.min) || 0;
+  if (v === 0) return 'empty';
+  if (max && v > max) return 'over';
+  if (min && v < min) return 'under';
+  return 'ok';
+}
+
+function limitText(L) {
+  const u = UNIT_LABEL[L.unit] || '';
+  const parts = [];
+  if (L.min) parts.push(`최소 ${fmt(L.min)}`);
+  if (L.max) parts.push(`최대 ${fmt(L.max)}${u}`);
+  let s = parts.join(' · ') || '제한 없음';
+  if (L.unit === 'bytes') s += ` (한글 ${L.enc === 'euckr' ? 2 : 3}B)`;
+  else if (L.unit === 'charsNoSpace') s += ' (공백 제외)';
+  return s;
+}
+
+// ---------- 상수 ----------
+const Q_STATUS = { todo: '작성 전', draft: '초안', revise: '퇴고 중', done: '완료' };
+const P_STATUS = { writing: '작성 중', submitted: '제출 완료', passed: '서류 합격', failed: '불합격', hold: '보류' };
+const SNAP_TYPE = { auto: '자동', manual: '직접 저장', guard: '보호 보관', restore: '복원 직전' };
+
+// ---------- 상태 ----------
+const S = {
+  projects: [],
+  materials: [],
+  route: { view: 'home' },
+  current: null, // { pid, qid }
+  dirty: new Set(), // 저장 안 된 지원서 id
+  matDirty: false,
+  edited: new Set(), // 이번 세션에 수정한 'pid/qid' (벗어날 때 기록 남김)
+  history: null,
+  historyKey: null,
+  saveState: 'saved',
+  lastSaved: null,
+  saveError: '',
+  matFilter: { q: '', tag: '' },
+  sideMatQuery: '',
+  searchQuery: '',
+  dataDir: '',
+  prefs: Object.assign({ font: 'sans', size: 17, lastQ: {}, tab: 'memo', theme: 'light', layout: {}, navHidden: false, sideHidden: false }, store.get('prefs', {})),
+};
+
+function applyTheme() {
+  document.documentElement.dataset.theme = S.prefs.theme === 'dark' ? 'dark' : 'light';
+}
+applyTheme();
+
+function savePrefs() { store.set('prefs', S.prefs); }
+
+// ---------- 패널 너비 · 접기 ----------
+// 왼쪽 메뉴(nav), 문항 목록(ql), 오른쪽 패널(side). 너비는 prefs.layout에 저장, 비어 있으면 기본값.
+const PANELS = {
+  nav: { def: 232, min: 180, max: 360, rail: 44, hide: 'navHidden', collapseAt: 120 },
+  ql: { def: 220, def1280: 200, min: 150, max: 420 },
+  side: { def: 340, def1280: 300, min: 260, max: 760, rail: 40, hide: 'sideHidden', collapseAt: 180 },
+};
+const EDITOR_MIN = 420; // 글 쓰는 칸은 최소 이만큼 남김
+const ICON_PANEL_L = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg>';
+const ICON_PANEL_R = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></svg>';
+
+function panelWidth(k) {
+  const P = PANELS[k];
+  if (P.hide && S.prefs[P.hide]) return P.rail;
+  return S.prefs.layout[k] || (P.def1280 && window.innerWidth <= 1280 ? P.def1280 : P.def);
+}
+
+// 실제로 적용할 너비: 창이 좁으면 편집 칸이 EDITOR_MIN 아래로 줄지 않게 오른쪽 패널 → 문항 목록 순으로 줄임
+function layoutWidths() {
+  const vw = window.innerWidth;
+  const w = { nav: panelWidth('nav'), ql: panelWidth('ql'), side: panelWidth('side') };
+  const sideBeside = vw > 1080 && S.route?.view === 'project';
+  let over = w.nav + w.ql + (sideBeside ? w.side : 0) + EDITOR_MIN - vw;
+  if (over > 0 && sideBeside && !S.prefs.sideHidden) { const d = Math.max(0, Math.min(over, w.side - PANELS.side.min)); w.side -= d; over -= d; }
+  if (over > 0) { const d = Math.max(0, Math.min(over, w.ql - PANELS.ql.min)); w.ql -= d; }
+  return w;
+}
+
+function applyLayout() {
+  const b = document.body.classList, st = document.documentElement.style;
+  b.toggle('nav-hidden', !!S.prefs.navHidden);
+  b.toggle('side-hidden', !!S.prefs.sideHidden);
+  const w = layoutWidths();
+  st.setProperty('--nav-w', w.nav + 'px');
+  st.setProperty('--ql-w', w.ql + 'px');
+  st.setProperty('--side-w', w.side + 'px');
+}
+
+function togglePanel(k, show = !!S.prefs[PANELS[k].hide]) {
+  const key = PANELS[k].hide;
+  if (!!S.prefs[key] === !show) return;
+  S.prefs[key] = !show;
+  savePrefs();
+  applyLayout();
+  if (k === 'nav') { renderNav(); setSaveState(S.saveState); } else renderSide();
+}
+
+// 손잡이 끌기: 포인터 캡처 + requestAnimationFrame으로 CSS 변수만 바꿈(다시 그리지 않음)
+let rzDrag = null, rzFrame = 0;
+const scheduleLayout = () => { if (!rzFrame) rzFrame = requestAnimationFrame(() => { rzFrame = 0; applyLayout(); }); };
+
+function rzMax(k) {
+  const vw = window.innerWidth, w = layoutWidths();
+  if (k === 'nav') return Math.min(PANELS.nav.max, vw - 600);
+  if (k === 'ql') return Math.min(PANELS.ql.max, vw - w.nav - (vw > 1080 ? w.side : 0) - EDITOR_MIN);
+  return Math.min(PANELS.side.max, vw - w.nav - w.ql - EDITOR_MIN);
+}
+
+function rzSet(k, raw) {
+  const P = PANELS[k];
+  if (P.hide) {
+    const collapse = raw < P.collapseAt;
+    if (collapse !== !!S.prefs[P.hide]) {
+      S.prefs[P.hide] = collapse;
+      if (k === 'nav') { renderNav(); setSaveState(S.saveState); } else renderSide();
+    }
+    if (collapse) { scheduleLayout(); return; }
+  }
+  S.prefs.layout[k] = Math.round(Math.max(P.min, Math.min(Math.max(P.min, rzMax(k)), raw)));
+  scheduleLayout();
+}
+
+document.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('.rz');
+  if (!h || e.button !== 0) return;
+  e.preventDefault();
+  const k = h.dataset.rz;
+  rzDrag = { k, h, id: e.pointerId, x: e.clientX, w0: layoutWidths()[k], dir: k === 'side' ? -1 : 1 };
+  h.setPointerCapture(e.pointerId);
+  h.classList.add('active');
+  document.body.classList.add('rz-dragging');
+});
+document.addEventListener('pointermove', (e) => {
+  if (!rzDrag || e.pointerId !== rzDrag.id) return;
+  rzSet(rzDrag.k, rzDrag.w0 + rzDrag.dir * (e.clientX - rzDrag.x));
+});
+function rzEnd(e) {
+  if (!rzDrag || e.pointerId !== rzDrag.id) return;
+  const { k, h, w0 } = rzDrag;
+  rzDrag = null;
+  h.classList.remove('active');
+  document.body.classList.remove('rz-dragging');
+  // 끌어서 접었으면 펼칠 때 원래 너비로 돌아오게
+  if (PANELS[k].hide && S.prefs[PANELS[k].hide]) S.prefs.layout[k] = w0;
+  savePrefs();
+  applyLayout();
+}
+document.addEventListener('pointerup', rzEnd);
+document.addEventListener('pointercancel', rzEnd);
+document.addEventListener('dblclick', (e) => {
+  const h = e.target.closest('.rz');
+  if (!h) return;
+  delete S.prefs.layout[h.dataset.rz];
+  savePrefs();
+  applyLayout();
+});
+// 키보드: 손잡이에 포커스 두고 ←/→ (Shift는 크게), Home=기본값
+document.addEventListener('keydown', (e) => {
+  const h = e.target.closest?.('.rz');
+  if (!h) return;
+  const k = h.dataset.rz;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    const step = (e.shiftKey ? 64 : 16) * (e.key === 'ArrowRight' ? 1 : -1) * (k === 'side' ? -1 : 1);
+    S.prefs.layout[k] = layoutWidths()[k];
+    rzSet(k, S.prefs.layout[k] + step);
+    savePrefs();
+  } else if (e.key === 'Home') {
+    e.preventDefault();
+    delete S.prefs.layout[k];
+    savePrefs();
+    applyLayout();
+  }
+});
+window.addEventListener('resize', scheduleLayout);
+// 처음 열 때 저장된 너비로 곧장 그림 (펼쳐지는 애니메이션 없이)
+document.body.classList.add('no-anim');
+applyLayout();
+requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('no-anim')));
+const findProject = (id) => S.projects.find((p) => p.id === id);
+const curProject = () => (S.current ? findProject(S.current.pid) : null);
+const curQuestion = () => {
+  const p = curProject();
+  return p && S.current.qid ? p.questions.find((q) => q.id === S.current.qid) : null;
+};
+
+function normalizeQuestion(q, defLimit) {
+  return {
+    id: q.id || uid(),
+    title: q.title || '',
+    prompt: q.prompt || '',
+    content: q.content || '',
+    memo: q.memo || '',
+    status: q.status || 'todo',
+    materialIds: Array.isArray(q.materialIds) ? q.materialIds : [],
+    limit: { ...DEFAULT_LIMIT, ...(defLimit || {}), ...(q.limit || {}) },
+    updatedAt: q.updatedAt || 0,
+  };
+}
+
+function normalizeProject(p) {
+  p.name = p.name || '이름 없는 지원서';
+  p.role = p.role || '';
+  p.deadline = p.deadline || '';
+  p.url = p.url || '';
+  p.memo = p.memo || '';
+  p.status = p.status || 'writing';
+  p.defaultLimit = { ...DEFAULT_LIMIT, ...(p.defaultLimit || {}) };
+  p.questions = (p.questions || []).map((q) => normalizeQuestion(q, p.defaultLimit));
+  return p;
+}
+
+function sortProjects(list) {
+  const active = (p) => p.status === 'writing' || p.status === 'hold';
+  return [...list].sort((a, b) => {
+    if (active(a) !== active(b)) return active(a) ? -1 : 1;
+    if (active(a)) {
+      const da = a.deadline ? new Date(a.deadline).getTime() : Infinity;
+      const db = b.deadline ? new Date(b.deadline).getTime() : Infinity;
+      if (da !== db) return da - db;
+    }
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
+}
+
+// ---------- 저장 ----------
+let saveTimer = null;
+let saveChain = Promise.resolve();
+let matTimer = null;
+
+function markDirty(p) {
+  if (!p) return;
+  S.dirty.add(p.id);
+  store.set('draft:' + p.id, { t: Date.now(), project: p });
+  setSaveState('dirty');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 800);
+}
+
+function saveNow() {
+  clearTimeout(saveTimer);
+  saveChain = saveChain.then(doSave, doSave);
+  return saveChain;
+}
+
+async function doSave() {
+  if (!S.dirty.size) return;
+  setSaveState('saving');
+  const ids = [...S.dirty];
+  S.dirty.clear();
+  let failed = false;
+  for (const id of ids) {
+    const p = findProject(id);
+    if (!p) continue;
+    try {
+      const saved = await api('PUT', '/projects/' + id, p);
+      p.updatedAt = saved.updatedAt;
+      if (!S.dirty.has(id)) store.del('draft:' + id);
+    } catch (e) {
+      failed = true;
+      S.dirty.add(id);
+      S.saveError = e.message;
+    }
+  }
+  if (failed) {
+    setSaveState('error');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, 5000);
+  } else if (S.dirty.size) {
+    setSaveState('dirty');
+  } else {
+    S.lastSaved = Date.now();
+    setSaveState('saved');
+  }
+}
+
+function markMatDirty() {
+  S.matDirty = true;
+  setSaveState('dirty');
+  clearTimeout(matTimer);
+  matTimer = setTimeout(saveMaterials, 800);
+}
+
+async function saveMaterials() {
+  clearTimeout(matTimer);
+  if (!S.matDirty) return;
+  S.matDirty = false;
+  setSaveState('saving');
+  try {
+    await api('PUT', '/materials', S.materials);
+    S.lastSaved = Date.now();
+    setSaveState(S.dirty.size ? 'dirty' : 'saved');
+  } catch (e) {
+    S.matDirty = true;
+    S.saveError = e.message;
+    setSaveState('error');
+    matTimer = setTimeout(saveMaterials, 5000);
+  }
+}
+
+function saveAll() { return Promise.all([saveNow(), saveMaterials()]); }
+
+function setSaveState(st) {
+  S.saveState = st;
+  const d = S.lastSaved ? new Date(S.lastSaved) : null;
+  const text = {
+    dirty: '수정 중…',
+    saving: '저장 중…',
+    saved: d ? `저장됨 ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` : '저장됨',
+    error: '저장 실패 · 재시도 중',
+  }[st];
+  for (const el of $$('.save-ind')) {
+    el.textContent = text;
+    el.dataset.state = st;
+    el.title = st === 'error' ? `${S.saveError}\n브라우저에 임시본이 보관되어 있습니다. 서버(node server.js)가 켜져 있는지 확인하세요.` : '';
+  }
+}
+
+// 문항을 벗어날 때(다른 문항/화면 이동) 작성 세션 기록 남기기
+async function leaveCurrent() {
+  const c = S.current;
+  if (!c || !c.qid) return;
+  await saveNow();
+  const key = `${c.pid}/${c.qid}`;
+  if (!S.edited.has(key)) return;
+  S.edited.delete(key);
+  const q = findProject(c.pid)?.questions.find((x) => x.id === c.qid);
+  if (q) api('POST', `/projects/${c.pid}/history/${c.qid}`, { type: 'auto', content: q.content }).catch(() => {});
+}
+
+window.addEventListener('beforeunload', (e) => {
+  const c = S.current;
+  if (c?.qid && S.edited.has(`${c.pid}/${c.qid}`)) {
+    const q = curQuestion();
+    if (q) navigator.sendBeacon(`/api/projects/${c.pid}/history/${c.qid}`, new Blob([JSON.stringify({ type: 'auto', content: q.content })], { type: 'application/json' }));
+  }
+  if (S.dirty.size || S.matDirty) {
+    for (const id of S.dirty) {
+      const p = findProject(id);
+      if (p) navigator.sendBeacon('/api/projects/' + id, new Blob([JSON.stringify(p)], { type: 'application/json' }));
+    }
+    if (S.matDirty) navigator.sendBeacon('/api/materials', new Blob([JSON.stringify(S.materials)], { type: 'application/json' }));
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveAll();
+});
+
+// ---------- 라우팅 ----------
+async function route() {
+  await leaveCurrent();
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === 'p' && parts[1]) S.route = { view: 'project', pid: parts[1], qid: parts[2] };
+  else if (parts[0] === 'materials') S.route = { view: 'materials', mid: parts[1] };
+  else if (parts[0] === 'search') S.route = { view: 'search' };
+  else S.route = { view: 'home' };
+  document.body.classList.remove('focus');
+  render();
+  $('#main').scrollTop = 0;
+}
+
+function render() {
+  const v = S.route.view;
+  if (v !== 'project') S.current = null;
+  applyLayout();
+  if (v === 'project') renderProject();
+  else if (v === 'materials') renderMaterials();
+  else if (v === 'search') renderSearch();
+  else renderHome();
+  renderNav();
+  setSaveState(S.saveState);
+}
+
+// ---------- 사이드 내비 ----------
+function renderNav() {
+  const v = S.route.view;
+  if (S.prefs.navHidden) {
+    $('#nav').innerHTML = `
+    <div class="nav-rail">
+      <button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 펼치기 (Ctrl+B)" aria-label="메뉴 펼치기">${ICON_PANEL_L}</button>
+      <a href="#/" class="rail-link ${v === 'home' ? 'active' : ''}" title="홈">홈</a>
+      <a href="#/materials" class="rail-link ${v === 'materials' ? 'active' : ''}" title="소재 창고">소재</a>
+      <a href="#/search" class="rail-link ${v === 'search' ? 'active' : ''}" title="답변 검색">검색</a>
+      <span class="save-ind"></span>
+    </div>`;
+    return;
+  }
+  const ps = sortProjects(S.projects);
+  $('#nav').innerHTML = `
+    <div class="brand-row">
+      <a class="brand" href="#/"><span class="logo" aria-hidden="true"></span>자소서 작업실</a>
+      <button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 접기 (Ctrl+B)" aria-label="메뉴 접기">${ICON_PANEL_L}</button>
+    </div>
+    <nav class="nav-links">
+      <a href="#/" class="${v === 'home' ? 'active' : ''}">홈</a>
+      <a href="#/materials" class="${v === 'materials' ? 'active' : ''}">소재 창고 <span class="count">${S.materials.length}</span></a>
+      <a href="#/search" class="${v === 'search' ? 'active' : ''}">답변 검색</a>
+    </nav>
+    <div class="nav-sec"><span>지원서</span><button class="icon-btn" data-act="new-project" title="새 지원서" aria-label="새 지원서">+</button></div>
+    <div class="nav-projects">
+      ${ps.map((p) => {
+        const dd = p.status === 'writing' ? dday(p.deadline) : null;
+        return `<a href="#/p/${p.id}" class="navproj ${S.route.pid === p.id ? 'active' : ''} ${p.status !== 'writing' ? 'inactive' : ''}">
+          <span class="np-name">${esc(p.name)}</span>
+          ${dd ? `<span class="dd ${dd.cls}">${dd.label}</span>` : p.status !== 'writing' ? `<span class="np-st">${P_STATUS[p.status]}</span>` : ''}
+        </a>`;
+      }).join('') || '<p class="nav-empty">아직 지원서가 없습니다.</p>'}
+    </div>
+    <div class="nav-foot">
+      <span class="save-ind"></span>
+      <button class="link-btn" data-act="export-all" title="모든 지원서와 소재를 JSON 파일 하나로 내려받습니다">전체 백업 내려받기</button>
+      <button class="link-btn" data-act="show-info">데이터 위치</button>
+      <button class="link-btn" data-act="theme-toggle">${S.prefs.theme === 'dark' ? '밝은 화면으로' : '다크 모드'}</button>
+    </div>`;
+}
+
+// ---------- 홈 ----------
+function questionDone(q) {
+  return q.status === 'done';
+}
+
+function renderHome() {
+  const ps = sortProjects(S.projects);
+  const recent = S.projects
+    .flatMap((p) => p.questions.map((q, i) => ({ p, q, i })))
+    .filter((x) => x.q.updatedAt && x.q.content)
+    .sort((a, b) => b.q.updatedAt - a.q.updatedAt)
+    .slice(0, 6);
+  const mats = [...S.materials].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 5);
+
+  $('#main').innerHTML = `
+  <div class="page home">
+    <header class="page-head">
+      <div>
+        <h1>자소서 작업실</h1>
+        <p class="muted">쓰는 동안 자동 저장되고, 수정본은 문항별로 계속 기록됩니다.</p>
+      </div>
+      <button class="btn primary" data-act="new-project">+ 새 지원서</button>
+    </header>
+
+    ${ps.length ? `
+    <section>
+      <h3 class="sec-title">지원서</h3>
+      <div class="pcards">${ps.map(projectCard).join('')}</div>
+    </section>` : `
+    <section class="hero-empty">
+      <h2>첫 지원서를 만들어 보세요</h2>
+      <p>기관 이름과 문항을 붙여넣으면 문항이 자동으로 나뉘고, 분량 기준(바이트/글자)도 문항마다 맞출 수 있습니다.</p>
+      <button class="btn primary" data-act="new-project">+ 새 지원서</button>
+    </section>`}
+
+    <div class="home-grid">
+      <section class="panel">
+        <h3 class="sec-title">최근 작성</h3>
+        ${recent.length ? `<ul class="plain-list">${recent.map(({ p, q, i }) => `
+          <li><a href="#/p/${p.id}/${q.id}">
+            <span class="pl-main">${i + 1}. ${esc(q.title || '제목 없음')}</span>
+            <span class="pl-sub">${esc(p.name)} · ${fmtTime(q.updatedAt)}</span>
+          </a></li>`).join('')}</ul>` : '<p class="muted small">아직 작성한 답변이 없습니다.</p>'}
+      </section>
+      <section class="panel">
+        <h3 class="sec-title">소재 창고 <a class="sec-link" href="#/materials">전체 보기</a></h3>
+        ${mats.length ? `<ul class="plain-list">${mats.map((m) => `
+          <li><a href="#/materials/${m.id}">
+            <span class="pl-main">${esc(m.title || '제목 없는 소재')}</span>
+            <span class="pl-sub">${esc([m.period, (m.tags || []).map((t) => '#' + t).join(' ')].filter(Boolean).join(' · ')) || '&nbsp;'}</span>
+          </a></li>`).join('')}</ul>` : `<p class="muted small">경험·에피소드를 미리 정리해 두면 문항마다 골라 쓰고, 어디에 썼는지 추적할 수 있습니다.</p>
+          <button class="btn" data-act="new-material">+ 첫 소재 정리하기</button>`}
+      </section>
+    </div>
+  </div>`;
+}
+
+function projectCard(p) {
+  const dd = p.status === 'writing' ? dday(p.deadline) : null;
+  const done = p.questions.filter(questionDone).length;
+  return `<a class="pcard" href="#/p/${p.id}">
+    <div class="pc-top">
+      <span class="pstatus ps-${p.status}">${P_STATUS[p.status]}</span>
+      ${dd ? `<span class="dd ${dd.cls}">${dd.label}</span>` : ''}
+    </div>
+    <div class="pc-name">${esc(p.name)}</div>
+    <div class="pc-role">${esc(p.role) || '&nbsp;'}</div>
+    <div class="pc-bars">${p.questions.map((q) => {
+      const v = measure(q.content, q.limit), max = Number(q.limit.max) || 0;
+      const w = max ? Math.min(100, (v / max) * 100) : v ? 100 : 0;
+      return `<span class="pc-bar" title="${esc(q.title)}"><i class="st-${meterState(v, q.limit)}" style="width:${w}%"></i></span>`;
+    }).join('')}</div>
+    <div class="pc-foot">
+      <span>완료 ${done}/${p.questions.length}</span>
+      <span>${p.deadline ? fmtDeadline(p.deadline) + ' 마감' : fmtTime(p.updatedAt)}</span>
+    </div>
+  </a>`;
+}
+
+// ---------- 지원서 화면 ----------
+function renderProject() {
+  const p = findProject(S.route.pid);
+  if (!p) {
+    $('#main').innerHTML = `<div class="page"><p>지원서를 찾을 수 없습니다. <a href="#/">홈으로</a></p></div>`;
+    S.current = null;
+    return;
+  }
+  let q = p.questions.find((x) => x.id === S.route.qid)
+    || p.questions.find((x) => x.id === S.prefs.lastQ[p.id])
+    || p.questions[0];
+  if (q && q.id !== S.route.qid) {
+    S.route.qid = q.id;
+    history.replaceState(null, '', `#/p/${p.id}/${q.id}`);
+  }
+  if (q) { S.prefs.lastQ[p.id] = q.id; savePrefs(); }
+  S.current = { pid: p.id, qid: q ? q.id : null };
+
+  const dd = p.status === 'writing' ? dday(p.deadline) : null;
+  const draft = store.get('draft:' + p.id, null);
+  const showDraft = draft && draft.t > (p.updatedAt || 0) + 2000 && !S.dirty.has(p.id);
+  const qi = q ? p.questions.indexOf(q) : -1;
+
+  $('#main').innerHTML = `
+  <div class="proj">
+    <header class="proj-head">
+      <div class="ph-title">
+        <div class="eyebrow">${esc(p.role) || '지원 직종 미입력'}</div>
+        <h1>${esc(p.name)}</h1>
+      </div>
+      <div class="ph-meta">
+        ${dd ? `<span class="dd big ${dd.cls}">${dd.label}</span>` : ''}
+        ${p.deadline ? `<span class="muted small">${fmtDeadline(p.deadline)} 마감</span>` : ''}
+        <select class="chip-select" data-change="p.status" aria-label="지원서 상태">
+          ${Object.entries(P_STATUS).map(([k, v]) => opt(k, v, p.status)).join('')}
+        </select>
+      </div>
+      <div class="ph-actions">
+        ${p.url ? `<a class="btn ghost" href="${esc(p.url)}" target="_blank" rel="noopener">지원 페이지 ↗</a>` : ''}
+        <button class="btn ghost" data-act="export-project">텍스트로 내보내기</button>
+        <button class="btn ghost" data-act="project-settings">지원서 설정</button>
+      </div>
+    </header>
+    ${showDraft ? `
+    <div class="banner warn">
+      <span>이 브라우저에 서버보다 최신인 임시 저장본이 있습니다 (${fmtTime(draft.t)}). 저장 중 서버가 꺼졌던 것 같습니다.</span>
+      <span><button class="btn small" data-act="draft-restore">임시본 복구</button> <button class="btn small ghost" data-act="draft-discard">무시</button></span>
+    </div>` : ''}
+    <div class="proj-body ${q ? '' : 'no-q'}">
+      <nav class="qlist" aria-label="문항 목록">
+        ${p.questions.map((x, i) => qItemHtml(p, x, i)).join('')}
+        <button class="btn ghost small add-q" data-act="add-question">+ 문항 추가</button>
+      </nav>
+      <div class="rz" data-rz="ql" role="separator" aria-orientation="vertical" aria-label="문항 목록 너비 조절" tabindex="0" title="끌어서 너비 조절 · 두 번 클릭하면 기본값"></div>
+      ${q ? `
+      <section class="editor">
+        <div class="q-head">
+          <div class="q-top">
+            <span class="q-badge">${qi + 1}번 문항</span>
+            <select class="chip-select small" data-change="q.status" aria-label="문항 상태">
+              ${Object.entries(Q_STATUS).map(([k, v]) => opt(k, v, q.status)).join('')}
+            </select>
+            <span class="q-limit">${esc(limitText(q.limit))}</span>
+            <button class="link-btn" data-act="question-settings">문항 설정</button>
+          </div>
+          <h2 class="q-title">${esc(q.title || '제목 없음')}</h2>
+          ${q.prompt ? `<p class="q-prompt">${esc(q.prompt)}</p>` : ''}
+        </div>
+        <div class="meter" id="meter">
+          <div class="meter-row">
+            <div class="meter-main"><strong id="m-val">0</strong><span id="m-max"></span></div>
+            <span id="m-state" class="m-state"></span>
+          </div>
+          <div class="meter-bar"><i id="m-fill"></i><b id="m-min" title="최소 분량"></b></div>
+          <div class="meter-sub" id="m-sub"></div>
+        </div>
+        <textarea id="ed" data-bind="content" spellcheck="false" placeholder="여기에 작성하세요. 자동으로 저장되고, 수정본이 계속 기록됩니다."></textarea>
+        <div class="ed-foot">
+          <div class="ed-tools">
+            <button class="tool" data-act="copy-answer" title="제출용으로 본문 복사">본문 복사</button>
+            <button class="tool" data-act="checkpoint" title="지금 상태를 이름 붙은 버전으로 저장 (Ctrl+S)">버전 저장</button>
+            <button class="tool" data-act="focus" title="집중 모드 (Esc로 해제)">집중 모드</button>
+            <span class="sep"></span>
+            <button class="tool" data-act="font-toggle" title="본문 글꼴 바꾸기">${S.prefs.font === 'serif' ? '명조' : '고딕'}</button>
+            <button class="tool" data-act="font-size" data-d="-1" aria-label="글자 작게">가−</button>
+            <button class="tool" data-act="font-size" data-d="1" aria-label="글자 크게">가+</button>
+          </div>
+          <span class="save-ind"></span>
+        </div>
+      </section>
+      <div class="rz" data-rz="side" role="separator" aria-orientation="vertical" aria-label="오른쪽 패널 너비 조절" tabindex="0" title="끌어서 너비 조절 · 끝까지 밀면 접힘 · 두 번 클릭하면 기본값"></div>
+      <aside class="side" id="side"></aside>` : `
+      <section class="editor empty-q">
+        <p>문항이 없습니다.</p>
+        <button class="btn primary" data-act="add-question">+ 문항 추가</button>
+      </section>`}
+    </div>
+  </div>`;
+
+  if (q) {
+    const ed = $('#ed');
+    ed.value = q.content;
+    applyEditorPrefs();
+    updateCounter();
+    renderSide();
+  }
+}
+
+function qItemHtml(p, q, i) {
+  const v = measure(q.content, q.limit), max = Number(q.limit.max) || 0;
+  const w = max ? Math.min(100, (v / max) * 100) : v ? 100 : 0;
+  const st = meterState(v, q.limit);
+  return `<a class="qitem ${S.current?.qid === q.id ? 'active' : ''}" href="#/p/${p.id}/${q.id}" data-qid="${q.id}">
+    <span class="qn">${i + 1}</span>
+    <span class="qbody">
+      <span class="qt">${esc(q.title || '제목 없음')}</span>
+      <span class="qmeter">
+        <span class="qbar"><i class="st-${st}" style="width:${w}%"></i></span>
+        <span class="qcount st-${st}">${fmt(v)}${max ? '/' + fmt(max) : ''}</span>
+      </span>
+    </span>
+    <span class="qstatus qs-${q.status}" title="${Q_STATUS[q.status]}"></span>
+  </a>`;
+}
+
+function updateQItem(p, q) {
+  const el = $(`.qitem[data-qid="${q.id}"]`);
+  if (!el) return;
+  const i = p.questions.indexOf(q);
+  const tmp = document.createElement('div');
+  tmp.innerHTML = qItemHtml(p, q, i);
+  el.replaceWith(tmp.firstElementChild);
+}
+
+function applyEditorPrefs() {
+  const ed = $('#ed');
+  if (!ed) return;
+  ed.classList.toggle('serif', S.prefs.font === 'serif');
+  ed.style.fontSize = S.prefs.size + 'px';
+}
+
+function updateCounter() {
+  const q = curQuestion();
+  if (!q || !$('#m-val')) return;
+  const L = q.limit;
+  const v = measure(q.content, L);
+  const max = Number(L.max) || 0, min = Number(L.min) || 0;
+  const st = meterState(v, L);
+  $('#m-val').textContent = fmt(v);
+  $('#m-max').textContent = max ? ` / ${fmt(max)} ${UNIT_LABEL[L.unit]}` : ` ${UNIT_LABEL[L.unit]}`;
+  const stateEl = $('#m-state');
+  stateEl.className = `m-state st-${st}`;
+  const perChar = L.unit === 'bytes' ? (L.enc === 'euckr' ? 2 : 3) : 1;
+  stateEl.textContent = {
+    empty: min ? `최소 ${fmt(min)}${UNIT_LABEL[L.unit]}` : '',
+    over: `${fmt(v - max)}${UNIT_LABEL[L.unit]} 초과`,
+    under: `최소까지 ${fmt(min - v)}${UNIT_LABEL[L.unit]}`,
+    ok: max ? `${fmt(max - v)}${UNIT_LABEL[L.unit]} 남음${L.unit === 'bytes' ? ` · 한글 약 ${fmt(Math.floor((max - v) / perChar))}자` : ''}` : '',
+  }[st];
+  const fill = $('#m-fill');
+  fill.style.width = (max ? Math.min(100, (v / max) * 100) : 0) + '%';
+  fill.className = `st-${st}`;
+  const minEl = $('#m-min');
+  minEl.style.display = min && max ? '' : 'none';
+  if (min && max) minEl.style.left = Math.min(100, (min / max) * 100) + '%';
+  const t = q.content;
+  $('#m-sub').innerHTML = [
+    `공백 포함 <b>${fmt(charLen(t))}</b>자`,
+    `공백 제외 <b>${fmt(charLenNoSpace(t))}</b>자`,
+    `UTF-8 <b>${fmt(byteLen(t, 'utf8', L.nl))}</b>B`,
+    `EUC-KR <b>${fmt(byteLen(t, 'euckr', L.nl))}</b>B`,
+  ].join('<span class="dot">·</span>');
+}
+
+// ---------- 오른쪽 패널 ----------
+const TABS = { memo: '메모', mat: '소재', hist: '수정 기록', check: '점검' };
+
+function renderSide() {
+  const side = $('#side');
+  if (!side) return;
+  if (!TABS[S.prefs.tab]) S.prefs.tab = 'memo';
+  if (S.prefs.sideHidden) {
+    side.innerHTML = `
+    <div class="side-rail">
+      <button class="icon-btn panel-btn" data-act="toggle-side" title="패널 펼치기 (Ctrl+\\)" aria-label="오른쪽 패널 펼치기">${ICON_PANEL_R}</button>
+      ${Object.entries(TABS).map(([k, v]) => `<button class="rail-tab ${S.prefs.tab === k ? 'active' : ''}" data-act="side-open" data-tab="${k}" title="${v} 열기">${v}</button>`).join('')}
+    </div>`;
+    return;
+  }
+  side.innerHTML = `
+    <div class="tabs" role="tablist">
+      ${Object.entries(TABS).map(([k, v]) => `<button role="tab" class="tab ${S.prefs.tab === k ? 'active' : ''}" data-act="tab" data-tab="${k}">${v}${k === 'mat' ? matCountBadge() : ''}</button>`).join('')}
+      <button class="icon-btn panel-btn" data-act="toggle-side" title="패널 접기 (Ctrl+\\)" aria-label="오른쪽 패널 접기">${ICON_PANEL_R}</button>
+    </div>
+    <div class="tab-body" id="tab-body"></div>`;
+  renderTabBody();
+}
+
+function matCountBadge() {
+  const q = curQuestion();
+  const n = q ? q.materialIds.filter((id) => S.materials.some((m) => m.id === id)).length : 0;
+  return n ? ` <span class="count">${n}</span>` : '';
+}
+
+function renderTabBody() {
+  const body = $('#tab-body');
+  if (!body) return;
+  const t = S.prefs.tab;
+  if (t === 'memo') renderMemoTab(body);
+  else if (t === 'mat') renderMatTab(body);
+  else if (t === 'hist') renderHistTab(body);
+  else if (t === 'check') renderCheckTab(body);
+}
+
+// --- 메모 탭
+function renderMemoTab(body) {
+  const p = curProject(), q = curQuestion();
+  const sim = similarQuestions(p, q);
+  body.innerHTML = `
+    <label class="field">
+      <span class="f-label">문항 메모 · 개요</span>
+      <textarea data-bind="q.memo" rows="8" placeholder="핵심 메시지, 개요, 넣을 키워드, 첨삭 받은 내용…"></textarea>
+    </label>
+    <label class="field">
+      <span class="f-label">지원서 공통 메모</span>
+      <span class="f-hint">기관 정보, 인재상, 직종 설명 등 — 이 지원서의 모든 문항에서 보입니다.</span>
+      <textarea data-bind="p.memo" rows="8" placeholder="예) 인재상, 사업 분야, 파견국 정보, 공고 핵심 문구…"></textarea>
+    </label>
+    <div class="similar">
+      <h4>다른 지원서의 비슷한 문항</h4>
+      ${sim.length ? sim.map(({ p: op, q: oq, i }) => `
+        <details class="sim">
+          <summary><span class="sim-t">${i + 1}. ${esc(oq.title)}</span><span class="sim-s">${esc(op.name)} · ${fmt(measure(oq.content, oq.limit))}${UNIT_LABEL[oq.limit.unit]}</span></summary>
+          <div class="sim-body">${esc(oq.content) || '<span class="muted">(비어 있음)</span>'}</div>
+          <div class="sim-foot"><a href="#/p/${op.id}/${oq.id}">이 문항 열기</a> <button class="link-btn" data-act="copy-text" data-pid="${op.id}" data-qid="${oq.id}">본문 복사</button></div>
+        </details>`).join('') : '<p class="muted small">제목이 비슷한 문항이 다른 지원서에 생기면 여기에 표시됩니다. 예전 답변을 다시 활용할 때 쓰세요.</p>'}
+    </div>`;
+  $('[data-bind="q.memo"]', body).value = q.memo;
+  $('[data-bind="p.memo"]', body).value = p.memo;
+}
+
+const PARTICLES = ['으로서', '으로', '에서', '에게', '까지', '부터', '이나', '하고', '하는', '하게', '하여', '해서', '로서', '은', '는', '이', '가', '을', '를', '에', '의', '로', '와', '과', '도', '만'];
+function stripParticle(w) {
+  for (const pt of PARTICLES) if (w.endsWith(pt) && w.length - pt.length >= 2) return w.slice(0, -pt.length);
+  return w;
+}
+const Q_STOP = new Set(['무엇입니까', '무엇인가요', '무엇', '대해', '대하여', '기술해', '기술하여', '주십시오', '주세요', '작성해', '작성하여', '본인', '자신', '있는', '관련', '통해', '그리고', '어떤', '인한', '또는', '위해', '경우', '바랍니다', '서술하시오', '서술해', '구체적', '구체적으로', '내용', '사례', '기술', '작성', '서술', '입니까', '있습니까', '하십시오']);
+
+function qTokens(q) {
+  const words = ((q.title || '') + ' ' + (q.prompt || '')).match(/[가-힣A-Za-z]{2,}/g) || [];
+  return new Set(words.map(stripParticle).filter((w) => w.length >= 2 && !Q_STOP.has(w)));
+}
+
+function similarQuestions(p, q) {
+  const mine = qTokens(q);
+  if (!mine.size) return [];
+  const out = [];
+  for (const op of S.projects) {
+    if (op.id === p.id) continue;
+    op.questions.forEach((oq, i) => {
+      if (!oq.content.trim()) return;
+      const theirs = qTokens(oq);
+      let score = 0;
+      for (const w of mine) if (theirs.has(w)) score++;
+      if (score) out.push({ p: op, q: oq, i, score });
+    });
+  }
+  return out.sort((a, b) => b.score - a.score || (b.q.updatedAt || 0) - (a.q.updatedAt || 0)).slice(0, 4);
+}
+
+// --- 소재 탭
+function materialUsage(mid) {
+  const uses = [];
+  for (const p of S.projects) p.questions.forEach((q, i) => { if (q.materialIds.includes(mid)) uses.push({ p, q, i }); });
+  return uses;
+}
+
+function matMatches(m, query) {
+  if (!query) return true;
+  const hay = [m.title, m.period, m.role, (m.tags || []).join(' '), m.situation, m.action, m.result, m.lesson, m.notes].join(' ').toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
+function renderMatTab(body) {
+  body.innerHTML = `
+    <div class="side-search">
+      <input id="side-mat-search" type="search" placeholder="소재 검색" value="${esc(S.sideMatQuery)}">
+      <button class="btn small" data-act="new-material" data-link="1">+ 새 소재</button>
+    </div>
+    <div id="side-mat-list"></div>`;
+  renderSideMatList();
+}
+
+function renderSideMatList() {
+  const body = $('#side-mat-list');
+  if (!body) return;
+  const p = curProject(), q = curQuestion();
+  const linked = S.materials.filter((m) => q.materialIds.includes(m.id));
+  const others = S.materials.filter((m) => !q.materialIds.includes(m.id) && matMatches(m, S.sideMatQuery));
+  const card = (m, on) => {
+    const uses = materialUsage(m.id).filter((u) => u.q.id !== q.id);
+    const sameProj = uses.filter((u) => u.p.id === p.id);
+    const otherProj = uses.filter((u) => u.p.id !== p.id);
+    return `<div class="smat ${on ? 'on' : ''}">
+      <div class="smat-head">
+        <button class="smat-toggle" data-act="toggle-mat" data-mid="${m.id}" aria-pressed="${on}" title="${on ? '이 문항에서 빼기' : '이 문항에 사용'}">${on ? '✓' : '+'}</button>
+        <div class="smat-t">
+          <div class="smat-title">${esc(m.title || '제목 없는 소재')}</div>
+          <div class="smat-meta">${esc([m.period, (m.tags || []).map((t) => '#' + t).join(' ')].filter(Boolean).join(' · '))}</div>
+          ${sameProj.length ? `<div class="smat-warn">이 지원서 ${sameProj.map((u) => u.i + 1 + '번').join(', ')}에서도 사용 중</div>` : ''}
+          ${otherProj.length ? `<div class="smat-info">다른 지원서 ${otherProj.length}곳에서 사용</div>` : ''}
+        </div>
+      </div>
+      <details class="smat-detail">
+        <summary>내용 보기</summary>
+        ${matFieldsView(m)}
+        <a class="small" href="#/materials/${m.id}">소재 창고에서 편집 →</a>
+      </details>
+    </div>`;
+  };
+  body.innerHTML = `
+    ${linked.length ? `<h4 class="side-h">이 문항에 쓰는 소재</h4>${linked.map((m) => card(m, true)).join('')}` : `<p class="muted small">이 문항에 쓸 소재를 골라 <b>+</b>로 연결하세요. 같은 지원서 안에서 소재가 겹치면 알려 줍니다.</p>`}
+    ${linked.length && others.length ? '<h4 class="side-h">다른 소재</h4>' : ''}
+    ${others.map((m) => card(m, false)).join('') || (
+      !S.materials.length ? '<p class="muted small">소재 창고가 비어 있습니다. <b>+ 새 소재</b>로 경험을 정리해 보세요.</p>'
+      : S.sideMatQuery ? '<p class="muted small">검색 결과가 없습니다.</p>' : '')}`;
+}
+
+const MAT_FIELDS = [
+  ['situation', '상황 · 배경', '언제, 어디서, 어떤 문제/과제가 있었나'],
+  ['action', '내가 한 일', '내 역할과 구체적인 행동'],
+  ['result', '결과 · 수치', '변화, 성과, 숫자로 보여줄 수 있는 것'],
+  ['lesson', '배운 점 · 연결 가치관', '이 경험이 나를 어떻게 바꿨나, 어떤 문항에 어울리나'],
+];
+
+// 편집 화면 옆 패널용: 자유 메모를 맨 위에 크게
+function matFieldsView(m) {
+  const rows = [['notes', '자유 메모'], ...MAT_FIELDS].filter(([k]) => m[k])
+    .map(([k, label]) => `<div class="mf ${k === 'notes' ? 'mf-notes' : ''}"><div class="mf-l">${label}</div><div class="mf-v">${esc(m[k])}</div></div>`);
+  return rows.join('') || '<p class="muted small">내용이 비어 있습니다.</p>';
+}
+
+// --- 수정 기록 탭
+async function renderHistTab(body) {
+  const p = curProject(), q = curQuestion();
+  const key = `${p.id}/${q.id}`;
+  body.innerHTML = `
+    <form class="hist-actions" data-form="checkpoint">
+      <input name="label" placeholder="버전 이름 (예: 첨삭 반영 전)" maxlength="100">
+      <button class="btn small primary" type="submit">버전 저장</button>
+    </form>
+    <p class="f-hint">자동 기록: 작성 중 3분마다 · 문항을 벗어날 때 · 한 번에 많이 지웠을 때 · 복원 직전</p>
+    <ol class="hist-list" id="hist-list"><li class="muted small">불러오는 중…</li></ol>`;
+  {
+    try {
+      await saveNow(); // 서버가 자동 기록을 만들었을 수 있으니 저장 후 항상 새로 불러옴
+      S.history = await api('GET', `/projects/${p.id}/history/${q.id}`);
+      S.historyKey = key;
+    } catch (e) {
+      $('#hist-list').innerHTML = `<li class="muted small">기록을 불러오지 못했습니다: ${esc(e.message)}</li>`;
+      return;
+    }
+  }
+  const list = $('#hist-list');
+  if (!list || S.historyKey !== `${curProject()?.id}/${curQuestion()?.id}`) return;
+  if (!S.history.length) {
+    list.innerHTML = '<li class="muted small">아직 기록이 없습니다. 쓰기 시작하면 자동으로 쌓입니다.</li>';
+    return;
+  }
+  list.innerHTML = S.history.map((h, idx) => {
+    const v = measure(h.content, q.limit);
+    const same = h.content === q.content;
+    return `<li><button class="hist-item" data-act="open-snap" data-idx="${idx}">
+      <span class="hi-top"><span class="hi-time">${fmtTime(h.t)}</span><span class="snap-type st-${h.type}">${SNAP_TYPE[h.type] || h.type}</span></span>
+      ${h.label ? `<span class="hi-label">${esc(h.label)}</span>` : ''}
+      <span class="hi-sub">${fmt(v)}${UNIT_LABEL[q.limit.unit]}${same ? ' · 현재와 같음' : ''} — ${esc(h.content.slice(0, 40).replace(/\s+/g, ' '))}${h.content.length > 40 ? '…' : ''}</span>
+    </button></li>`;
+  }).join('');
+}
+
+function refreshHistory() {
+  S.historyKey = null;
+  if (S.prefs.tab === 'hist') renderTabBody();
+}
+
+async function checkpoint(label = '') {
+  const p = curProject(), q = curQuestion();
+  if (!q) return;
+  await saveNow();
+  try {
+    await api('POST', `/projects/${p.id}/history/${q.id}`, { type: 'manual', label, content: q.content });
+    S.edited.delete(`${p.id}/${q.id}`);
+    toast(label ? `버전 저장됨: ${label}` : '버전 저장됨');
+    refreshHistory();
+  } catch (e) {
+    toast('버전 저장 실패: ' + e.message, 'error');
+  }
+}
+
+function openSnap(idx) {
+  const h = S.history?.[idx];
+  const q = curQuestion();
+  if (!h || !q) return;
+  const parts = diffWords(h.content, q.content);
+  const changed = parts.some((x) => x.t !== 'eq');
+  const diffHtml = parts.map((x) => x.t === 'eq' ? esc(x.s) : `<${x.t === 'del' ? 'del' : 'ins'}>${esc(x.s)}</${x.t === 'del' ? 'del' : 'ins'}>`).join('');
+  openModal(`
+    <div class="modal-head">
+      <div>
+        <h3>${fmtTime(h.t)} <span class="snap-type st-${h.type}">${SNAP_TYPE[h.type] || h.type}</span></h3>
+        ${h.label ? `<p class="muted small">${esc(h.label)}</p>` : ''}
+      </div>
+      <button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button>
+    </div>
+    <div class="seg" role="tablist">
+      <button class="seg-btn active" data-act="snap-view" data-v="diff">현재와 비교</button>
+      <button class="seg-btn" data-act="snap-view" data-v="raw">이 기록 원문</button>
+    </div>
+    <p class="f-hint snap-legend">${changed ? '<del>빨강</del> 이 기록에만 있음 · <ins>초록</ins> 현재에만 있음' : '현재 내용과 같습니다.'}</p>
+    <div class="snap-text" data-v="diff">${diffHtml || '<span class="muted">(비어 있음)</span>'}</div>
+    <div class="snap-text" data-v="raw" hidden>${esc(h.content) || '<span class="muted">(비어 있음)</span>'}</div>
+    <div class="modal-foot">
+      <span class="muted small">${fmt(measure(h.content, q.limit))} → 현재 ${fmt(measure(q.content, q.limit))} ${UNIT_LABEL[q.limit.unit]}</span>
+      <span class="grow"></span>
+      <button class="btn ghost" data-act="snap-copy" data-idx="${idx}">원문 복사</button>
+      <button class="btn primary" data-act="snap-restore" data-idx="${idx}" ${h.content === q.content ? 'disabled' : ''}>이 버전으로 복원</button>
+    </div>`, { wide: true });
+}
+
+async function restoreSnap(idx) {
+  const h = S.history?.[idx];
+  const p = curProject(), q = curQuestion();
+  if (!h || !q) return;
+  if (!confirm('현재 본문을 이 버전으로 바꿀까요?\n지금 내용은 "복원 직전" 기록으로 보관됩니다.')) return;
+  try {
+    await api('POST', `/projects/${p.id}/history/${q.id}`, { type: 'restore', label: '복원 직전 상태', content: q.content });
+  } catch (e) {
+    toast('현재 내용을 보관하지 못해 복원을 취소했습니다: ' + e.message, 'error');
+    return;
+  }
+  q.content = h.content;
+  q.updatedAt = Date.now();
+  $('#ed').value = q.content;
+  updateCounter();
+  updateQItem(p, q);
+  markDirty(p);
+  S.edited.add(`${p.id}/${q.id}`);
+  await saveNow();
+  closeModal();
+  refreshHistory();
+  toast('복원했습니다');
+}
+
+// 단어 단위 비교 (LCS)
+function diffWords(a, b) {
+  const tok = (s) => s.match(/\s+|[^\s]+/g) || [];
+  const A = tok(a), B = tok(b);
+  let start = 0;
+  while (start < A.length && start < B.length && A[start] === B[start]) start++;
+  let endA = A.length, endB = B.length;
+  while (endA > start && endB > start && A[endA - 1] === B[endB - 1]) { endA--; endB--; }
+  const a2 = A.slice(start, endA), b2 = B.slice(start, endB);
+  const n = a2.length, m = b2.length;
+  const out = [];
+  const push = (t, s) => { const last = out[out.length - 1]; if (last && last.t === t) last.s += s; else out.push({ t, s }); };
+  A.slice(0, start).forEach((s) => push('eq', s));
+  if (n * m > 4e6) {
+    a2.forEach((s) => push('del', s));
+    b2.forEach((s) => push('add', s));
+  } else {
+    const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a2[i] === b2[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      if (a2[i] === b2[j]) { push('eq', a2[i]); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) push('del', a2[i++]);
+      else push('add', b2[j++]);
+    }
+    while (i < n) push('del', a2[i++]);
+    while (j < m) push('add', b2[j++]);
+  }
+  A.slice(endA).forEach((s) => push('eq', s));
+  return out;
+}
+
+// --- 점검 탭
+const CLICHES = ['최선을 다', '열정', '어렸을 때부터', '어릴 때부터', '어릴 적부터', '라고 생각합니다', '다고 생각합니다', '많은 것을 배웠', '소중한 경험', '뜻깊은', '성장할 수 있었', '귀사', '항상', '반드시', '누구보다', '무엇보다', '계기가 되었', '깨달았습니다'];
+const WORD_STOP = new Set(['저는', '제가', '저의', '저를', '저에게', '있습니다', '했습니다', '합니다', '됩니다', '되었습니다', '있었습니다', '통해', '위해', '그리고', '하지만', '또한', '것을', '것이', '것은', '있는', '하는', '하고', '했던', '수', '등', '더', '이를', '이런', '그런', '그', '이', '및', '때', '것', '하여', '대한', '같은', '많은']);
+
+function splitSentences(t) {
+  return normText(t).split(/(?<=[.!?。…])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+}
+
+function analyze(text) {
+  const t = normText(text);
+  const paras = t.split(/\n+/).filter((s) => s.trim()).length;
+  const sents = splitSentences(t);
+  const lens = sents.map((s) => charLen(s));
+  const avg = lens.length ? Math.round(lens.reduce((a, b) => a + b, 0) / lens.length) : 0;
+  const long = sents.map((s, i) => ({ s, len: lens[i] })).filter((x) => x.len >= 90).sort((a, b) => b.len - a.len);
+  const freq = new Map();
+  for (const w of t.match(/[가-힣A-Za-z0-9]{2,}/g) || []) {
+    if (WORD_STOP.has(w)) continue;
+    const k = stripParticle(w);
+    if (k.length < 2 || WORD_STOP.has(k)) continue;
+    freq.set(k, (freq.get(k) || 0) + 1);
+  }
+  const repeated = [...freq.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  const selfRef = (t.match(/(^|[\s"'(])(저는|제가|저의|저를|저에게|나는|내가)/g) || []).length;
+  const cliches = CLICHES.map((c) => [c, t.split(c).length - 1]).filter(([, n]) => n > 0);
+  return { paras, sents: sents.length, avg, long, repeated, selfRef, cliches };
+}
+
+function renderCheckTab(body) {
+  const q = curQuestion();
+  if (!q.content.trim()) {
+    body.innerHTML = '<p class="muted small">본문을 쓰면 문장 길이, 반복 단어, 상투적 표현 등을 점검해 줍니다.</p>';
+    return;
+  }
+  const a = analyze(q.content);
+  body.innerHTML = `
+    <div class="stats">
+      <div class="stat"><b>${a.paras}</b><span>문단</span></div>
+      <div class="stat"><b>${a.sents}</b><span>문장</span></div>
+      <div class="stat ${a.avg > 70 ? 'warn' : ''}"><b>${a.avg}</b><span>평균 문장 길이(자)</span></div>
+      <div class="stat ${a.selfRef > 6 ? 'warn' : ''}"><b>${a.selfRef}</b><span>'저는/제가'</span></div>
+    </div>
+    <div class="check-sec">
+      <h4>긴 문장 <span class="muted small">90자 이상 · 누르면 본문에서 선택</span></h4>
+      ${a.long.length ? a.long.slice(0, 6).map((x) => `<button class="long-s" data-act="select-text" data-text="${esc(x.s)}"><span class="ls-len">${x.len}자</span>${esc(x.s.length > 70 ? x.s.slice(0, 70) + '…' : x.s)}</button>`).join('') : '<p class="ok small">긴 문장이 없습니다.</p>'}
+    </div>
+    <div class="check-sec">
+      <h4>반복 단어 <span class="muted small">3회 이상</span></h4>
+      ${a.repeated.length ? `<div class="chips">${a.repeated.map(([w, n]) => `<button class="chip" data-act="select-text" data-text="${esc(w)}">${esc(w)} <b>${n}</b></button>`).join('')}</div>` : '<p class="ok small">눈에 띄는 반복이 없습니다.</p>'}
+    </div>
+    <div class="check-sec">
+      <h4>상투적 표현</h4>
+      ${a.cliches.length ? `<div class="chips">${a.cliches.map(([w, n]) => `<button class="chip warn" data-act="select-text" data-text="${esc(w)}">${esc(w)} <b>${n}</b></button>`).join('')}</div><p class="f-hint">쓰면 안 되는 표현은 아니지만, 구체적인 행동·장면으로 바꾸면 더 설득력이 있습니다.</p>` : '<p class="ok small">자주 쓰이는 상투어가 보이지 않습니다.</p>'}
+    </div>`;
+}
+
+const refreshCheck = debounce(() => { if (S.prefs.tab === 'check' && curQuestion()) renderTabBody(); }, 500);
+
+function selectInEditor(text) {
+  const ed = $('#ed');
+  if (!ed || !text) return;
+  const from = ed.selectionEnd || 0;
+  let i = ed.value.indexOf(text, from);
+  if (i < 0) i = ed.value.indexOf(text);
+  if (i < 0) return;
+  ed.focus();
+  ed.setSelectionRange(i, i + text.length);
+  // 선택 위치로 스크롤
+  const before = ed.value.slice(0, i);
+  const lines = before.split('\n').length;
+  const lh = parseFloat(getComputedStyle(ed).lineHeight) || 28;
+  ed.scrollTop = Math.max(0, lines * lh - ed.clientHeight / 2);
+}
+
+// ---------- 소재 창고 화면 ----------
+function renderMaterials() {
+  const mid = S.route.mid;
+  const tags = [...new Set(S.materials.flatMap((m) => m.tags || []))].sort((a, b) => a.localeCompare(b, 'ko'));
+  if (S.matFilter.tag && !tags.includes(S.matFilter.tag)) S.matFilter.tag = '';
+  $('#main').innerHTML = `
+  <div class="mats">
+    <div class="mats-list">
+      <div class="mats-head">
+        <h1>소재 창고</h1>
+        <button class="btn primary small" data-act="new-material">+ 새 소재</button>
+      </div>
+      <input id="mat-search" type="search" placeholder="제목, 내용, 태그 검색" value="${esc(S.matFilter.q)}">
+      ${tags.length ? `<div class="chips tag-row">
+        <button class="chip ${!S.matFilter.tag ? 'active' : ''}" data-act="mat-tag" data-tag="">전체</button>
+        ${tags.map((t) => `<button class="chip ${S.matFilter.tag === t ? 'active' : ''}" data-act="mat-tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}
+      </div>` : ''}
+      <div id="mat-cards"></div>
+    </div>
+    <div class="mats-detail" id="mat-detail"></div>
+  </div>`;
+  renderMatCards();
+  renderMatDetail(mid);
+}
+
+function renderMatCards() {
+  const el = $('#mat-cards');
+  if (!el) return;
+  const list = S.materials
+    .filter((m) => (!S.matFilter.tag || (m.tags || []).includes(S.matFilter.tag)) && matMatches(m, S.matFilter.q))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  el.innerHTML = list.map((m) => matCardHtml(m)).join('') || `<p class="muted small pad">${S.materials.length ? '조건에 맞는 소재가 없습니다.' : '아직 소재가 없습니다.'}</p>`;
+}
+
+function matCardHtml(m) {
+  const n = materialUsage(m.id).length;
+  return `<a class="mcard ${S.route.mid === m.id ? 'active' : ''}" href="#/materials/${m.id}" data-mid="${m.id}">
+    <span class="mc-title">${esc(m.title || '제목 없는 소재')}</span>
+    <span class="mc-meta">${esc([m.period, m.role].filter(Boolean).join(' · ')) || '&nbsp;'}</span>
+    ${m.notes ? `<span class="mc-snip">${esc(m.notes.slice(0, 120))}</span>` : ''}
+    <span class="mc-foot"><span class="mc-tags">${(m.tags || []).map((t) => '#' + esc(t)).join(' ')}</span>${n ? `<span class="mc-use">${n}곳 사용</span>` : ''}</span>
+  </a>`;
+}
+
+function renderMatDetail(mid) {
+  const el = $('#mat-detail');
+  const m = S.materials.find((x) => x.id === mid);
+  if (!m) {
+    el.innerHTML = `
+      <div class="mat-intro">
+        <h2>경험을 미리 정리해 두는 곳</h2>
+        <p>지원서마다 같은 경험을 다시 떠올리지 않도록, 에피소드를 <b>상황 → 내가 한 일 → 결과 → 배운 점</b> 순서로 정리해 두세요.</p>
+        <ul>
+          <li>문항을 쓸 때 오른쪽 <b>소재</b> 탭에서 골라 연결합니다.</li>
+          <li>같은 지원서 안에서 한 소재를 여러 문항에 쓰면 경고가 뜹니다.</li>
+          <li>어떤 지원서·문항에 썼는지 자동으로 기록됩니다.</li>
+          <li>태그(예: 봉사, 해외, 리더십, 갈등해결)로 묶어 찾을 수 있습니다.</li>
+        </ul>
+        <button class="btn primary" data-act="new-material">+ 새 소재</button>
+      </div>`;
+    return;
+  }
+  const uses = materialUsage(m.id);
+  el.innerHTML = `
+    <div class="mat-form">
+      <input class="mat-title" data-mbind="title" placeholder="소재 제목 (한 줄 요약)" value="${esc(m.title)}">
+      <div class="mat-meta-row">
+        <label class="field"><span class="f-label">시기</span><input data-mbind="period" placeholder="예) 2023.03 – 2023.12" value="${esc(m.period)}"></label>
+        <label class="field"><span class="f-label">소속 · 역할</span><input data-mbind="role" placeholder="예) ○○ 봉사단 팀장" value="${esc(m.role)}"></label>
+        <label class="field"><span class="f-label">태그</span><input data-mbind="tags" placeholder="쉼표로 구분 — 봉사, 해외" value="${esc((m.tags || []).join(', '))}"></label>
+      </div>
+      <label class="field mat-notes">
+        <span class="f-label">자유 메모</span>
+        <span class="f-hint">생각나는 대로 전부 — 장면, 대화, 그때의 감정, 숫자, 증빙, 써먹고 싶은 문장. 정리는 나중에 아래에서 해도 됩니다.</span>
+        <textarea data-mbind="notes" data-min="340" placeholder="예) 첫 수업 날 아이 하나가 끝까지 연필을 안 잡았다. 3주째에…"></textarea>
+      </label>
+      <div class="mat-struct-head">
+        <h4>정리</h4>
+        <span class="f-hint">선택 — 문항에 옮겨 쓰기 좋게 핵심만 뽑아 두기</span>
+      </div>
+      <div class="mat-struct">
+        ${MAT_FIELDS.map(([k, label, ph]) => `
+          <label class="field"><span class="f-label">${label}</span><textarea data-mbind="${k}" rows="3" placeholder="${esc(ph)}"></textarea></label>`).join('')}
+      </div>
+      <div class="mat-uses">
+        <h4>사용한 곳</h4>
+        ${uses.length ? `<ul class="plain-list">${uses.map((u) => `<li><a href="#/p/${u.p.id}/${u.q.id}"><span class="pl-main">${u.i + 1}. ${esc(u.q.title)}</span><span class="pl-sub">${esc(u.p.name)}</span></a></li>`).join('')}</ul>` : '<p class="muted small">아직 어떤 문항에도 연결되지 않았습니다.</p>'}
+      </div>
+      <div class="mat-foot">
+        <span class="muted small">최근 수정 ${fmtTime(m.updatedAt)}</span>
+        <button class="btn ghost danger small" data-act="delete-material" data-mid="${m.id}">소재 삭제</button>
+      </div>
+    </div>`;
+  for (const k of ['notes', ...MAT_FIELDS.map(([k]) => k)]) $(`[data-mbind="${k}"]`, el).value = m[k] || '';
+  for (const ta of $$('textarea', el)) autoGrow(ta);
+}
+
+function autoGrow(ta) {
+  ta.style.height = 'auto';
+  ta.style.height = Math.max(ta.scrollHeight + 2, Number(ta.dataset.min) || 64) + 'px';
+}
+
+function newMaterial(linkToCurrent) {
+  const m = { id: uid(), title: '', period: '', role: '', tags: [], situation: '', action: '', result: '', lesson: '', notes: '', createdAt: Date.now(), updatedAt: Date.now() };
+  S.materials.unshift(m);
+  markMatDirty();
+  if (linkToCurrent) {
+    const p = curProject(), q = curQuestion();
+    if (q) { q.materialIds.push(m.id); markDirty(p); }
+  }
+  location.hash = `#/materials/${m.id}`;
+  setTimeout(() => $('.mat-title')?.focus(), 30);
+}
+
+// ---------- 답변 검색 ----------
+function renderSearch() {
+  $('#main').innerHTML = `
+  <div class="page search">
+    <header class="page-head"><div><h1>답변 검색</h1><p class="muted">모든 지원서의 문항 제목·질문·본문·메모에서 찾습니다. 예전에 쓴 문장을 다시 활용할 때 쓰세요.</p></div></header>
+    <input id="search-input" class="big-input" type="search" placeholder="예) 리더십, 봉사, 갈등" value="${esc(S.searchQuery)}" autofocus>
+    <div id="search-results"></div>
+  </div>`;
+  renderSearchResults();
+  setTimeout(() => { const i = $('#search-input'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 0);
+}
+
+function renderSearchResults() {
+  const el = $('#search-results');
+  if (!el) return;
+  const words = S.searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) {
+    const total = S.projects.reduce((n, p) => n + p.questions.filter((q) => q.content.trim()).length, 0);
+    el.innerHTML = `<p class="muted small">작성된 답변 ${total}개가 검색 대상입니다.</p>`;
+    return;
+  }
+  const res = [];
+  for (const p of S.projects) {
+    p.questions.forEach((q, i) => {
+      const hay = [q.title, q.prompt, q.content, q.memo].join('\n').toLowerCase();
+      if (words.every((w) => hay.includes(w))) res.push({ p, q, i });
+    });
+  }
+  const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi');
+  const mark = (s) => esc(s).replace(new RegExp(words.map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi'), (x) => `<mark>${x}</mark>`);
+  const snippet = (text) => {
+    re.lastIndex = 0;
+    const m = re.exec(text);
+    if (!m) return '';
+    const s = Math.max(0, m.index - 60), e = Math.min(text.length, m.index + 120);
+    return (s > 0 ? '…' : '') + text.slice(s, e).replace(/\s+/g, ' ') + (e < text.length ? '…' : '');
+  };
+  el.innerHTML = res.length ? `<p class="muted small">${res.length}개 문항</p>` + res.map(({ p, q, i }) => {
+    const snip = snippet(q.content) || snippet(q.memo) || snippet(q.prompt);
+    return `<a class="sresult" href="#/p/${p.id}/${q.id}">
+      <span class="sr-meta">${esc(p.name)} · ${i + 1}번</span>
+      <span class="sr-title">${mark(q.title || '제목 없음')}</span>
+      ${snip ? `<span class="sr-snip">${mark(snip)}</span>` : ''}
+    </a>`;
+  }).join('') : '<p class="muted">검색 결과가 없습니다.</p>';
+}
+
+// ---------- 모달 ----------
+function openModal(html, { wide = false } = {}) {
+  $('#modal-root').innerHTML = `<div class="modal-back" data-act="modal-back"><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div></div>`;
+  const first = $('#modal-root input, #modal-root textarea');
+  if (first) setTimeout(() => first.focus(), 20);
+}
+function closeModal() { $('#modal-root').innerHTML = ''; }
+
+function limitFields(L) {
+  return `
+  <div class="limit-grid">
+    <label class="field"><span class="f-label">분량 기준</span>
+      <select name="unit">${Object.entries(UNIT_NAME).map(([k, v]) => opt(k, v, L.unit)).join('')}</select></label>
+    <label class="field"><span class="f-label">최소</span><input type="number" name="min" min="0" step="1" value="${Number(L.min) || 0}"></label>
+    <label class="field"><span class="f-label">최대</span><input type="number" name="max" min="0" step="1" value="${Number(L.max) || 0}"></label>
+    <label class="field bytes-only"><span class="f-label">한글 계산</span>
+      <select name="enc">${opt('utf8', '한글 3바이트 (UTF-8)', L.enc)}${opt('euckr', '한글 2바이트 (EUC-KR)', L.enc)}</select></label>
+    <label class="field bytes-only"><span class="f-label">줄바꿈</span>
+      <select name="nl">${opt(1, '1바이트', L.nl)}${opt(2, '2바이트', L.nl)}</select></label>
+  </div>
+  <p class="f-hint">바이트 기준은 사이트마다 계산법이 다릅니다. 처음 한 번, 실제 지원 사이트에 본문을 붙여넣어 숫자가 맞는지 확인하세요. (‘한글 약 650자 = 2,000바이트’라면 한글 3바이트 방식입니다.)</p>`;
+}
+
+function fv(form, name) { return form.elements.namedItem(name); }
+
+function readLimit(form) {
+  const f = new FormData(form);
+  return {
+    unit: f.get('unit') || 'bytes',
+    min: Math.max(0, parseInt(f.get('min'), 10) || 0),
+    max: Math.max(0, parseInt(f.get('max'), 10) || 0),
+    enc: f.get('enc') || 'utf8',
+    nl: Number(f.get('nl')) || 1,
+  };
+}
+
+function syncLimitForm(form) {
+  const unit = form.querySelector('[name="unit"]')?.value;
+  for (const el of $$('.bytes-only', form)) el.style.display = unit === 'bytes' ? '' : 'none';
+}
+
+// 문항 붙여넣기 → 문항 목록
+function parseQuestions(text, defLimit) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const numRe = /^\[?\s*(?:Q|문항)?\s*(\d{1,2})\s*(?:번\s*[.)]?|[.)\]:])\s*(.*)$/i;
+  const qs = [];
+  let cur = null;
+  for (const line of lines) {
+    const m = line.match(numRe);
+    if (m) {
+      cur = { title: m[2].trim(), prompt: '' };
+      qs.push(cur);
+    } else if (cur) {
+      if (!cur.title) cur.title = line;
+      else cur.prompt += (cur.prompt ? '\n' : '') + line;
+    }
+  }
+  if (!qs.length) for (const line of lines) qs.push({ title: line, prompt: '' });
+  return qs.map((q) => {
+    const limit = { ...defLimit };
+    const lm = (q.title + ' ' + q.prompt).match(/(\d{1,2},?\d{3}|\d{2,4})\s*(자|byte|bytes|바이트)/i);
+    if (lm) {
+      limit.max = parseInt(lm[1].replace(',', ''), 10);
+      limit.unit = /자/.test(lm[2]) ? 'chars' : 'bytes';
+      if (limit.unit !== defLimit.unit) limit.min = 0;
+    }
+    return { title: q.title, prompt: q.prompt, limit };
+  });
+}
+
+function openNewProject() {
+  const L = { ...DEFAULT_LIMIT };
+  openModal(`
+    <form data-form="new-project">
+      <div class="modal-head"><h3>새 지원서</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+      <div class="mat-row">
+        <label class="field"><span class="f-label">기관 · 회사명 *</span><input name="name" required placeholder="예) KOICA 해외봉사단"></label>
+        <label class="field"><span class="f-label">지원 직종 · 분야</span><input name="role" placeholder="예) 교육 (초등교육)"></label>
+      </div>
+      <div class="mat-row">
+        <label class="field"><span class="f-label">마감</span><input name="deadline" type="datetime-local"></label>
+        <label class="field"><span class="f-label">지원 페이지 링크</span><input name="url" type="url" placeholder="https://"></label>
+      </div>
+      <label class="field"><span class="f-label">문항 붙여넣기</span>
+        <span class="f-hint">‘1번. 지원 동기’ / ‘1. …’ / ‘Q1. …’ 처럼 번호로 시작하는 줄이 문항 제목, 그 아래 줄이 질문이 됩니다. 문항에 ‘500자’, ‘1000바이트’가 적혀 있으면 그 분량을 따릅니다.</span>
+        <textarea name="questions" rows="9" placeholder="1번. 지원 동기&#10;해외봉사단에 지원하게 된 동기는 무엇입니까?&#10;2번. 삶의 전환점과 가치관&#10;…"></textarea></label>
+      <div class="parse-preview" id="np-preview"></div>
+      <h4 class="form-sub">기본 분량 기준</h4>
+      ${limitFields(L)}
+      <div class="modal-foot"><span class="grow"></span><button type="button" class="btn ghost" data-act="modal-close">취소</button><button class="btn primary" type="submit">만들기</button></div>
+    </form>`, { wide: true });
+  const form = $('[data-form="new-project"]');
+  syncLimitForm(form);
+  updateParsePreview(form);
+}
+
+function updateParsePreview(form) {
+  const el = $('#np-preview');
+  if (!el) return;
+  const qs = parseQuestions(fv(form, 'questions').value, readLimit(form));
+  if (!fv(form, 'questions').value.trim()) { el.innerHTML = '<span class="muted small">문항 없이 만들고 나중에 추가해도 됩니다.</span>'; return; }
+  el.innerHTML = `<div class="small"><b>${qs.length}개 문항</b> 인식됨</div><ol>${qs.map((q) => `<li><b>${esc(q.title)}</b>${q.prompt ? ` — <span class="muted">${esc(q.prompt)}</span>` : ''} <span class="muted small">(${esc(limitText(q.limit))})</span></li>`).join('')}</ol>`;
+}
+
+async function createProject(form) {
+  const f = new FormData(form);
+  const defaultLimit = readLimit(form);
+  const body = {
+    name: String(f.get('name') || '').trim(),
+    role: String(f.get('role') || '').trim(),
+    deadline: f.get('deadline') || '',
+    url: String(f.get('url') || '').trim(),
+    status: 'writing',
+    memo: '',
+    defaultLimit,
+    questions: parseQuestions(f.get('questions'), defaultLimit).map((q) => normalizeQuestion({ ...q, id: 'tmp' }, defaultLimit)),
+  };
+  if (!body.name) return;
+  try {
+    const p = normalizeProject(await api('POST', '/projects', body));
+    S.projects.push(p);
+    closeModal();
+    location.hash = `#/p/${p.id}`;
+    toast('지원서를 만들었습니다');
+  } catch (e) {
+    toast('만들기 실패: ' + e.message, 'error');
+  }
+}
+
+function openQuestionSettings(qid) {
+  const p = curProject();
+  const q = p.questions.find((x) => x.id === qid);
+  if (!q) return;
+  const i = p.questions.indexOf(q);
+  openModal(`
+    <form data-form="question" data-qid="${q.id}">
+      <div class="modal-head"><h3>${i + 1}번 문항 설정</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+      <label class="field"><span class="f-label">문항 제목</span><input name="title" value="${esc(q.title)}" placeholder="예) 지원 동기"></label>
+      <label class="field"><span class="f-label">질문 원문</span><textarea name="prompt" rows="3" placeholder="지원서에 적힌 질문을 그대로">${esc(q.prompt)}</textarea></label>
+      ${limitFields(q.limit)}
+      <div class="modal-foot">
+        <button type="button" class="btn ghost small" data-act="q-move" data-d="-1" ${i === 0 ? 'disabled' : ''}>↑ 위로</button>
+        <button type="button" class="btn ghost small" data-act="q-move" data-d="1" ${i === p.questions.length - 1 ? 'disabled' : ''}>↓ 아래로</button>
+        <button type="button" class="btn ghost danger small" data-act="q-delete">문항 삭제</button>
+        <span class="grow"></span>
+        <button type="button" class="btn ghost" data-act="modal-close">취소</button>
+        <button class="btn primary" type="submit">저장</button>
+      </div>
+    </form>`, { wide: true });
+  syncLimitForm($('[data-form="question"]'));
+}
+
+function openProjectSettings() {
+  const p = curProject();
+  openModal(`
+    <form data-form="project">
+      <div class="modal-head"><h3>지원서 설정</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+      <div class="mat-row">
+        <label class="field"><span class="f-label">기관 · 회사명</span><input name="name" required value="${esc(p.name)}"></label>
+        <label class="field"><span class="f-label">지원 직종 · 분야</span><input name="role" value="${esc(p.role)}"></label>
+      </div>
+      <div class="mat-row">
+        <label class="field"><span class="f-label">마감</span><input name="deadline" type="datetime-local" value="${esc(p.deadline)}"></label>
+        <label class="field"><span class="f-label">지원 페이지 링크</span><input name="url" type="url" value="${esc(p.url)}" placeholder="https://"></label>
+      </div>
+      <h4 class="form-sub">기본 분량 기준 <span class="muted small">새 문항에 적용</span></h4>
+      ${limitFields(p.defaultLimit)}
+      <label class="check"><input type="checkbox" name="applyAll"> 모든 문항의 분량 기준을 이걸로 바꾸기</label>
+      <div class="modal-foot">
+        <button type="button" class="btn ghost danger small" data-act="project-delete">지원서 삭제</button>
+        <span class="grow"></span>
+        <button type="button" class="btn ghost" data-act="modal-close">취소</button>
+        <button class="btn primary" type="submit">저장</button>
+      </div>
+    </form>`, { wide: true });
+  syncLimitForm($('[data-form="project"]'));
+}
+
+function exportProjectText(p) {
+  const lines = [];
+  lines.push(`${p.name}${p.role ? ' — ' + p.role : ''}`);
+  if (p.deadline) lines.push(`마감: ${fmtDeadline(p.deadline)}`);
+  lines.push('');
+  p.questions.forEach((q, i) => {
+    lines.push('='.repeat(40));
+    lines.push(`${i + 1}. ${q.title}`);
+    if (q.prompt) lines.push(q.prompt);
+    const v = measure(q.content, q.limit);
+    lines.push(`(${fmt(v)}${q.limit.max ? ' / ' + fmt(q.limit.max) : ''} ${UNIT_LABEL[q.limit.unit]})`);
+    lines.push('');
+    lines.push(normText(q.content));
+    lines.push('');
+  });
+  const d = new Date();
+  download(`${p.name.replace(/[\\/:*?"<>|]/g, '_')}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.txt`, lines.join('\r\n'));
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('복사했습니다');
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    toast('복사했습니다');
+  }
+}
+
+// ---------- 이벤트 ----------
+const ACTIONS = {
+  'new-project': () => openNewProject(),
+  'modal-close': () => closeModal(),
+  'modal-back': (el, e) => { if (e.target === el) closeModal(); },
+  'export-all': async () => { await saveAll(); location.href = '/api/export'; },
+  'show-info': () => openModal(`
+    <div class="modal-head"><h3>데이터 위치</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+    <p>모든 내용은 이 컴퓨터의 아래 폴더에 파일로 저장됩니다.</p>
+    <pre class="path">${esc(S.dataDir)}</pre>
+    <ul class="small">
+      <li><code>projects/</code> — 지원서별 현재 내용</li>
+      <li><code>history/</code> — 문항별 수정 기록 전부 (지우지 않고 계속 쌓임)</li>
+      <li><code>backups/날짜/</code> — 날마다 그날 마지막 상태 복사본</li>
+      <li><code>trash/</code> — 삭제한 지원서·소재</li>
+    </ul>
+    <p class="f-hint">이 폴더를 OneDrive·Google Drive 폴더 안에 두면 컴퓨터가 고장 나도 안전합니다. (서버 실행 시 JASOSEOL_DATA 환경변수로 위치 변경 가능)</p>`),
+
+  'theme-toggle': (el) => {
+    S.prefs.theme = S.prefs.theme === 'dark' ? 'light' : 'dark';
+    savePrefs();
+    applyTheme();
+    el.textContent = S.prefs.theme === 'dark' ? '밝은 화면으로' : '다크 모드';
+  },
+  tab: (el) => { S.prefs.tab = el.dataset.tab; savePrefs(); renderSide(); },
+  'side-open': (el) => { S.prefs.tab = el.dataset.tab; togglePanel('side', true); },
+  'toggle-side': () => togglePanel('side'),
+  'toggle-nav': () => togglePanel('nav'),
+  'question-settings': () => openQuestionSettings(S.current.qid),
+  'project-settings': () => openProjectSettings(),
+  'export-project': async () => { await saveNow(); exportProjectText(curProject()); },
+  'add-question': () => {
+    const p = curProject();
+    const q = normalizeQuestion({ title: `${p.questions.length + 1}번 문항`, limit: { ...p.defaultLimit } }, p.defaultLimit);
+    p.questions.push(q);
+    markDirty(p);
+    location.hash = `#/p/${p.id}/${q.id}`;
+    setTimeout(() => openQuestionSettings(q.id), 50);
+  },
+  'copy-answer': () => copyText(normText(curQuestion()?.content || '')),
+  'copy-text': (el) => {
+    const q = findProject(el.dataset.pid)?.questions.find((x) => x.id === el.dataset.qid);
+    if (q) copyText(normText(q.content));
+  },
+  checkpoint: () => {
+    S.prefs.tab = 'hist'; S.prefs.sideHidden = false; savePrefs(); applyLayout(); renderSide();
+    setTimeout(() => $('[data-form="checkpoint"] input')?.focus(), 30);
+  },
+  focus: () => { document.body.classList.toggle('focus'); $('#ed')?.focus(); },
+  'font-toggle': (el) => { S.prefs.font = S.prefs.font === 'serif' ? 'sans' : 'serif'; savePrefs(); applyEditorPrefs(); el.textContent = S.prefs.font === 'serif' ? '명조' : '고딕'; },
+  'font-size': (el) => { S.prefs.size = Math.min(24, Math.max(13, S.prefs.size + Number(el.dataset.d))); savePrefs(); applyEditorPrefs(); },
+  'draft-restore': () => {
+    const p = curProject();
+    const d = store.get('draft:' + p.id, null);
+    if (!d) return;
+    Object.assign(p, normalizeProject({ ...d.project, id: p.id }));
+    markDirty(p);
+    saveNow().then(() => { renderProject(); toast('임시본을 복구했습니다'); });
+  },
+  'draft-discard': () => { store.del('draft:' + curProject().id); renderProject(); },
+
+  'toggle-mat': (el) => {
+    const p = curProject(), q = curQuestion();
+    const mid = el.dataset.mid;
+    q.materialIds = q.materialIds.includes(mid) ? q.materialIds.filter((x) => x !== mid) : [...q.materialIds, mid];
+    markDirty(p);
+    renderSideMatList();
+    const badge = $('.tab[data-tab="mat"]');
+    if (badge) badge.innerHTML = TABS.mat + matCountBadge();
+  },
+  'new-material': (el) => newMaterial(el.dataset.link === '1'),
+  'mat-tag': (el) => { S.matFilter.tag = el.dataset.tag; renderMaterials(); },
+  'delete-material': (el) => {
+    const m = S.materials.find((x) => x.id === el.dataset.mid);
+    if (!m) return;
+    const uses = materialUsage(m.id);
+    if (!confirm(`'${m.title || '제목 없는 소재'}'를 삭제할까요?${uses.length ? `\n${uses.length}개 문항과의 연결도 풀립니다.` : ''}\n(삭제한 소재는 data/trash에 보관됩니다)`)) return;
+    S.materials = S.materials.filter((x) => x.id !== m.id);
+    for (const u of uses) { u.q.materialIds = u.q.materialIds.filter((x) => x !== m.id); markDirty(u.p); }
+    markMatDirty();
+    location.hash = '#/materials';
+  },
+
+  'open-snap': (el) => openSnap(Number(el.dataset.idx)),
+  'snap-view': (el) => {
+    for (const b of $$('.seg-btn')) b.classList.toggle('active', b === el);
+    for (const t of $$('.snap-text')) t.hidden = t.dataset.v !== el.dataset.v;
+    $('.snap-legend').style.visibility = el.dataset.v === 'diff' ? '' : 'hidden';
+  },
+  'snap-copy': (el) => copyText(S.history[Number(el.dataset.idx)].content),
+  'snap-restore': (el) => restoreSnap(Number(el.dataset.idx)),
+  'select-text': (el) => selectInEditor(el.dataset.text),
+
+  'q-move': (el) => {
+    const p = curProject();
+    const qid = el.closest('form').dataset.qid;
+    const i = p.questions.findIndex((x) => x.id === qid);
+    const j = i + Number(el.dataset.d);
+    if (j < 0 || j >= p.questions.length) return;
+    [p.questions[i], p.questions[j]] = [p.questions[j], p.questions[i]];
+    markDirty(p);
+    renderProject();
+    openQuestionSettings(qid);
+  },
+  'q-delete': (el) => {
+    const p = curProject();
+    const qid = el.closest('form').dataset.qid;
+    const q = p.questions.find((x) => x.id === qid);
+    if (!confirm(`'${q.title}' 문항을 삭제할까요?${q.content.trim() ? '\n작성한 본문은 수정 기록에 보관됩니다.' : ''}`)) return;
+    S.edited.delete(`${p.id}/${qid}`);
+    p.questions = p.questions.filter((x) => x.id !== qid);
+    markDirty(p);
+    closeModal();
+    S.current = { pid: p.id, qid: null };
+    location.hash = `#/p/${p.id}`;
+    if (S.route.qid !== qid) renderProject();
+  },
+  'project-delete': async () => {
+    const p = curProject();
+    if (!confirm(`'${p.name}' 지원서를 삭제할까요?\n파일은 data/trash 폴더로 옮겨지고, 수정 기록은 남습니다.`)) return;
+    await saveNow();
+    try {
+      await api('DELETE', '/projects/' + p.id);
+      S.projects = S.projects.filter((x) => x.id !== p.id);
+      store.del('draft:' + p.id);
+      S.current = null;
+      closeModal();
+      location.hash = '#/';
+      toast('삭제했습니다');
+    } catch (e) {
+      toast('삭제 실패: ' + e.message, 'error');
+    }
+  },
+};
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const fn = ACTIONS[el.dataset.act];
+  if (fn) {
+    if (el.tagName === 'BUTTON') e.preventDefault();
+    fn(el, e);
+  }
+});
+
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  const b = el.dataset.bind;
+  if (b) {
+    const p = curProject(), q = curQuestion();
+    if (!p) return;
+    if (b === 'content' && q) {
+      q.content = el.value;
+      q.updatedAt = Date.now();
+      if (q.status === 'todo' && q.content.trim()) {
+        q.status = 'draft';
+        const sel = $('[data-change="q.status"]');
+        if (sel) sel.value = 'draft';
+      }
+      S.edited.add(`${p.id}/${q.id}`);
+      updateCounter();
+      updateQItem(p, q);
+      refreshCheck();
+    } else if (b === 'q.memo' && q) q.memo = el.value;
+    else if (b === 'p.memo') p.memo = el.value;
+    markDirty(p);
+    return;
+  }
+  const mb = el.dataset.mbind;
+  if (mb) {
+    const m = S.materials.find((x) => x.id === S.route.mid);
+    if (!m) return;
+    if (mb === 'tags') m.tags = el.value.split(/[,，#]/).map((s) => s.trim()).filter(Boolean);
+    else m[mb] = el.value;
+    m.updatedAt = Date.now();
+    if (el.tagName === 'TEXTAREA') autoGrow(el);
+    const card = $(`.mcard[data-mid="${m.id}"]`);
+    if (card) { const tmp = document.createElement('div'); tmp.innerHTML = matCardHtml(m); card.replaceWith(tmp.firstElementChild); }
+    markMatDirty();
+    return;
+  }
+  if (el.id === 'mat-search') { S.matFilter.q = el.value; renderMatCards(); }
+  else if (el.id === 'side-mat-search') {
+    S.sideMatQuery = el.value;
+    renderSideMatList();
+  } else if (el.id === 'search-input') { S.searchQuery = el.value; renderSearchResults(); }
+  else if (el.closest('[data-form="new-project"]')) updateParsePreview(el.closest('form'));
+});
+
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  const c = el.dataset.change;
+  if (c) {
+    const p = curProject(), q = curQuestion();
+    if (c === 'p.status' && p) { p.status = el.value; markDirty(p); renderNav(); }
+    if (c === 'q.status' && q) { q.status = el.value; markDirty(p); updateQItem(p, q); }
+  }
+  if (el.name === 'unit') syncLimitForm(el.closest('form'));
+  if (el.closest('[data-form="new-project"]')) updateParsePreview(el.closest('form'));
+});
+
+document.addEventListener('submit', (e) => {
+  const form = e.target;
+  const kind = form.dataset.form;
+  if (!kind) return;
+  e.preventDefault();
+  if (kind === 'new-project') createProject(form);
+  else if (kind === 'checkpoint') { checkpoint(fv(form, 'label').value.trim()); form.reset(); }
+  else if (kind === 'question') {
+    const p = curProject();
+    const q = p.questions.find((x) => x.id === form.dataset.qid);
+    if (!q) return;
+    q.title = fv(form, 'title').value.trim();
+    q.prompt = fv(form, 'prompt').value.trim();
+    q.limit = readLimit(form);
+    markDirty(p);
+    closeModal();
+    renderProject();
+  } else if (kind === 'project') {
+    const p = curProject();
+    p.name = fv(form, 'name').value.trim() || p.name;
+    p.role = fv(form, 'role').value.trim();
+    p.deadline = fv(form, 'deadline').value;
+    p.url = fv(form, 'url').value.trim();
+    p.defaultLimit = readLimit(form);
+    if (fv(form, 'applyAll').checked) for (const q of p.questions) q.limit = { ...p.defaultLimit };
+    markDirty(p);
+    closeModal();
+    render();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (S.route.view === 'project' && curQuestion() && !$('#modal-root').children.length) checkpoint('');
+    else saveAll().then(() => toast('저장했습니다'));
+    return;
+  }
+  // Ctrl+B: 왼쪽 메뉴, Ctrl+\: 오른쪽 패널 접기/펼치기
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !$('#modal-root').children.length) {
+    if (e.key.toLowerCase() === 'b') { e.preventDefault(); togglePanel('nav'); return; }
+    if (e.key === '\\' || e.code === 'Backslash') { e.preventDefault(); togglePanel('side'); return; }
+  }
+  if (e.key === 'Escape') {
+    if ($('#modal-root').children.length) closeModal();
+    else if (document.body.classList.contains('focus')) document.body.classList.remove('focus');
+  }
+});
+
+window.addEventListener('hashchange', route);
+
+// ---------- 시작 ----------
+async function init() {
+  try {
+    const [projects, materials, info] = await Promise.all([api('GET', '/projects'), api('GET', '/materials'), api('GET', '/info')]);
+    S.projects = projects.map(normalizeProject);
+    S.materials = materials;
+    S.dataDir = info.dataDir;
+  } catch (e) {
+    $('#main').innerHTML = `<div class="page"><h1>서버에 연결할 수 없습니다</h1><p>터미널에서 <code>node server.js</code>(또는 start.bat)를 실행한 뒤 새로고침하세요.</p><p class="muted small">${esc(e.message)}</p></div>`;
+    return;
+  }
+  route();
+}
+
+init();
