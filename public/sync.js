@@ -43,9 +43,10 @@ const syncAgo = (t) => {
 function syncCardHTML() {
   const s = S.sync;
   if (!s || !s.on) {
-    return `<button class="sync-card off" data-act="sync" title="노트북 등 다른 컴퓨터와 같은 데이터를 씁니다">
+    // 연결 전: '연결 안 됨' 표시 (아래 '저장됨'은 이 컴퓨터에만 저장됐다는 뜻)
+    return `<button class="sync-card off" data-act="sync" title="아직 연결 안 됨 · 이 컴퓨터에만 저장돼요.\n눌러서 노트북 등 다른 컴퓨터와 연결하기">
       <span class="sc-ic">${SY_I.sync}</span>
-      <span class="sc-text"><span class="sc-name">기기 연동</span><span class="save-ind"></span></span>
+      <span class="sc-text"><span class="sc-name">기기 연동<span class="sc-off">연결 안 됨</span></span><span class="save-ind"></span></span>
     </button>`;
   }
   const warn = s.state === 'missing' || s.conflicts?.length;
