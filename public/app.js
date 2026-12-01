@@ -79,6 +79,8 @@ async function api(method, url, body) {
     const err = new Error(msg);
     err.status = r.status;
     err.data = data;
+    // 기기 연동: 다른 컴퓨터가 쓰는 중 · 받는 중 · 폴더 없음 → 화면 전체 안내 (sync.js)
+    if (r.status === 423 && data?.sync) showSyncWall(data.sync);
     throw err;
   }
   return r.json();
@@ -542,8 +544,8 @@ async function refreshFromServer() {
     refreshing = false;
   }
 }
+// 주기적으로 묻지는 않음: 기기 연동 중에 자리를 비운 컴퓨터의 열린 창이 데이터를 계속 붙잡지 않게
 window.addEventListener('focus', refreshFromServer);
-setInterval(refreshFromServer, 30 * 1000);
 
 function saveAll() { return Promise.all([saveNow(), saveMaterials()]); }
 
@@ -631,9 +633,9 @@ function renderNav() {
     $('#nav').innerHTML = `
     <div class="nav-rail">
       <button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 펼치기 (Ctrl+B)" aria-label="메뉴 펼치기">${ICON_PANEL_L}</button>
-      <a href="#/" class="rail-link ${v === 'home' ? 'active' : ''}" title="홈">홈</a>
-      <a href="#/materials" class="rail-link ${v === 'materials' ? 'active' : ''}" title="소재 창고">소재</a>
-      <a href="#/search" class="rail-link ${v === 'search' ? 'active' : ''}" title="답변 검색">검색</a>
+      <a href="#/" class="rail-link ${v === 'home' ? 'active' : ''}" title="홈">${NAV_I.home}</a>
+      <a href="#/materials" class="rail-link ${v === 'materials' ? 'active' : ''}" title="소재 창고">${NAV_I.mat}</a>
+      <a href="#/search" class="rail-link ${v === 'search' ? 'active' : ''}" title="답변 검색">${NAV_I.search}</a>
       <span class="save-ind"></span>
     </div>`;
     return;
@@ -641,13 +643,13 @@ function renderNav() {
   const ps = sortProjects(S.projects);
   $('#nav').innerHTML = `
     <div class="brand-row">
-      <a class="brand" href="#/"><span class="logo" aria-hidden="true"></span>자소서 작업실</a>
+      <a class="brand" href="#/"><span class="logo">${LOGO_SVG}</span><span class="bn">자소서<em>작업실</em></span></a>
       <button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 접기 (Ctrl+B)" aria-label="메뉴 접기">${ICON_PANEL_L}</button>
     </div>
     <nav class="nav-links">
-      <a href="#/" class="${v === 'home' ? 'active' : ''}">홈</a>
-      <a href="#/materials" class="${v === 'materials' ? 'active' : ''}">소재 창고 <span class="count">${S.materials.length}</span></a>
-      <a href="#/search" class="${v === 'search' ? 'active' : ''}">답변 검색</a>
+      <a href="#/" class="${v === 'home' ? 'active' : ''}">${NAV_I.home}<span>홈</span></a>
+      <a href="#/materials" class="${v === 'materials' ? 'active' : ''}">${NAV_I.mat}<span>소재 창고</span><span class="count">${S.materials.length}</span></a>
+      <a href="#/search" class="${v === 'search' ? 'active' : ''}">${NAV_I.search}<span>답변 검색</span></a>
     </nav>
     <div class="nav-sec"><span>지원서</span><button class="icon-btn" data-act="new-project" title="새 지원서" aria-label="새 지원서">+</button></div>
     <div class="nav-projects">
@@ -660,12 +662,29 @@ function renderNav() {
       }).join('') || '<p class="nav-empty">아직 지원서가 없습니다.</p>'}
     </div>
     <div class="nav-foot">
-      <span class="save-ind"></span>
-      <button class="link-btn" data-act="export-all" title="모든 지원서와 소재를 JSON 파일 하나로 내려받습니다">전체 백업 내려받기</button>
-      <button class="link-btn" data-act="show-info">데이터 위치</button>
-      <button class="link-btn" data-act="theme-toggle">${S.prefs.theme === 'dark' ? '밝은 화면으로' : '다크 모드'}</button>
+      ${syncCardHTML()}
+      <div class="foot-acts">
+        <button class="foot-btn" data-act="export-all" title="모든 지원서와 소재를 JSON 파일 하나로 내려받기">${NAV_I.download}<span>백업</span></button>
+        <button class="foot-btn" data-act="show-info" title="데이터가 저장되는 폴더">${NAV_I.folder}<span>데이터</span></button>
+        <button class="foot-btn" data-act="theme-toggle" title="${S.prefs.theme === 'dark' ? '밝은 화면으로' : '어두운 화면으로'}">${S.prefs.theme === 'dark' ? NAV_I.sun : NAV_I.moon}<span>${S.prefs.theme === 'dark' ? '라이트' : '다크'}</span></button>
+      </div>
     </div>`;
 }
+
+// 로고: 만년필 촉 (public/icon.svg와 같은 그림)
+const LOGO_SVG = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2b2a27"/><g transform="translate(32 33) rotate(35) scale(1.14) translate(-32 -30)"><rect x="24.5" y="9" width="15" height="7" rx="2" fill="#e0703a"/><path d="M22.5 18.5h19c0 6-1 11.5-3.6 17L32 51l-5.9-15.5c-2.6-5.5-3.6-11-3.6-17z" fill="#f5efe6"/><path d="M32 50.5V35.8" stroke="#2b2a27" stroke-width="2" stroke-linecap="round"/><circle cx="32" cy="33" r="2.9" fill="#2b2a27"/></g></svg>';
+
+// 내비 아이콘 (선, currentColor)
+const navSvg = (d) => `<svg class="ni" viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
+const NAV_I = {
+  home: navSvg('<path d="M2.6 7.2 8 2.8l5.4 4.4v6a.9.9 0 0 1-.9.9H9.6V10H6.4v4.1H3.5a.9.9 0 0 1-.9-.9z"/>'),
+  mat: navSvg('<rect x="2.5" y="5.3" width="11" height="8.2" rx="1.6"/><path d="M4.3 3.4h7.4M6.2 1.8h3.6M6 8.6h4"/>'),
+  search: navSvg('<circle cx="7" cy="7" r="4.4"/><path d="m10.3 10.3 3.3 3.3"/>'),
+  download: navSvg('<path d="M8 2.3v7.6M4.9 7l3.1 3.1L11.1 7M2.8 11.2v1.3a1.2 1.2 0 0 0 1.2 1.2h8a1.2 1.2 0 0 0 1.2-1.2v-1.3"/>'),
+  folder: navSvg('<path d="M2.3 4.8a1.3 1.3 0 0 1 1.3-1.3h2.7l1.4 1.5h4.7a1.3 1.3 0 0 1 1.3 1.3v5.6a1.3 1.3 0 0 1-1.3 1.3H3.6a1.3 1.3 0 0 1-1.3-1.3z"/>'),
+  moon: navSvg('<path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8z"/>'),
+  sun: navSvg('<circle cx="8" cy="8" r="2.8"/><path d="M8 1.6v1.3M8 13.1v1.3M1.6 8h1.3M13.1 8h1.3M3.5 3.5l.9.9M11.6 11.6l.9.9M3.5 12.5l.9-.9M11.6 4.4l.9-.9"/>'),
+};
 
 // ---------- 홈 ----------
 function questionDone(q) {
@@ -1689,23 +1708,30 @@ const ACTIONS = {
   'modal-back': (el, e) => { if (e.target === el) closeModal(); },
   'export-all': async () => { await saveAll(); location.href = '/api/export'; },
   'show-info': () => openModal(`
-    <div class="modal-head"><h3>데이터 위치</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
-    <p>모든 내용은 이 컴퓨터의 아래 폴더에 파일로 저장됩니다.</p>
-    <pre class="path">${esc(S.dataDir)}</pre>
-    <ul class="small">
-      <li><code>projects/</code> — 지원서별 현재 내용</li>
-      <li><code>history/</code> — 문항별 수정 기록 전부 (지우지 않고 계속 쌓임)</li>
-      <li><code>backups/날짜/</code> — 날마다 그날 마지막 상태 복사본</li>
-      <li><code>trash/</code> — 삭제한 지원서·소재</li>
-    </ul>
-    <p class="f-hint">위치는 프로그램 폴더의 <code>config.json</code>(dataDir)으로 정합니다. 구글 드라이브 폴더에 두면 다른 컴퓨터와 함께 쓸 수 있고, 같은 지원서를 양쪽에서 고치면 저장할 때 어느 쪽을 쓸지 묻습니다.</p>`),
+    <div class="modal-head"><div><h3>데이터 폴더</h3><p class="sy-sub">${S.sync?.on ? `${esc(S.sync.provider)}에 있어서 다른 컴퓨터와 함께 써요.` : '이 컴퓨터에만 있어요.'}</p></div><button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+    <code class="sy-path block">${esc(S.dataDir)}</code>
+    <div class="info-grid">
+      <div><b>projects/</b><span>지원서별 현재 내용</span></div>
+      <div><b>history/</b><span>문항별 수정 기록 (지우지 않고 계속 쌓임)</span></div>
+      <div><b>backups/</b><span>날마다 그날 마지막 상태</span></div>
+      <div><b>trash/</b><span>삭제한 지원서·소재</span></div>
+    </div>
+    ${S.sync?.on ? `<p class="f-hint">이 컴퓨터에도 최신 사본을 둬요: <code>${esc(S.sync.local)}</code></p>` : ''}
+    <div class="modal-foot">
+      <button class="btn" data-act="open-data">${NAV_I.folder}폴더 열기</button>
+      <span class="grow"></span>
+      <button class="btn ${S.sync?.on ? 'ghost' : 'primary'}" data-act="sync">${S.sync?.on ? '기기 연동 설정' : '기기 연동하기'}</button>
+    </div>`),
+  'open-data': () => fetch('/api/sync/open-folder', { method: 'POST', body: '{}' }).catch(() => {}),
 
   'theme-toggle': (el) => {
     S.prefs.theme = S.prefs.theme === 'dark' ? 'light' : 'dark';
     savePrefs();
     applyTheme();
-    el.textContent = S.prefs.theme === 'dark' ? '밝은 화면으로' : '다크 모드';
+    renderNav();
+    setSaveState(S.saveState);
   },
+  sync: () => openSyncModal(),
   tab: (el) => { S.prefs.tab = el.dataset.tab; savePrefs(); renderSide(); },
   'side-open': (el) => { S.prefs.tab = el.dataset.tab; togglePanel('side', true); },
   'toggle-side': () => togglePanel('side'),
@@ -1943,7 +1969,9 @@ async function init() {
     S.materials = mats.list;
     S.matVersion = mats.version;
     S.dataDir = info.dataDir;
+    S.sync = info.sync;
   } catch (e) {
+    if (e.status === 423) return; // 기기 연동 안내가 떠 있음
     $('#main').innerHTML = `<div class="page"><h1>서버에 연결할 수 없습니다</h1><p>터미널에서 <code>node server.js</code>(또는 start.bat)를 실행한 뒤 새로고침하세요.</p><p class="muted small">${esc(e.message)}</p></div>`;
     return;
   }
