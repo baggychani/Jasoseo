@@ -203,6 +203,8 @@ textarea { resize: vertical; line-height: 1.65; }
 .save-ind[data-state="dirty"]::before, .save-ind[data-state="saving"]::before { background: var(--warn); }
 .save-ind[data-state="error"] { color: var(--bad); font-weight: 600; }
 .save-ind[data-state="error"]::before { background: var(--bad); }
+.save-ind[data-state="conflict"] { color: var(--bad); font-weight: 600; cursor: pointer; text-decoration: underline; }
+.save-ind[data-state="conflict"]::before { background: var(--bad); }
 
 #toast {
   position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px);

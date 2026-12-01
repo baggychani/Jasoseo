@@ -74,9 +74,12 @@ async function api(method, url, body) {
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!r.ok) {
-    let msg = r.statusText;
-    try { msg = (await r.json()).error || msg; } catch { /* noop */ }
-    throw new Error(msg);
+    let msg = r.statusText, data = null;
+    try { data = await r.json(); msg = data.error || msg; } catch { /* noop */ }
+    const err = new Error(msg);
+    err.status = r.status;
+    err.data = data;
+    throw err;
   }
   return r.json();
 }
@@ -146,6 +149,8 @@ const S = {
   current: null, // { pid, qid }
   dirty: new Set(), // 저장 안 된 지원서 id
   matDirty: false,
+  matVersion: '', // 서버 소재 목록 버전(해시) — 다른 컴퓨터가 바꿨는지 확인용
+  conflict: null, // { kind: 'project', id, server } | { kind: 'materials', server, version }
   edited: new Set(), // 이번 세션에 수정한 'pid/qid' (벗어날 때 기록 남김)
   history: null,
   historyKey: null,
@@ -370,17 +375,25 @@ async function doSave() {
   for (const id of ids) {
     const p = findProject(id);
     if (!p) continue;
+    // 충돌 해결을 기다리는 지원서는 저장하지 않고 붙잡아 둠
+    if (S.conflict?.kind === 'project' && S.conflict.id === id) { S.dirty.add(id); continue; }
     try {
       const saved = await api('PUT', '/projects/' + id, p);
       p.updatedAt = saved.updatedAt;
       if (!S.dirty.has(id)) store.del('draft:' + id);
     } catch (e) {
-      failed = true;
       S.dirty.add(id);
+      if (e.status === 409 && e.data?.conflict) {
+        if (!S.conflict) { S.conflict = { kind: 'project', id, server: e.data.server }; openConflict(); }
+        continue;
+      }
+      failed = true;
       S.saveError = e.message;
     }
   }
-  if (failed) {
+  if (S.conflict) {
+    setSaveState('conflict');
+  } else if (failed) {
     setSaveState('error');
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 5000);
@@ -401,20 +414,136 @@ function markMatDirty() {
 
 async function saveMaterials() {
   clearTimeout(matTimer);
-  if (!S.matDirty) return;
+  if (!S.matDirty || S.conflict?.kind === 'materials') return;
   S.matDirty = false;
   setSaveState('saving');
   try {
-    await api('PUT', '/materials', S.materials);
+    const r = await api('PUT', '/materials', { base: S.matVersion, list: S.materials });
+    S.matVersion = r.version;
     S.lastSaved = Date.now();
-    setSaveState(S.dirty.size ? 'dirty' : 'saved');
+    setSaveState(S.conflict ? 'conflict' : S.dirty.size ? 'dirty' : 'saved');
   } catch (e) {
     S.matDirty = true;
+    if (e.status === 409 && e.data?.conflict) {
+      if (!S.conflict) { S.conflict = { kind: 'materials', server: e.data.server, version: e.data.version }; openConflict(); }
+      setSaveState('conflict');
+      return;
+    }
     S.saveError = e.message;
     setSaveState('error');
     matTimer = setTimeout(saveMaterials, 5000);
   }
 }
+
+// ---------- 충돌 (다른 컴퓨터·다른 창에서 먼저 저장했을 때) ----------
+function conflictRows(mine, theirs) {
+  const rows = [];
+  for (const q of mine.questions) {
+    const o = theirs.questions?.find((x) => x.id === q.id);
+    const a = normText(q.content), b = normText(o?.content || '');
+    if (a !== b) rows.push(`<li><b>${esc(q.title || '제목 없음')}</b> — 이 화면 ${fmt(charLen(a))}자 · 다른 쪽 ${o ? fmt(charLen(b)) + '자' : '없음'}</li>`);
+  }
+  for (const o of theirs.questions || []) {
+    if (!mine.questions.some((q) => q.id === o.id)) rows.push(`<li><b>${esc(o.title || '제목 없음')}</b> — 다른 쪽에만 있는 문항</li>`);
+  }
+  return rows.length ? `<ul class="small">${rows.join('')}</ul>` : '<p class="small muted">본문은 같고 문항 설정·메모 등만 다릅니다.</p>';
+}
+
+function openConflict() {
+  const c = S.conflict;
+  if (!c) return;
+  let what, detail;
+  if (c.kind === 'project') {
+    const p = findProject(c.id);
+    what = `‘${esc(p?.name || '지원서')}’`;
+    detail = `<p class="small muted">다른 쪽 마지막 저장: ${esc(fmtTime(c.server.updatedAt))}</p>${p ? conflictRows(p, c.server) : ''}`;
+  } else {
+    what = '소재 창고';
+    detail = `<p class="small">이 화면 ${S.materials.length}개 · 다른 쪽 ${(c.server || []).length}개</p>`;
+  }
+  openModal(`
+    <div class="modal-head"><h3>다른 곳에서 먼저 수정됐어요</h3></div>
+    <p>${what}을(를) 다른 컴퓨터(또는 다른 창)에서 이 화면보다 나중에 저장했습니다. 어느 쪽을 쓸까요?</p>
+    ${detail}
+    <p class="f-hint">어느 쪽을 골라도 다른 쪽 내용은 지워지지 않습니다. ${c.kind === 'project' ? '문항별 <b>수정 기록</b>에 ‘자동 보관’으로 남아 있어 비교·복원할 수 있습니다.' : '데이터 폴더의 <code>trash/</code>에 통째로 보관됩니다.'}</p>
+    <div class="modal-foot">
+      <button class="btn" data-act="conflict-mine">이 화면 버전으로 덮어쓰기</button>
+      <button class="btn primary" data-act="conflict-theirs">다른 쪽 버전 불러오기</button>
+    </div>`, { locked: true });
+}
+
+async function resolveConflict(keepMine) {
+  const c = S.conflict;
+  if (!c) return;
+  try {
+    if (c.kind === 'project') {
+      const p = findProject(c.id);
+      if (keepMine && p) {
+        const saved = await api('PUT', `/projects/${c.id}?force=1`, p);
+        p.updatedAt = saved.updatedAt;
+      } else if (p) {
+        Object.assign(p, normalizeProject({ ...c.server }));
+      }
+      S.dirty.delete(c.id);
+      store.del('draft:' + c.id);
+    } else {
+      if (keepMine) {
+        const r = await api('PUT', '/materials?force=1', { base: S.matVersion, list: S.materials });
+        S.matVersion = r.version;
+      } else {
+        S.materials = c.server || [];
+        S.matVersion = c.version;
+      }
+      S.matDirty = false;
+    }
+  } catch (e) {
+    toast('처리하지 못했습니다: ' + e.message, 'error');
+    return;
+  }
+  S.conflict = null;
+  closeModal();
+  S.lastSaved = Date.now();
+  setSaveState(S.dirty.size || S.matDirty ? 'dirty' : 'saved');
+  render();
+  toast(keepMine ? '이 화면 버전으로 저장했습니다' : '다른 쪽 버전을 불러왔습니다');
+  saveAll();
+}
+
+// 창으로 돌아올 때·주기적으로, 다른 컴퓨터가 바꾼 내용을 불러옴 (이 화면에서 고치는 중이 아닐 때만)
+let refreshing = false;
+async function refreshFromServer() {
+  if (refreshing || S.conflict || document.visibilityState !== 'visible') return;
+  if (S.dirty.size || S.matDirty || $('#modal-root').children.length) return;
+  refreshing = true;
+  try {
+    await saveChain;
+    const [projects, mats] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state')]);
+    // 불러오는 사이에 입력이 시작됐으면 이번엔 건너뜀
+    if (S.dirty.size || S.matDirty || S.conflict) return;
+    let changed = false;
+    for (const sp of projects) {
+      const lp = findProject(sp.id);
+      if (!lp) { S.projects.push(normalizeProject(sp)); changed = true; }
+      else if (lp.updatedAt !== sp.updatedAt) { Object.assign(lp, normalizeProject(sp)); changed = true; }
+    }
+    const before = S.projects.length;
+    S.projects = S.projects.filter((p) => projects.some((sp) => sp.id === p.id));
+    if (S.projects.length !== before) changed = true;
+    if (mats.version !== S.matVersion) { S.materials = mats.list; S.matVersion = mats.version; changed = true; }
+    if (changed) {
+      const ed = $('#ed');
+      const sel = ed && document.activeElement === ed ? [ed.selectionStart, ed.selectionEnd] : null;
+      render();
+      const ed2 = $('#ed');
+      if (sel && ed2) { ed2.focus(); ed2.setSelectionRange(...sel); }
+      toast('다른 곳에서 바뀐 내용을 불러왔습니다');
+    }
+  } catch { /* 서버가 잠깐 꺼져 있으면 다음에 다시 */ } finally {
+    refreshing = false;
+  }
+}
+window.addEventListener('focus', refreshFromServer);
+setInterval(refreshFromServer, 30 * 1000);
 
 function saveAll() { return Promise.all([saveNow(), saveMaterials()]); }
 
@@ -426,10 +555,12 @@ function setSaveState(st) {
     saving: '저장 중…',
     saved: d ? `저장됨 ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` : '저장됨',
     error: '저장 실패 · 재시도 중',
+    conflict: '충돌 · 선택 필요',
   }[st];
   for (const el of $$('.save-ind')) {
     el.textContent = text;
     el.dataset.state = st;
+    if (st === 'conflict') el.dataset.act = 'conflict-open'; else delete el.dataset.act;
     el.title = st === 'error' ? `${S.saveError}\n브라우저에 임시본이 보관되어 있습니다. 서버(node server.js)가 켜져 있는지 확인하세요.` : '';
   }
 }
@@ -457,7 +588,7 @@ window.addEventListener('beforeunload', (e) => {
       const p = findProject(id);
       if (p) navigator.sendBeacon('/api/projects/' + id, new Blob([JSON.stringify(p)], { type: 'application/json' }));
     }
-    if (S.matDirty) navigator.sendBeacon('/api/materials', new Blob([JSON.stringify(S.materials)], { type: 'application/json' }));
+    if (S.matDirty) navigator.sendBeacon('/api/materials', new Blob([JSON.stringify({ base: S.matVersion, list: S.materials })], { type: 'application/json' }));
     e.preventDefault();
     e.returnValue = '';
   }
@@ -465,6 +596,7 @@ window.addEventListener('beforeunload', (e) => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') saveAll();
+  else refreshFromServer();
 });
 
 // ---------- 라우팅 ----------
@@ -1335,8 +1467,9 @@ function renderSearchResults() {
 }
 
 // ---------- 모달 ----------
-function openModal(html, { wide = false } = {}) {
-  $('#modal-root').innerHTML = `<div class="modal-back" data-act="modal-back"><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div></div>`;
+// locked: 바깥 클릭·Esc로 닫히지 않음 (반드시 골라야 하는 창)
+function openModal(html, { wide = false, locked = false } = {}) {
+  $('#modal-root').innerHTML = `<div class="modal-back" ${locked ? '' : 'data-act="modal-back"'}><div class="modal ${wide ? 'wide' : ''} ${locked ? 'locked' : ''}" role="dialog" aria-modal="true">${html}</div></div>`;
   const first = $('#modal-root input, #modal-root textarea');
   if (first) setTimeout(() => first.focus(), 20);
 }
@@ -1550,6 +1683,9 @@ async function copyText(text) {
 const ACTIONS = {
   'new-project': () => openNewProject(),
   'modal-close': () => closeModal(),
+  'conflict-mine': () => resolveConflict(true),
+  'conflict-theirs': () => resolveConflict(false),
+  'conflict-open': () => openConflict(),
   'modal-back': (el, e) => { if (e.target === el) closeModal(); },
   'export-all': async () => { await saveAll(); location.href = '/api/export'; },
   'show-info': () => openModal(`
@@ -1562,7 +1698,7 @@ const ACTIONS = {
       <li><code>backups/날짜/</code> — 날마다 그날 마지막 상태 복사본</li>
       <li><code>trash/</code> — 삭제한 지원서·소재</li>
     </ul>
-    <p class="f-hint">이 폴더를 OneDrive·Google Drive 폴더 안에 두면 컴퓨터가 고장 나도 안전합니다. (서버 실행 시 JASOSEOL_DATA 환경변수로 위치 변경 가능)</p>`),
+    <p class="f-hint">위치는 프로그램 폴더의 <code>config.json</code>(dataDir)으로 정합니다. 구글 드라이브 폴더에 두면 다른 컴퓨터와 함께 쓸 수 있고, 같은 지원서를 양쪽에서 고치면 저장할 때 어느 쪽을 쓸지 묻습니다.</p>`),
 
   'theme-toggle': (el) => {
     S.prefs.theme = S.prefs.theme === 'dark' ? 'light' : 'dark';
@@ -1601,7 +1737,8 @@ const ACTIONS = {
     const p = curProject();
     const d = store.get('draft:' + p.id, null);
     if (!d) return;
-    Object.assign(p, normalizeProject({ ...d.project, id: p.id }));
+    // updatedAt은 지금 것을 유지 (임시본 복구는 직접 고른 것이므로 충돌로 막지 않음)
+    Object.assign(p, normalizeProject({ ...d.project, id: p.id, updatedAt: p.updatedAt }));
     markDirty(p);
     saveNow().then(() => { renderProject(); toast('임시본을 복구했습니다'); });
   },
@@ -1791,7 +1928,7 @@ document.addEventListener('keydown', (e) => {
     if (e.key === '\\' || e.code === 'Backslash') { e.preventDefault(); togglePanel('side'); return; }
   }
   if (e.key === 'Escape') {
-    if ($('#modal-root').children.length) closeModal();
+    if ($('#modal-root').children.length) { if (!$('#modal-root .modal.locked')) closeModal(); }
     else if (document.body.classList.contains('focus')) document.body.classList.remove('focus');
   }
 });
@@ -1801,9 +1938,10 @@ window.addEventListener('hashchange', route);
 // ---------- 시작 ----------
 async function init() {
   try {
-    const [projects, materials, info] = await Promise.all([api('GET', '/projects'), api('GET', '/materials'), api('GET', '/info')]);
+    const [projects, mats, info] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/info')]);
     S.projects = projects.map(normalizeProject);
-    S.materials = materials;
+    S.materials = mats.list;
+    S.matVersion = mats.version;
     S.dataDir = info.dataDir;
   } catch (e) {
     $('#main').innerHTML = `<div class="page"><h1>서버에 연결할 수 없습니다</h1><p>터미널에서 <code>node server.js</code>(또는 start.bat)를 실행한 뒤 새로고침하세요.</p><p class="muted small">${esc(e.message)}</p></div>`;

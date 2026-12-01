@@ -120,12 +120,19 @@ async function readHistory(pid, qid) {
   return out;
 }
 
+async function fileMtime(file) {
+  try { return (await fsp.stat(file)).mtimeMs; } catch { return 0; }
+}
+
+// 다른 컴퓨터가 구글 드라이브로 기록을 추가했을 수 있으니, 파일이 바뀌었으면 캐시를 버림
 async function lastSnap(pid, qid) {
   const key = `${pid}/${qid}`;
-  if (lastSnapCache.has(key)) return lastSnapCache.get(key);
+  const mtime = await fileMtime(historyFile(pid, qid));
+  const c = lastSnapCache.get(key);
+  if (c && c.mtime === mtime) return c.last;
   const list = await readHistory(pid, qid);
   const last = list.length ? list[list.length - 1] : null;
-  lastSnapCache.set(key, last);
+  lastSnapCache.set(key, { last, mtime });
   return last;
 }
 
@@ -134,7 +141,7 @@ async function appendSnap(pid, qid, snap) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const entry = { id: newId(), t: Date.now(), type: 'auto', label: '', content: '', ...snap };
   await fsp.appendFile(file, JSON.stringify(entry) + '\n', 'utf8');
-  lastSnapCache.set(`${pid}/${qid}`, entry);
+  lastSnapCache.set(`${pid}/${qid}`, { last: entry, mtime: await fileMtime(file) });
   return entry;
 }
 
@@ -162,10 +169,36 @@ async function listProjects() {
   return out;
 }
 
-async function saveProject(p) {
+// 두 버전에서 내용이 다른 문항을 수정 기록에 보관
+async function keepVersions(pid, questions, otherQuestions, label) {
+  for (const q of questions || []) {
+    safeId(q.id);
+    const content = String(q.content || '');
+    const other = otherQuestions?.find((x) => x.id === q.id);
+    if (content.trim() && content !== String(other?.content || '')) {
+      await snapIfChanged(pid, q.id, content, 'guard', label);
+    }
+  }
+}
+
+// opts.force: 충돌이어도 덮어씀 (덮어쓰이는 쪽은 기록에 보관)
+async function saveProject(p, opts = {}) {
   safeId(p.id);
   const file = projectFile(p.id);
   const prev = await readJSON(file, null);
+
+  // 충돌 검사: 화면이 마지막으로 본 버전(updatedAt) 이후에 다른 창·다른 컴퓨터가 저장했으면 거절.
+  // 시계가 컴퓨터마다 다를 수 있어서 크기 비교가 아니라 "같은지"로 봄.
+  if (prev && typeof p.updatedAt === 'number' && p.updatedAt !== prev.updatedAt) {
+    if (!opts.force) {
+      await keepVersions(p.id, p.questions, prev.questions, '충돌로 저장 못 한 버전 (자동 보관)');
+      const e = httpError(409, '다른 곳에서 먼저 수정된 지원서입니다');
+      e.data = { conflict: true, server: prev };
+      throw e;
+    }
+    await keepVersions(p.id, prev.questions, p.questions, '덮어쓰기 전 다른 쪽 버전 (자동 보관)');
+  }
+
   const now = Date.now();
   p.updatedAt = now;
   if (!p.createdAt) p.createdAt = prev?.createdAt || now;
@@ -206,9 +239,34 @@ async function readMaterials() {
   return readJSON(MATERIALS_FILE, []);
 }
 
-async function saveMaterials(list) {
+// 소재 목록 버전 = 파일 내용의 해시 (컴퓨터 시계와 무관)
+async function materialsVersion() {
+  try {
+    return crypto.createHash('sha1').update(await fsp.readFile(MATERIALS_FILE)).digest('hex').slice(0, 16);
+  } catch (e) {
+    if (e.code === 'ENOENT') return '';
+    throw e;
+  }
+}
+
+// body: 배열(옛 방식, 검사 없음) 또는 { base, list }. force면 충돌이어도 덮어씀.
+async function saveMaterials(body, opts = {}) {
+  const list = Array.isArray(body) ? body : body?.list;
   if (!Array.isArray(list)) throw httpError(400, '소재 목록 형식 오류');
   const prev = await readMaterials();
+  if (!Array.isArray(body) && typeof body.base === 'string') {
+    const cur = await materialsVersion();
+    if (body.base !== cur) {
+      // 어느 쪽을 고르든 잃지 않게, 진 쪽 목록을 trash에 통째로 보관
+      const keep = opts.force ? { name: 'overwritten', data: prev } : { name: 'conflict', data: list };
+      await writeJSONAtomic(path.join(DIR.trash, `materials-${keep.name}-${stamp()}.json`), keep.data);
+      if (!opts.force) {
+        const e = httpError(409, '다른 곳에서 먼저 수정된 소재 목록입니다');
+        e.data = { conflict: true, server: prev, version: cur };
+        throw e;
+      }
+    }
+  }
   const removed = prev.filter((m) => !list.some((x) => x.id === m.id));
   if (removed.length) {
     const line = removed.map((m) => JSON.stringify({ t: Date.now(), material: m })).join('\n') + '\n';
@@ -216,7 +274,7 @@ async function saveMaterials(list) {
   }
   await writeJSONAtomic(MATERIALS_FILE, list);
   await writeJSONAtomic(path.join(DIR.backups, today(), 'materials.json'), list);
-  return list;
+  return { ok: true, version: await materialsVersion() };
 }
 
 // ---------- HTTP ----------
@@ -269,8 +327,17 @@ async function serveStatic(req, res, pathname) {
   }
 }
 
-async function api(req, res, pathname) {
+// 저장은 한 번에 하나씩 (두 창이 동시에 저장해도 충돌 검사가 빠지지 않게)
+let writeQueue = Promise.resolve();
+function serial(fn) {
+  const run = writeQueue.then(fn, fn);
+  writeQueue = run.catch(() => {});
+  return run;
+}
+
+async function api(req, res, pathname, query) {
   const m = req.method;
+  const force = query.get('force') === '1';
   const parts = pathname.split('/').filter(Boolean).slice(1); // 'api' 제거
 
   // GET /api/projects  — 전체 지원서(내용 포함; 데이터가 작아서 통째로 보냄)
@@ -280,7 +347,7 @@ async function api(req, res, pathname) {
       const body = await readBody(req);
       const p = { ...body, id: newId(), createdAt: Date.now() };
       p.questions = (p.questions || []).map((q) => ({ ...q, id: newId() }));
-      return send(res, 200, await saveProject(p));
+      return send(res, 200, await serial(() => saveProject(p)));
     }
   }
 
@@ -293,7 +360,7 @@ async function api(req, res, pathname) {
     if (m === 'PUT' || m === 'POST') {
       const body = await readBody(req);
       body.id = id;
-      return send(res, 200, await saveProject(body));
+      return send(res, 200, await serial(() => saveProject(body, { force })));
     }
     if (m === 'DELETE') {
       const file = projectFile(id);
@@ -321,7 +388,13 @@ async function api(req, res, pathname) {
 
   if (parts[0] === 'materials' && parts.length === 1) {
     if (m === 'GET') return send(res, 200, await readMaterials());
-    if (m === 'PUT' || m === 'POST') return send(res, 200, await saveMaterials(await readBody(req)));
+    if (m === 'PUT' || m === 'POST') {
+      const body = await readBody(req);
+      return send(res, 200, await serial(() => saveMaterials(body, { force })));
+    }
+  }
+  if (parts[0] === 'materials' && parts[1] === 'state' && m === 'GET') {
+    return send(res, 200, { list: await readMaterials(), version: await materialsVersion() });
   }
 
   // 전체 데이터 내보내기(수동 백업용)
@@ -347,13 +420,13 @@ async function api(req, res, pathname) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, 'http://localhost');
+  const { pathname, searchParams } = new URL(req.url, 'http://localhost');
   try {
-    if (pathname.startsWith('/api/')) await api(req, res, pathname);
+    if (pathname.startsWith('/api/')) await api(req, res, pathname, searchParams);
     else await serveStatic(req, res, pathname);
   } catch (e) {
     if (!e.status) console.error(e);
-    if (!res.headersSent) send(res, e.status || 500, { error: e.message || '서버 오류' });
+    if (!res.headersSent) send(res, e.status || 500, { error: e.message || '서버 오류', ...(e.data || {}) });
     else res.end();
   }
 });
