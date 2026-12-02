@@ -189,7 +189,7 @@ function savePrefs() { store.set('prefs', S.prefs); }
 // ---------- 패널 너비 · 접기 ----------
 // 왼쪽 메뉴(nav), 문항 목록(ql), 오른쪽 패널(side). 너비는 prefs.layout에 저장, 비어 있으면 기본값.
 const PANELS = {
-  nav: { def: 232, min: 180, max: 360, rail: 44, hide: 'navHidden', collapseAt: 120 },
+  nav: { def: 232, min: 180, max: 360, rail: 60, hide: 'navHidden', collapseAt: 120 },
   ql: { def: 220, def1280: 200, min: 150, max: 420 },
   side: { def: 340, def1280: 300, min: 260, max: 760, rail: 40, hide: 'sideHidden', collapseAt: 180 },
 };
@@ -702,17 +702,21 @@ function render() {
 }
 
 // ---------- 사이드 내비 ----------
+const NAV_RAIL = [ // 접힌 왼쪽 막대: [화면, 주소, 짧은 이름, 툴팁]
+  ['home', '#/', '홈', '홈'],
+  ['materials', '#/materials', '소재', '소재 창고'],
+  ['specs', '#/specs', '스펙', '자격·스펙'],
+  ['search', '#/search', '검색', '답변 검색'],
+  ['trash', '#/trash', '휴지통', '휴지통'],
+];
+const NAV_ICON = { home: 'home', materials: 'mat', specs: 'spec', search: 'search', trash: 'trash' };
 function renderNav() {
   const v = S.route.view;
   if (S.prefs.navHidden) {
     $('#nav').innerHTML = `
     <div class="nav-rail">
-      <button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 펼치기 (Ctrl+B)" aria-label="메뉴 펼치기">${ICON_PANEL_L}</button>
-      <a href="#/" class="rail-link ${v === 'home' ? 'active' : ''}" title="홈">${NAV_I.home}</a>
-      <a href="#/materials" class="rail-link ${v === 'materials' ? 'active' : ''}" title="소재 창고">${NAV_I.mat}</a>
-      <a href="#/specs" class="rail-link ${v === 'specs' ? 'active' : ''}" title="자격·스펙">${NAV_I.spec}</a>
-      <a href="#/search" class="rail-link ${v === 'search' ? 'active' : ''}" title="답변 검색">${NAV_I.search}</a>
-      <a href="#/trash" class="rail-link ${v === 'trash' ? 'active' : ''}" title="휴지통">${NAV_I.trash}</a>
+      <div class="rail-head"><button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 펼치기 (Ctrl+B)" aria-label="메뉴 펼치기">${ICON_PANEL_L}</button></div>
+      ${NAV_RAIL.map(([view, href, label, title]) => `<a href="${href}" class="rail-tab ${v === view ? 'active' : ''}" title="${title}">${NAV_I[NAV_ICON[view]]}<span>${label}</span></a>`).join('')}
       <span class="save-ind"></span>
     </div>`;
     return;
@@ -964,6 +968,7 @@ function renderProject() {
       </section>`}
     </div>
   </div>`;
+  watchHeadH();
 
   if (q) {
     const ed = $('#ed');
@@ -972,6 +977,31 @@ function renderProject() {
     updateCounter();
     renderSide();
   }
+}
+
+// 접힌 왼쪽 막대의 메뉴를 지원서 제목 아래 가로줄(.proj-body 윗선)에 맞춤.
+// 다른 화면에서는 마지막 값을 그대로 둬서 막대가 화면마다 들썩이지 않게 함.
+var headRO; // var: 첫 렌더가 이 줄보다 먼저 돌아도 안전
+function syncHeadH() {
+  const body = $('.proj-body');
+  if (!body || !body.offsetParent) return;
+  const y = Math.round(body.getBoundingClientRect().top);
+  if (y > 20 && y < 240) {
+    document.documentElement.style.setProperty('--head-h', y + 'px');
+    try { localStorage.setItem('jasoseol:headH', y); } catch {}
+  }
+}
+try { // 첫 화면이 지원서가 아니어도 지난번 높이로 시작
+  const y = Number(localStorage.getItem('jasoseol:headH'));
+  if (y > 20 && y < 240) document.documentElement.style.setProperty('--head-h', y + 'px');
+} catch {}
+function watchHeadH() {
+  const head = $('.proj-head');
+  if (!head) return;
+  if (!headRO && window.ResizeObserver) headRO = new ResizeObserver(syncHeadH);
+  headRO?.disconnect();
+  headRO?.observe(head);
+  syncHeadH();
 }
 
 function qItemHtml(p, q, i) {

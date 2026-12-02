@@ -106,13 +106,14 @@ code, pre { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; fon
 .rz:hover::before, .rz.active::before, .rz:focus-visible::before {
   background: linear-gradient(to right, transparent 4px, var(--accent) 4px, var(--accent) 6px, transparent 6px);
 }
-.rz::after { /* ‹› 손잡이 */
-  content: "‹›"; position: absolute; top: 50%; left: -8px; width: 16px; height: 30px; margin-top: -15px;
-  border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: var(--shadow);
-  color: var(--muted); font-size: 11px; font-weight: 700; line-height: 28px; text-align: center; letter-spacing: -1px;
-  pointer-events: none; opacity: .55; transition: opacity .12s, color .12s, border-color .12s;
+.rz::after { /* 손잡이: 칸마다 높이가 달라도 모두 화면 세로 가운데에 오도록 fixed (가로는 제자리) */
+  /* 9px 폭 = 테두리선(1px)이 정확히 가운데 칸. 선은 nav·문항 목록에선 손잡이 왼쪽 1px, 오른쪽 패널에선 오른쪽 1px */
+  content: ""; position: fixed; top: 50%; width: 9px; height: 36px; margin: -18px 0 0 -5px;
+  border-radius: 5px; border: 1px solid var(--border-strong); background: var(--surface);
+  pointer-events: none; opacity: .6; transition: opacity .12s, background-color .12s, border-color .12s;
 }
-.rz:hover::after, .rz.active::after, .rz:focus-visible::after { opacity: 1; color: var(--accent); border-color: var(--accent); }
+.rz[data-rz="side"]::after { margin-left: -4px; }
+.rz:hover::after, .rz.active::after, .rz:focus-visible::after { opacity: 1; background: var(--accent); border-color: var(--accent); }
 /* 접힌 패널의 손잡이는 숨기기만 함 (display:none이면 그리드 칸이 밀려 본문이 너비 0 칸으로 감) */
 body.nav-hidden:not(.rz-dragging) .rz[data-rz="nav"],
 body.side-hidden:not(.rz-dragging) .rz[data-rz="side"] { visibility: hidden; pointer-events: none; }
@@ -128,10 +129,11 @@ body.no-anim #app, body.no-anim .proj-body { transition: none; }
 .nav-rail { height: 100%; }
 .nav-rail .save-ind { margin-top: auto; font-size: 0; }
 .nav-rail .save-ind::before { margin-right: 0; }
-.rail-link { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); font-size: 12px; font-weight: 700; }
-.rail-link .ni { width: 17px; height: 17px; opacity: 1; }
-.rail-link:hover { background: var(--sunken); color: var(--text); }
-.rail-link.active { background: var(--accent-soft); color: var(--accent); }
+.nav-rail { gap: 2px; padding-top: 0; }
+/* 접기 버튼은 지원서 제목 줄 높이 안 가운데, 메뉴는 그 아래 가로줄부터 (--head-h: app.js syncHeadH) */
+.nav-rail .rail-head { flex: none; height: var(--head-h, 80px); margin-bottom: 13px; display: grid; place-items: center; }
+.nav-rail .rail-tab { width: 48px; padding: 7px 0 6px; gap: 4px; text-decoration: none; }
+.nav-rail .rail-tab .ni { stroke-width: 1.25; }
 .rail-tab { width: 34px; border: 0; background: none; padding: 6px 0 5px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; line-height: 1; color: var(--muted); white-space: nowrap; }
 .rail-tab .ni { width: 16px; height: 16px; }
 [hidden] { display: none !important; }
@@ -554,7 +556,7 @@ body.file-drag .proj-body::after { content: "여기에 놓으면 이 지원서�
 .mc-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; }
 .mc-tags { color: var(--accent); }
 .mc-use { color: var(--muted); flex: none; }
-.mats-detail { overflow: auto; padding: 28px 40px 60px; background: var(--surface); }
+.mats-detail { overflow: auto; padding: 56px 40px 60px; background: var(--surface); }
 .mat-form { max-width: 800px; margin: 0 auto; }
 .mat-title { font-size: 21px !important; font-weight: 700; border: 0 !important; border-bottom: 1px solid var(--border) !important; border-radius: 0 !important; padding: 6px 0 10px !important; margin-bottom: 18px; background: transparent !important; box-shadow: none !important; }
 .mat-title:focus { border-bottom-color: var(--accent) !important; }
@@ -670,6 +672,8 @@ body.focus #ed { border-color: transparent; background: var(--bg); }
   .rz { display: none !important; }
   .nav-rail { flex-direction: row; height: auto; padding: 6px 10px; }
   .nav-rail .save-ind { margin: 0 0 0 auto; }
+  .nav-rail .rail-head { height: auto; margin: 0 6px 0 0; }
+  .nav-rail .rail-tab { width: auto; flex-direction: row; gap: 5px; padding: 5px 9px; font-size: 12px; }
   #nav { border-right: 0; border-bottom: 1px solid var(--border); max-height: none; }
   .nav-projects { flex: none; }
   .page { padding: 24px 16px 48px; }
@@ -780,6 +784,7 @@ body.focus #ed { border-color: transparent; background: var(--bg); }
 
 /* ---------- 오른쪽 패널 ChatGPT 탭 (ai.js) ---------- */
 .tab-body.ai-mode { padding: 0; overflow: hidden; scrollbar-gutter: auto; display: flex; flex-direction: column; }
+.tab-body.ai-mode { background: var(--surface); }
 .ai-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .gpt-mark { width: 14px; height: 14px; flex: none; }
 .ai-h { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--border); min-width: 0; }
