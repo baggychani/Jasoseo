@@ -67,11 +67,13 @@ function toast(msg, kind = '') {
   toast._t = setTimeout(() => { el.className = ''; }, 2200);
 }
 
+// body가 File/Blob이면 그대로 보냄 (파일 올리기)
 async function api(method, url, body) {
+  const raw = body instanceof Blob;
   const r = await fetch('/api' + url, {
     method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: body !== undefined && !raw ? { 'Content-Type': 'application/json' } : {},
+    body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!r.ok) {
     let msg = r.statusText, data = null;
@@ -139,7 +141,9 @@ function limitText(L) {
 }
 
 // ---------- 상수 ----------
-const Q_STATUS = { todo: '작성 전', draft: '초안', revise: '퇴고 중', done: '완료' };
+// 본문이 비어 있으면 '작성 전'(따로 고르지 않음). 쓰기 시작하면 아래 셋 중 하나
+const Q_STATUS = { draft: '초안', revise: '퇴고 중', done: '완료' };
+const qEmpty = (q) => !String(q.content || '').trim();
 const P_STATUS = { writing: '작성 중', submitted: '제출 완료', passed: '서류 합격', failed: '불합격', hold: '보류' };
 const SNAP_TYPE = { auto: '자동', manual: '직접 저장', guard: '보호 보관', restore: '복원 직전' };
 
@@ -162,6 +166,7 @@ const S = {
   matFilter: { q: '', tag: '' },
   sideMatQuery: '',
   searchQuery: '',
+  fileCount: {}, // 지원서 id → 넣어 둔 파일 수 (파일 탭 숫자)
   dataDir: '',
   prefs: Object.assign({ font: 'sans', size: 17, lastQ: {}, tab: 'memo', theme: 'light', layout: {}, navHidden: false, sideHidden: false }, store.get('prefs', {})),
 };
@@ -181,13 +186,16 @@ const PANELS = {
   side: { def: 340, def1280: 300, min: 260, max: 760, rail: 40, hide: 'sideHidden', collapseAt: 180 },
 };
 const EDITOR_MIN = 420; // 글 쓰는 칸은 최소 이만큼 남김
+const VIEW_W = 600; // 파일을 패널에서 보는 동안 오른쪽 패널을 최소 이만큼 넓힘
 const ICON_PANEL_L = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg>';
 const ICON_PANEL_R = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M10 2.5v11"/></svg>';
 
 function panelWidth(k) {
   const P = PANELS[k];
   if (P.hide && S.prefs[P.hide]) return P.rail;
-  return S.prefs.layout[k] || (P.def1280 && window.innerWidth <= 1280 ? P.def1280 : P.def);
+  const w = S.prefs.layout[k] || (P.def1280 && window.innerWidth <= 1280 ? P.def1280 : P.def);
+  // 파일을 패널에서 보는 동안은 넓게 (VIEW_W)
+  return k === 'side' && S.fileView?.wide && S.prefs.tab === 'files' ? Math.max(w, VIEW_W) : w;
 }
 
 // 실제로 적용할 너비: 창이 좁으면 편집 칸이 EDITOR_MIN 아래로 줄지 않게 오른쪽 패널 → 문항 목록 순으로 줄임
@@ -251,6 +259,7 @@ document.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const k = h.dataset.rz;
   rzDrag = { k, h, id: e.pointerId, x: e.clientX, w0: layoutWidths()[k], dir: k === 'side' ? -1 : 1 };
+  if (k === 'side' && S.fileView) S.fileView.wide = false; // 직접 끄는 너비를 따름
   h.setPointerCapture(e.pointerId);
   h.classList.add('active');
   document.body.classList.add('rz-dragging');
@@ -316,7 +325,7 @@ function normalizeQuestion(q, defLimit) {
     prompt: q.prompt || '',
     content: q.content || '',
     memo: q.memo || '',
-    status: q.status || 'todo',
+    status: Q_STATUS[q.status] ? q.status : 'draft', // 옛 'todo'(작성 전)는 초안으로
     materialIds: Array.isArray(q.materialIds) ? q.materialIds : [],
     limit: { ...DEFAULT_LIMIT, ...(defLimit || {}), ...(q.limit || {}) },
     updatedAt: q.updatedAt || 0,
@@ -608,6 +617,7 @@ async function route() {
   if (parts[0] === 'p' && parts[1]) S.route = { view: 'project', pid: parts[1], qid: parts[2] };
   else if (parts[0] === 'materials') S.route = { view: 'materials', mid: parts[1] };
   else if (parts[0] === 'search') S.route = { view: 'search' };
+  else if (parts[0] === 'trash') S.route = { view: 'trash' };
   else S.route = { view: 'home' };
   document.body.classList.remove('focus');
   render();
@@ -617,10 +627,12 @@ async function route() {
 function render() {
   const v = S.route.view;
   if (v !== 'project') S.current = null;
+  $('#main').dataset.view = v; // 화면별 스크롤바 자리 (style.css 맨 아래)
   applyLayout();
   if (v === 'project') renderProject();
   else if (v === 'materials') renderMaterials();
   else if (v === 'search') renderSearch();
+  else if (v === 'trash') renderTrash();
   else renderHome();
   renderNav();
   setSaveState(S.saveState);
@@ -636,6 +648,7 @@ function renderNav() {
       <a href="#/" class="rail-link ${v === 'home' ? 'active' : ''}" title="홈">${NAV_I.home}</a>
       <a href="#/materials" class="rail-link ${v === 'materials' ? 'active' : ''}" title="소재 창고">${NAV_I.mat}</a>
       <a href="#/search" class="rail-link ${v === 'search' ? 'active' : ''}" title="답변 검색">${NAV_I.search}</a>
+      <a href="#/trash" class="rail-link ${v === 'trash' ? 'active' : ''}" title="휴지통">${NAV_I.trash}</a>
       <span class="save-ind"></span>
     </div>`;
     return;
@@ -650,6 +663,7 @@ function renderNav() {
       <a href="#/" class="${v === 'home' ? 'active' : ''}">${NAV_I.home}<span>홈</span></a>
       <a href="#/materials" class="${v === 'materials' ? 'active' : ''}">${NAV_I.mat}<span>소재 창고</span><span class="count">${S.materials.length}</span></a>
       <a href="#/search" class="${v === 'search' ? 'active' : ''}">${NAV_I.search}<span>답변 검색</span></a>
+      <a href="#/trash" class="${v === 'trash' ? 'active' : ''}">${NAV_I.trash}<span>휴지통</span></a>
     </nav>
     <div class="nav-sec"><span>지원서</span><button class="icon-btn" data-act="new-project" title="새 지원서" aria-label="새 지원서">+</button></div>
     <div class="nav-projects">
@@ -680,6 +694,7 @@ const NAV_I = {
   home: navSvg('<path d="M2.6 7.2 8 2.8l5.4 4.4v6a.9.9 0 0 1-.9.9H9.6V10H6.4v4.1H3.5a.9.9 0 0 1-.9-.9z"/>'),
   mat: navSvg('<rect x="2.5" y="5.3" width="11" height="8.2" rx="1.6"/><path d="M4.3 3.4h7.4M6.2 1.8h3.6M6 8.6h4"/>'),
   search: navSvg('<circle cx="7" cy="7" r="4.4"/><path d="m10.3 10.3 3.3 3.3"/>'),
+  trash: navSvg('<path d="M2.6 4.3h10.8M6.3 4.3V2.8h3.4v1.5M3.9 4.3l.7 8.6a1.1 1.1 0 0 0 1.1 1h4.6a1.1 1.1 0 0 0 1.1-1l.7-8.6M6.6 7v4.2M9.4 7v4.2"/>'),
   download: navSvg('<path d="M8 2.3v7.6M4.9 7l3.1 3.1L11.1 7M2.8 11.2v1.3a1.2 1.2 0 0 0 1.2 1.2h8a1.2 1.2 0 0 0 1.2-1.2v-1.3"/>'),
   folder: navSvg('<path d="M2.3 4.8a1.3 1.3 0 0 1 1.3-1.3h2.7l1.4 1.5h4.7a1.3 1.3 0 0 1 1.3 1.3v5.6a1.3 1.3 0 0 1-1.3 1.3H3.6a1.3 1.3 0 0 1-1.3-1.3z"/>'),
   moon: navSvg('<path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8z"/>'),
@@ -688,7 +703,7 @@ const NAV_I = {
 
 // ---------- 홈 ----------
 function questionDone(q) {
-  return q.status === 'done';
+  return q.status === 'done' && !qEmpty(q);
 }
 
 function renderHome() {
@@ -824,7 +839,7 @@ function renderProject() {
         <div class="q-head">
           <div class="q-top">
             <span class="q-badge">${qi + 1}번 문항</span>
-            <select class="chip-select small" data-change="q.status" aria-label="문항 상태">
+            <select class="chip-select small" data-change="q.status" aria-label="문항 상태" ${qEmpty(q) ? 'hidden' : ''}>
               ${Object.entries(Q_STATUS).map(([k, v]) => opt(k, v, q.status)).join('')}
             </select>
             <span class="q-limit">${esc(limitText(q.limit))}</span>
@@ -886,7 +901,7 @@ function qItemHtml(p, q, i) {
         <span class="qcount st-${st}">${fmt(v)}${max ? '/' + fmt(max) : ''}</span>
       </span>
     </span>
-    <span class="qstatus qs-${q.status}" title="${Q_STATUS[q.status]}"></span>
+    <span class="qstatus ${qEmpty(q) ? '' : 'qs-' + q.status}" title="${qEmpty(q) ? '작성 전' : Q_STATUS[q.status]}"></span>
   </a>`;
 }
 
@@ -940,7 +955,15 @@ function updateCounter() {
 }
 
 // ---------- 오른쪽 패널 ----------
-const TABS = { memo: '메모', mat: '소재', hist: '수정 기록', check: '점검' };
+const TABS = { memo: '메모', mat: '소재', files: '파일', hist: '수정 기록', check: '점검' };
+// 접힌 막대용: 아이콘 + 짧은 이름 (글자를 세로로 세우지 않음)
+const RAIL_TAB = {
+  memo: ['메모', navSvg('<path d="M10.8 2.6l2.6 2.6-7.6 7.6-3.3.7.7-3.3z"/><path d="M9.3 4.1l2.6 2.6"/>')],
+  mat: ['소재', NAV_I.mat],
+  files: ['파일', navSvg('<path d="M12.6 7.6 8 12.2a3 3 0 0 1-4.2-4.2l4.9-4.9a2 2 0 0 1 2.8 2.8L6.7 10.7a1 1 0 0 1-1.4-1.4l4.3-4.3"/>')],
+  hist: ['기록', navSvg('<circle cx="8" cy="8" r="5.6"/><path d="M8 4.9V8l2.1 1.4"/>')],
+  check: ['점검', navSvg('<path d="M2.8 4.3l1.3 1.3 2.2-2.4M2.8 10.3l1.3 1.3 2.2-2.4M8.6 4.6h4.6M8.6 10.6h4.6"/>')],
+};
 
 function renderSide() {
   const side = $('#side');
@@ -950,13 +973,13 @@ function renderSide() {
     side.innerHTML = `
     <div class="side-rail">
       <button class="icon-btn panel-btn" data-act="toggle-side" title="패널 펼치기 (Ctrl+\\)" aria-label="오른쪽 패널 펼치기">${ICON_PANEL_R}</button>
-      ${Object.entries(TABS).map(([k, v]) => `<button class="rail-tab ${S.prefs.tab === k ? 'active' : ''}" data-act="side-open" data-tab="${k}" title="${v} 열기">${v}</button>`).join('')}
+      ${Object.entries(TABS).map(([k, v]) => `<button class="rail-tab ${S.prefs.tab === k ? 'active' : ''}" data-act="side-open" data-tab="${k}" title="${v} 열기">${RAIL_TAB[k][1]}<span>${RAIL_TAB[k][0]}</span></button>`).join('')}
     </div>`;
     return;
   }
   side.innerHTML = `
     <div class="tabs" role="tablist">
-      ${Object.entries(TABS).map(([k, v]) => `<button role="tab" class="tab ${S.prefs.tab === k ? 'active' : ''}" data-act="tab" data-tab="${k}">${v}${k === 'mat' ? matCountBadge() : ''}</button>`).join('')}
+      ${Object.entries(TABS).map(([k, v]) => `<button role="tab" class="tab ${S.prefs.tab === k ? 'active' : ''}" data-act="tab" data-tab="${k}">${v}${k === 'mat' ? matCountBadge() : k === 'files' && S.fileCount[curProject()?.id] ? ` <span class="count">${S.fileCount[curProject().id]}</span>` : ''}</button>`).join('')}
       <button class="icon-btn panel-btn" data-act="toggle-side" title="패널 접기 (Ctrl+\\)" aria-label="오른쪽 패널 접기">${ICON_PANEL_R}</button>
     </div>
     <div class="tab-body" id="tab-body"></div>`;
@@ -973,8 +996,10 @@ function renderTabBody() {
   const body = $('#tab-body');
   if (!body) return;
   const t = S.prefs.tab;
+  if (t !== 'files') body.classList.remove('viewing');
   if (t === 'memo') renderMemoTab(body);
   else if (t === 'mat') renderMatTab(body);
+  else if (t === 'files') renderFilesTab(body);
   else if (t === 'hist') renderHistTab(body);
   else if (t === 'check') renderCheckTab(body);
 }
@@ -1106,6 +1131,154 @@ function matFieldsView(m) {
     .map(([k, label]) => `<div class="mf ${k === 'notes' ? 'mf-notes' : ''}"><div class="mf-l">${label}</div><div class="mf-v">${esc(m[k])}</div></div>`);
   return rows.join('') || '<p class="muted small">내용이 비어 있습니다.</p>';
 }
+
+// --- 파일 탭 (지원서별: 공고문, 지난 자소서, 증빙 서류 …)
+const VIEW_EXT = /\.(pdf|png|jpe?g|gif|webp|bmp|txt|md|csv|mp3|m4a|mp4)$/i; // 앱 안 새 창에서 바로 보기
+const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const fileUrl = (pid, name) => `/api/projects/${pid}/files/${encodeURIComponent(name)}`;
+
+function fmtSize(b) {
+  if (b < 1024) return `${b}B`;
+  if (b < 1024 * 1024) return `${Math.round(b / 1024)}KB`;
+  return `${(b / 1024 / 1024).toFixed(b < 10 * 1024 * 1024 ? 1 : 0)}MB`;
+}
+
+function fileExt(name) {
+  const m = name.match(/\.([A-Za-z0-9]{1,5})$/);
+  return m ? m[1].toUpperCase() : '파일';
+}
+
+// 앱 안에서 보기: 패널 안에 띄워 두고 옆에서 글을 씀 (문항을 옮겨도 계속 열려 있음)
+
+function fileViewerHtml(pid, name) {
+  const url = fileUrl(pid, name);
+  let inner;
+  if (/\.pdf$/i.test(name)) inner = `<iframe src="${url}#view=FitH&navpanes=0" title="${esc(name)}"></iframe>`;
+  else if (IMG_EXT.test(name)) inner = `<div class="fview-img"><img src="${url}" alt="${esc(name)}"></div>`;
+  else if (/\.(mp3|m4a)$/i.test(name)) inner = `<div class="fview-img"><audio src="${url}" controls></audio></div>`;
+  else if (/\.mp4$/i.test(name)) inner = `<div class="fview-img"><video src="${url}" controls></video></div>`;
+  else inner = `<iframe class="fview-text" src="${url}" title="${esc(name)}"></iframe>`;
+  return `
+    <div class="fview">
+      <div class="fview-head">
+        <button class="btn ghost small" data-act="file-close" title="파일 목록으로">← 목록</button>
+        <span class="fview-name" title="${esc(name)}">${esc(name)}</span>
+        <button class="icon-btn" data-act="file-reveal" data-name="${esc(name)}" title="폴더에서 보기" aria-label="폴더에서 보기">${NAV_I.folder}</button>
+      </div>
+      <div class="fview-body">${inner}</div>
+    </div>`;
+}
+
+// 넓히는 건 보는 동안만 (저장된 너비는 안 바꿈). 보는 중에 직접 너비를 끌면 그 너비를 따름
+function openFileView(name) {
+  S.fileView = { pid: curProject().id, name, wide: S.fileView ? S.fileView.wide : true };
+  applyLayout();
+  renderTabBody();
+}
+
+function closeFileView() {
+  S.fileView = null;
+  applyLayout();
+  renderTabBody();
+}
+
+async function renderFilesTab(body) {
+  const p = curProject();
+  let v = S.fileView;
+  if (v && v.pid !== p.id) { closeFileView(); return; } // 다른 지원서로 옮기면 닫고 패널 너비도 되돌림
+  body.classList.toggle('viewing', !!v);
+  if (v) { body.innerHTML = fileViewerHtml(p.id, v.name); return; }
+  body.innerHTML = `
+    <div class="files-tab">
+      <button class="drop" data-act="file-pick">
+        <b>파일 넣기</b>
+        <span>여기로 끌어다 놓거나 눌러서 고르세요<br>공고문, 지난 자소서, 증빙 서류, 참고 자료…</span>
+      </button>
+      <ul class="flist" id="flist"><li class="muted small">불러오는 중…</li></ul>
+      <div class="ffoot">
+        <span class="f-hint">PDF·그림·텍스트는 누르면 이 패널에서 바로 보면서 옆에서 쓸 수 있어요. 한글(hwp)·워드는 PC에 설치된 프로그램으로 열립니다.</span>
+        <button class="link-btn" data-act="files-folder">폴더 열기</button>
+      </div>
+    </div>`;
+  await loadFiles(p.id);
+}
+
+async function loadFiles(pid) {
+  let list;
+  try { list = await api('GET', `/projects/${pid}/files`); } catch (e) {
+    const el = $('#flist');
+    if (el) el.innerHTML = `<li class="muted small">파일 목록을 불러오지 못했습니다: ${esc(e.message)}</li>`;
+    return;
+  }
+  S.fileCount[pid] = list.length;
+  const badge = $('.tab[data-tab="files"]');
+  if (badge && curProject()?.id === pid) badge.innerHTML = TABS.files + (list.length ? ` <span class="count">${list.length}</span>` : '');
+  const el = $('#flist');
+  if (!el || curProject()?.id !== pid) return;
+  el.innerHTML = list.map((f) => `
+    <li class="fitem">
+      <a class="f-open" href="${fileUrl(pid, f.name)}" target="_blank" rel="noopener" data-act="file-open" data-name="${esc(f.name)}" title="${VIEW_EXT.test(f.name) ? '여기서 보기' : 'PC 프로그램으로 열기 (미리보기 안 되는 형식)'}">
+        ${IMG_EXT.test(f.name) ? `<img class="f-thumb" src="${fileUrl(pid, f.name)}" alt="" loading="lazy">` : `<span class="f-ext">${esc(fileExt(f.name))}</span>`}
+        <span class="f-t"><span class="f-name">${esc(f.name)}</span><span class="f-meta">${fmtSize(f.size)} · ${fmtTime(f.t)}</span></span>
+      </a>
+      <button class="icon-btn" data-act="file-reveal" data-name="${esc(f.name)}" title="폴더에서 보기" aria-label="폴더에서 보기">${NAV_I.folder}</button>
+      <button class="icon-btn" data-act="file-delete" data-name="${esc(f.name)}" title="삭제" aria-label="삭제">✕</button>
+    </li>`).join('') || '<li class="muted small fempty">아직 넣은 파일이 없습니다.</li>';
+}
+
+async function uploadFiles(fileList) {
+  const p = curProject();
+  const files = [...(fileList || [])].filter((f) => f.size > 0 || f.type);
+  if (!p || !files.length) return;
+  if (S.prefs.tab !== 'files' || S.prefs.sideHidden) { S.prefs.tab = 'files'; S.prefs.sideHidden = false; savePrefs(); applyLayout(); renderSide(); }
+  const added = [];
+  for (const [i, f] of files.entries()) {
+    if (f.size > 200 * 1024 * 1024) { toast(`${f.name}: 200MB가 넘어서 넣지 못했습니다`, 'error'); continue; }
+    toast(`올리는 중… ${files.length > 1 ? `(${i + 1}/${files.length}) ` : ''}${f.name}`);
+    try {
+      added.push((await api('POST', `/projects/${p.id}/files?name=${encodeURIComponent(f.name)}`, f)).name);
+    } catch (e) {
+      toast(`${f.name}: 넣지 못했습니다 — ${e.message}`, 'error');
+      if (e.status === 423) return;
+    }
+  }
+  if (added.length) toast(`파일 ${added.length}개를 넣었습니다`);
+  if (curProject()?.id !== p.id) return;
+  // 하나만 넣었고 볼 수 있는 형식이면 바로 펼쳐 줌
+  if (added.length === 1 && VIEW_EXT.test(added[0])) openFileView(added[0]);
+  else if (S.fileView) closeFileView();
+  else loadFiles(p.id);
+}
+
+// 파일 고르기 창
+const filePicker = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true });
+filePicker.addEventListener('change', () => { uploadFiles(filePicker.files); filePicker.value = ''; });
+document.body.appendChild(filePicker);
+
+// 끌어다 놓기: 지원서 화면 어디에 놓아도 이 지원서의 파일로 들어감 (다른 화면에서는 브라우저가 파일을 열어 버리지 않게만 막음)
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+let dragDepth = 0;
+document.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  if (++dragDepth === 1 && S.route.view === 'project' && curProject()) document.body.classList.add('file-drag');
+});
+document.addEventListener('dragleave', (e) => {
+  if (!hasFiles(e)) return;
+  if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('file-drag'); }
+});
+document.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = S.route.view === 'project' && curProject() ? 'copy' : 'none';
+});
+document.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove('file-drag');
+  if (S.route.view === 'project' && curProject()) uploadFiles(e.dataTransfer.files);
+});
 
 // --- 수정 기록 탭
 async function renderHistTab(body) {
@@ -1438,6 +1611,68 @@ function newMaterial(linkToCurrent) {
   setTimeout(() => $('.mat-title')?.focus(), 30);
 }
 
+// ---------- 휴지통 ----------
+function renderTrash() {
+  const days = [7, 30, 90, 365];
+  if (S.trashDays > 0 && !days.includes(S.trashDays)) days.push(S.trashDays), days.sort((a, b) => a - b);
+  $('#main').innerHTML = `
+  <div class="page trash">
+    <header class="page-head">
+      <div><h1>휴지통</h1><p class="muted">지운 지원서·소재·파일이 여기 모입니다. 지원서를 되살리면 수정 기록과 넣어 둔 파일까지 그대로 돌아옵니다.</p></div>
+      <button class="btn ghost danger" data-act="trash-empty">휴지통 비우기</button>
+    </header>
+    <label class="trash-set"><span>보관 기간</span>
+      <select data-change="trash-days">${days.map((d) => opt(d, `${d}일 지나면 완전히 삭제`, S.trashDays)).join('')}${opt(0, '자동으로 지우지 않음', S.trashDays)}</select>
+    </label>
+    <div id="trash-list"><p class="muted small">불러오는 중…</p></div>
+  </div>`;
+  loadTrash();
+}
+
+async function loadTrash() {
+  let t;
+  try { t = await api('GET', '/trash'); } catch (e) {
+    const el = $('#trash-list');
+    if (el) el.innerHTML = `<p class="muted small">휴지통을 불러오지 못했습니다: ${esc(e.message)}</p>`;
+    return;
+  }
+  S.trash = t;
+  S.trashDays = t.days;
+  const el = $('#trash-list');
+  if (!el) return;
+  const left = (at) => (S.trashDays > 0 ? ` · ${Math.max(0, Math.ceil((at + S.trashDays * 86400000 - Date.now()) / 86400000))}일 뒤 완전히 삭제` : '');
+  const row = (kind, key, label, sub, at) => `
+    <li class="trow">
+      <div class="tr-main"><span class="tr-name">${esc(label)}</span><span class="tr-sub">${sub ? esc(sub) + ' · ' : ''}${fmtTime(at)} 삭제${left(at)}</span></div>
+      <button class="btn small" data-act="trash-restore" data-kind="${kind}" data-key="${esc(key)}">되살리기</button>
+      <button class="btn small ghost danger" data-act="trash-purge" data-kind="${kind}" data-key="${esc(key)}" data-label="${esc(label)}">완전히 삭제</button>
+    </li>`;
+  const sec = (title, items) => (items.length ? `<section class="trash-sec"><h3 class="sec-title">${title} <span class="muted small">${items.length}</span></h3><ul class="tlist">${items.join('')}</ul></section>` : '');
+  el.innerHTML = sec('지원서', t.projects.map((p) => row('project', p.key, p.name, [p.role, `문항 ${p.questions}개`].filter(Boolean).join(' · '), p.deletedAt)))
+    + sec('소재', t.materials.map((m) => row('material', m.key, m.title || '제목 없는 소재', (m.material.tags || []).map((x) => '#' + x).join(' '), m.deletedAt)))
+    + sec('파일', t.files.map((f) => row('file', f.key, f.name, [f.project, fmtSize(f.size)].filter(Boolean).join(' · '), f.deletedAt)))
+    || '<p class="muted">휴지통이 비어 있습니다.</p>';
+}
+
+async function trashRestore(kind, key) {
+  try {
+    const r = await api('POST', '/trash/restore', { kind, key });
+    if (kind === 'project' && r.project) {
+      if (!findProject(r.project.id)) S.projects.push(normalizeProject(r.project));
+      toast(`‘${r.project.name}’을(를) 되살렸습니다`);
+    } else if (kind === 'material' && r.material) {
+      if (!S.materials.some((m) => m.id === r.material.id)) { S.materials.unshift(r.material); markMatDirty(); }
+      toast('소재를 되살렸습니다');
+    } else if (kind === 'file') {
+      toast(`‘${r.name}’을(를) ${findProject(r.pid)?.name || '지원서'} 파일로 되살렸습니다`);
+    }
+    renderNav();
+  } catch (e) {
+    toast('되살리지 못했습니다: ' + e.message, 'error');
+  }
+  loadTrash();
+}
+
 // ---------- 답변 검색 ----------
 function renderSearch() {
   $('#main').innerHTML = `
@@ -1494,6 +1729,26 @@ function openModal(html, { wide = false, locked = false } = {}) {
 }
 function closeModal() { $('#modal-root').innerHTML = ''; }
 
+// 정해진 문구를 그대로 쳐야 실행되는 확인 창 (지원서 삭제, 휴지통 비우기)
+function typedConfirm({ title, body, phrase, button, run }) {
+  S.typed = { phrase, run };
+  openModal(`
+    <form data-form="typed-confirm">
+      <div class="modal-head"><h3 class="danger-t">${esc(title)}</h3><button type="button" class="icon-btn" data-act="typed-cancel" aria-label="닫기">✕</button></div>
+      ${body}
+      <label class="field"><span class="f-label">계속하려면 <code class="phrase">${esc(phrase)}</code> 를 그대로 입력하세요</span>
+        <input name="typed" autocomplete="off" spellcheck="false" placeholder="${esc(phrase)}"></label>
+      <div class="modal-foot"><span class="grow"></span>
+        <button type="button" class="btn ghost" data-act="typed-cancel">취소</button>
+        <button class="btn danger-fill" type="submit" disabled>${esc(button)}</button>
+      </div>
+    </form>`);
+}
+
+function trashKeepText() {
+  return S.trashDays > 0 ? `${S.trashDays}일 동안 보관된 뒤 완전히 지워지고,` : '직접 비우기 전까지 보관되고,';
+}
+
 function limitFields(L) {
   return `
   <div class="limit-grid">
@@ -1510,6 +1765,25 @@ function limitFields(L) {
 }
 
 function fv(form, name) { return form.elements.namedItem(name); }
+
+// 마감: 날짜 + 시 + 분(5분 단위, 그리고 59분). 저장 형식은 그대로 'YYYY-MM-DDTHH:MM' 또는 날짜만 'YYYY-MM-DD'
+function deadlineFields(value = '') {
+  const [date = '', time = ''] = String(value).split('T');
+  const [h = '', m = ''] = time ? time.split(':') : [];
+  const mins = [...Array(12)].map((_, i) => pad(i * 5)).concat('59');
+  if (m && !mins.includes(m)) mins.push(m), mins.sort(); // 예전에 고른 분은 그대로 보이게
+  return `<div class="dl-row">
+    <input name="dl-date" type="date" value="${esc(date)}" aria-label="마감 날짜">
+    <select name="dl-hour" aria-label="마감 시">${opt('', '시간 없음', h)}${[...Array(24)].map((_, i) => opt(pad(i), `${pad(i)}시`, h)).join('')}</select>
+    <select name="dl-min" aria-label="마감 분" ${h ? '' : 'disabled'}>${mins.map((x) => opt(x, `${x}분`, m || '00')).join('')}</select>
+  </div>`;
+}
+
+function readDeadline(form) {
+  const date = fv(form, 'dl-date').value, h = fv(form, 'dl-hour').value;
+  if (!date) return '';
+  return h ? `${date}T${h}:${fv(form, 'dl-min').value || '00'}` : date;
+}
 
 function readLimit(form) {
   const f = new FormData(form);
@@ -1566,7 +1840,7 @@ function openNewProject() {
         <label class="field"><span class="f-label">지원 직종 · 분야</span><input name="role" placeholder="예) 교육 (초등교육)"></label>
       </div>
       <div class="mat-row">
-        <label class="field"><span class="f-label">마감</span><input name="deadline" type="datetime-local"></label>
+        <div class="field"><span class="f-label">마감</span>${deadlineFields()}</div>
         <label class="field"><span class="f-label">지원 페이지 링크</span><input name="url" type="url" placeholder="https://"></label>
       </div>
       <label class="field"><span class="f-label">문항 붙여넣기</span>
@@ -1596,7 +1870,7 @@ async function createProject(form) {
   const body = {
     name: String(f.get('name') || '').trim(),
     role: String(f.get('role') || '').trim(),
-    deadline: f.get('deadline') || '',
+    deadline: readDeadline(form),
     url: String(f.get('url') || '').trim(),
     status: 'writing',
     memo: '',
@@ -1648,7 +1922,7 @@ function openProjectSettings() {
         <label class="field"><span class="f-label">지원 직종 · 분야</span><input name="role" value="${esc(p.role)}"></label>
       </div>
       <div class="mat-row">
-        <label class="field"><span class="f-label">마감</span><input name="deadline" type="datetime-local" value="${esc(p.deadline)}"></label>
+        <div class="field"><span class="f-label">마감</span>${deadlineFields(p.deadline)}</div>
         <label class="field"><span class="f-label">지원 페이지 링크</span><input name="url" type="url" value="${esc(p.url)}" placeholder="https://"></label>
       </div>
       <h4 class="form-sub">기본 분량 기준 <span class="muted small">새 문항에 적용</span></h4>
@@ -1714,7 +1988,8 @@ const ACTIONS = {
       <div><b>projects/</b><span>지원서별 현재 내용</span></div>
       <div><b>history/</b><span>문항별 수정 기록 (지우지 않고 계속 쌓임)</span></div>
       <div><b>backups/</b><span>날마다 그날 마지막 상태</span></div>
-      <div><b>trash/</b><span>삭제한 지원서·소재</span></div>
+      <div><b>files/</b><span>지원서별로 넣어 둔 파일</span></div>
+      <div><b>trash/</b><span>삭제한 지원서·소재·파일</span></div>
     </div>
     ${S.sync?.on ? `<p class="f-hint">이 컴퓨터에도 최신 사본을 둬요: <code>${esc(S.sync.local)}</code></p>` : ''}
     <div class="modal-foot">
@@ -1732,7 +2007,7 @@ const ACTIONS = {
     setSaveState(S.saveState);
   },
   sync: () => openSyncModal(),
-  tab: (el) => { S.prefs.tab = el.dataset.tab; savePrefs(); renderSide(); },
+  tab: (el) => { S.prefs.tab = el.dataset.tab; savePrefs(); applyLayout(); renderSide(); },
   'side-open': (el) => { S.prefs.tab = el.dataset.tab; togglePanel('side', true); },
   'toggle-side': () => togglePanel('side'),
   'toggle-nav': () => togglePanel('nav'),
@@ -1780,12 +2055,34 @@ const ACTIONS = {
     if (badge) badge.innerHTML = TABS.mat + matCountBadge();
   },
   'new-material': (el) => newMaterial(el.dataset.link === '1'),
+
+  'file-pick': () => filePicker.click(),
+  // PDF·그림·텍스트는 패널 안에서, 한글(hwp)·워드 등은 PC에 설치된 프로그램으로
+  'file-close': () => closeFileView(),
+  'file-open': (el, e) => {
+    e.preventDefault();
+    if (VIEW_EXT.test(el.dataset.name)) { openFileView(el.dataset.name); return; }
+    api('POST', `/projects/${curProject().id}/files/${encodeURIComponent(el.dataset.name)}/open`, {}).catch((err) => toast('열지 못했습니다: ' + err.message, 'error'));
+  },
+  'file-reveal': (el) => api('POST', `/projects/${curProject().id}/files/${encodeURIComponent(el.dataset.name)}/reveal`, {}).catch((err) => toast(err.message, 'error')),
+  'files-folder': () => api('POST', `/projects/${curProject().id}/files-folder`, {}).catch((err) => toast(err.message, 'error')),
+  'file-delete': async (el) => {
+    const p = curProject(), name = el.dataset.name;
+    if (!confirm(`'${name}' 파일을 지울까요?\n(휴지통으로 옮겨져서 되살릴 수 있습니다)`)) return;
+    try {
+      await api('DELETE', `/projects/${p.id}/files/${encodeURIComponent(name)}`);
+      toast('파일을 지웠습니다');
+    } catch (err) {
+      toast('지우지 못했습니다: ' + err.message, 'error');
+    }
+    loadFiles(p.id);
+  },
   'mat-tag': (el) => { S.matFilter.tag = el.dataset.tag; renderMaterials(); },
   'delete-material': (el) => {
     const m = S.materials.find((x) => x.id === el.dataset.mid);
     if (!m) return;
     const uses = materialUsage(m.id);
-    if (!confirm(`'${m.title || '제목 없는 소재'}'를 삭제할까요?${uses.length ? `\n${uses.length}개 문항과의 연결도 풀립니다.` : ''}\n(삭제한 소재는 data/trash에 보관됩니다)`)) return;
+    if (!confirm(`'${m.title || '제목 없는 소재'}'를 삭제할까요?${uses.length ? `\n${uses.length}개 문항과의 연결도 풀립니다.` : ''}\n(휴지통으로 옮겨져서 되살릴 수 있습니다)`)) return;
     S.materials = S.materials.filter((x) => x.id !== m.id);
     for (const u of uses) { u.q.materialIds = u.q.materialIds.filter((x) => x !== m.id); markDirty(u.p); }
     markMatDirty();
@@ -1826,21 +2123,51 @@ const ACTIONS = {
     location.hash = `#/p/${p.id}`;
     if (S.route.qid !== qid) renderProject();
   },
-  'project-delete': async () => {
+  'project-delete': () => {
     const p = curProject();
-    if (!confirm(`'${p.name}' 지원서를 삭제할까요?\n파일은 data/trash 폴더로 옮겨지고, 수정 기록은 남습니다.`)) return;
-    await saveNow();
-    try {
-      await api('DELETE', '/projects/' + p.id);
-      S.projects = S.projects.filter((x) => x.id !== p.id);
-      store.del('draft:' + p.id);
-      S.current = null;
-      closeModal();
-      location.hash = '#/';
-      toast('삭제했습니다');
-    } catch (e) {
-      toast('삭제 실패: ' + e.message, 'error');
-    }
+    const chars = p.questions.reduce((n, q) => n + charLen(q.content), 0);
+    typedConfirm({
+      title: '지원서 삭제',
+      body: `<p><b>‘${esc(p.name)}’</b> 지원서를 삭제합니다. 문항 ${p.questions.length}개, 본문 ${fmt(chars)}자${S.fileCount[p.id] ? `, 파일 ${S.fileCount[p.id]}개` : ''}가 함께 사라집니다.</p>
+        <p class="f-hint">바로 없어지지 않고 <b>휴지통</b>으로 갑니다. ${trashKeepText()} 그 전에는 휴지통에서 수정 기록·파일까지 그대로 되살릴 수 있어요.</p>`,
+      phrase: `${p.name}/삭제`,
+      button: '휴지통으로 삭제',
+      run: async () => {
+        await saveNow();
+        await api('DELETE', '/projects/' + p.id);
+        S.projects = S.projects.filter((x) => x.id !== p.id);
+        store.del('draft:' + p.id);
+        S.current = null;
+        S.fileView = null;
+        location.hash = '#/';
+        toast('휴지통으로 옮겼습니다');
+      },
+    });
+  },
+  'typed-cancel': () => { S.typed = null; closeModal(); },
+
+  // 휴지통
+  'trash-restore': (el) => trashRestore(el.dataset.kind, el.dataset.key),
+  'trash-purge': async (el) => {
+    if (!confirm(`'${el.dataset.label}'을(를) 완전히 지울까요?\n되돌릴 수 없습니다.`)) return;
+    try { await api('POST', '/trash/purge', { kind: el.dataset.kind, key: el.dataset.key }); toast('완전히 지웠습니다'); } catch (e) { toast('지우지 못했습니다: ' + e.message, 'error'); }
+    loadTrash();
+  },
+  'trash-empty': () => {
+    const t = S.trash, n = t ? t.projects.length + t.files.length + t.materials.length : 0;
+    if (!n) return;
+    typedConfirm({
+      title: '휴지통 비우기',
+      body: `<p>휴지통의 항목 <b>${n}개</b>를 완전히 지웁니다. 지원서는 수정 기록과 넣어 둔 파일까지 같이 지워지고, <b>되돌릴 수 없습니다.</b></p>
+        <p class="f-hint">데이터 폴더 backups/의 날짜별 본문 백업은 남습니다.</p>`,
+      phrase: '휴지통 비우기',
+      button: '완전히 지우기',
+      run: async () => {
+        const r = await api('POST', '/trash/empty', {});
+        toast(`${r.removed}개를 완전히 지웠습니다`);
+        loadTrash();
+      },
+    });
   },
 };
 
@@ -1863,11 +2190,8 @@ document.addEventListener('input', (e) => {
     if (b === 'content' && q) {
       q.content = el.value;
       q.updatedAt = Date.now();
-      if (q.status === 'todo' && q.content.trim()) {
-        q.status = 'draft';
-        const sel = $('[data-change="q.status"]');
-        if (sel) sel.value = 'draft';
-      }
+      const sel = $('[data-change="q.status"]');
+      if (sel) sel.hidden = qEmpty(q);
       S.edited.add(`${p.id}/${q.id}`);
       updateCounter();
       updateQItem(p, q);
@@ -1890,6 +2214,7 @@ document.addEventListener('input', (e) => {
     markMatDirty();
     return;
   }
+  if (el.name === 'typed' && S.typed) { el.form.querySelector('[type=submit]').disabled = el.value.trim() !== S.typed.phrase; return; }
   if (el.id === 'mat-search') { S.matFilter.q = el.value; renderMatCards(); }
   else if (el.id === 'side-mat-search') {
     S.sideMatQuery = el.value;
@@ -1903,10 +2228,17 @@ document.addEventListener('change', (e) => {
   const c = el.dataset.change;
   if (c) {
     const p = curProject(), q = curQuestion();
+    if (c === 'trash-days') {
+      api('PUT', '/trash/settings', { days: el.value })
+        .then((r) => { S.trashDays = r.days; toast(r.days ? `${r.days}일 지난 항목은 완전히 지웁니다` : '자동으로 지우지 않습니다'); loadTrash(); })
+        .catch((e) => toast('바꾸지 못했습니다: ' + e.message, 'error'));
+      return;
+    }
     if (c === 'p.status' && p) { p.status = el.value; markDirty(p); renderNav(); }
     if (c === 'q.status' && q) { q.status = el.value; markDirty(p); updateQItem(p, q); }
   }
   if (el.name === 'unit') syncLimitForm(el.closest('form'));
+  if (el.name === 'dl-hour') fv(el.form, 'dl-min').disabled = !el.value;
   if (el.closest('[data-form="new-project"]')) updateParsePreview(el.closest('form'));
 });
 
@@ -1915,6 +2247,14 @@ document.addEventListener('submit', (e) => {
   const kind = form.dataset.form;
   if (!kind) return;
   e.preventDefault();
+  if (kind === 'typed-confirm') {
+    const t = S.typed;
+    if (!t || fv(form, 'typed').value.trim() !== t.phrase) return;
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true;
+    t.run().then(() => { S.typed = null; closeModal(); }, (err) => { btn.disabled = false; toast('실패했습니다: ' + err.message, 'error'); });
+    return;
+  }
   if (kind === 'new-project') createProject(form);
   else if (kind === 'checkpoint') { checkpoint(fv(form, 'label').value.trim()); form.reset(); }
   else if (kind === 'question') {
@@ -1931,7 +2271,7 @@ document.addEventListener('submit', (e) => {
     const p = curProject();
     p.name = fv(form, 'name').value.trim() || p.name;
     p.role = fv(form, 'role').value.trim();
-    p.deadline = fv(form, 'deadline').value;
+    p.deadline = readDeadline(form);
     p.url = fv(form, 'url').value.trim();
     p.defaultLimit = readLimit(form);
     if (fv(form, 'applyAll').checked) for (const q of p.questions) q.limit = { ...p.defaultLimit };
@@ -1970,6 +2310,7 @@ async function init() {
     S.matVersion = mats.version;
     S.dataDir = info.dataDir;
     S.sync = info.sync;
+    S.trashDays = info.trashDays ?? 30;
   } catch (e) {
     if (e.status === 423) return; // 기기 연동 안내가 떠 있음
     $('#main').innerHTML = `<div class="page"><h1>서버에 연결할 수 없습니다</h1><p>터미널에서 <code>node server.js</code>(또는 start.bat)를 실행한 뒤 새로고침하세요.</p><p class="muted small">${esc(e.message)}</p></div>`;

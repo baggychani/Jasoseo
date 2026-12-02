@@ -50,6 +50,7 @@ function setDataDir(d) {
     history: path.join(DATA, 'history'),
     backups: path.join(DATA, 'backups'),
     trash: path.join(DATA, 'trash'),
+    files: path.join(DATA, 'files'),
   };
   MATERIALS_FILE = path.join(DATA, 'materials.json');
   lastSnapCache.clear();
@@ -299,6 +300,253 @@ async function saveMaterials(body, opts = {}) {
   return { ok: true, version: await materialsVersion() };
 }
 
+// ---------- 지원서별 파일 ----------
+// files/<지원서 id>/<파일 이름> — 공고문, 지난 자소서, 증빙 서류 등. 지우면 trash/files/로 옮김
+const MAX_FILE = 200 * 1024 * 1024;
+// 브라우저 안에서 바로 볼 파일 (html·svg처럼 스크립트가 도는 형식은 넣지 않음)
+const VIEW_MIME = {
+  '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.bmp': 'image/bmp', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
+  '.csv': 'text/plain; charset=utf-8', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.mp4': 'video/mp4',
+};
+// 실행 파일은 "열기"로 실행하지 않고 폴더에서 보여 주기만 함
+const RUN_EXT = /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msp|scr|hta|lnk|url|reg|cpl|jar|pif|appref-ms|html?|svg)$/i;
+
+const filesDir = (pid) => path.join(DIR.files, safeId(pid));
+
+function safeFileName(name) {
+  let n = String(name || '').normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '');
+  if (!n) n = '파일';
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(n)) n = '_' + n;
+  if (n.length > 150) { const ext = path.extname(n).slice(0, 20); n = n.slice(0, 150 - ext.length) + ext; }
+  return n;
+}
+
+function fileOf(pid, name) {
+  const n = String(name || '');
+  if (!n || n !== safeFileName(n)) throw httpError(400, '잘못된 파일 이름');
+  return path.join(filesDir(pid), n);
+}
+
+async function listFiles(pid) {
+  let ents;
+  try { ents = await fsp.readdir(filesDir(pid), { withFileTypes: true }); } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  }
+  const out = [];
+  for (const e of ents) {
+    if (!e.isFile() || e.name.startsWith('.') || e.name.endsWith('.tmp') || /^desktop\.ini$/i.test(e.name)) continue;
+    try {
+      const st = await fsp.stat(path.join(filesDir(pid), e.name));
+      out.push({ name: e.name, size: st.size, t: st.mtimeMs });
+    } catch { /* 그 사이 지워짐 */ }
+  }
+  return out.sort((a, b) => b.t - a.t);
+}
+
+// 같은 이름이 있으면 '이름 (2).pdf'
+function freeName(dir, name) {
+  const ext = path.extname(name), base = name.slice(0, name.length - ext.length);
+  let n = name;
+  for (let i = 2; fs.existsSync(path.join(dir, n)); i++) n = `${base} (${i})${ext}`;
+  return n;
+}
+
+async function receiveFile(req, pid, rawName) {
+  if (!fs.existsSync(projectFile(pid))) throw httpError(404, '없는 지원서');
+  if (Number(req.headers['content-length'] || 0) > MAX_FILE) throw httpError(413, '파일이 너무 큽니다 (200MB까지)');
+  const dir = filesDir(pid);
+  await fsp.mkdir(dir, { recursive: true });
+  const tmp = path.join(dir, `.upload-${newId()}.tmp`);
+  try {
+    await new Promise((resolve, reject) => {
+      let size = 0;
+      const out = fs.createWriteStream(tmp);
+      req.on('data', (c) => {
+        size += c.length;
+        if (size > MAX_FILE) { reject(httpError(413, '파일이 너무 큽니다 (200MB까지)')); req.unpipe(out); out.destroy(); req.resume(); }
+      });
+      req.on('close', () => { if (!req.complete) reject(httpError(400, '올리다가 끊겼어요')); });
+      req.on('error', reject);
+      out.on('error', reject);
+      out.on('finish', resolve);
+      req.pipe(out);
+    });
+    return await serial(async () => {
+      const name = freeName(dir, safeFileName(rawName));
+      await fsp.rename(tmp, path.join(dir, name));
+      const st = await fsp.stat(path.join(dir, name));
+      log(`파일 추가: ${pid}/${name} (${st.size}B)`);
+      return { name, size: st.size, t: st.mtimeMs };
+    });
+  } finally {
+    await fsp.unlink(tmp).catch(() => {});
+  }
+}
+
+async function serveFile(res, pid, name, download) {
+  const file = fileOf(pid, name);
+  let st;
+  try { st = await fsp.stat(file); } catch { throw httpError(404, '없는 파일'); }
+  const type = VIEW_MIME[path.extname(file).toLowerCase()];
+  res.writeHead(200, {
+    'Content-Type': type || 'application/octet-stream',
+    'Content-Length': st.size,
+    'Content-Disposition': `${download || !type ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+  });
+  fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+}
+
+async function deleteFile(pid, name) {
+  const file = fileOf(pid, name);
+  if (!fs.existsSync(file)) throw httpError(404, '없는 파일');
+  const dir = path.join(DIR.trash, 'files');
+  await fsp.mkdir(dir, { recursive: true });
+  await fsp.rename(file, path.join(dir, `${pid}-${stamp()}-${name}`));
+  log(`파일 삭제(휴지통으로): ${pid}/${name}`);
+}
+
+// 윈도우 기본 프로그램으로 열기 / 탐색기에서 파일 선택해서 보여 주기
+function openFile(pid, name, reveal) {
+  const file = fileOf(pid, name);
+  if (!fs.existsSync(file)) throw httpError(404, '없는 파일');
+  if (reveal || RUN_EXT.test(file)) {
+    spawn('explorer.exe', [`/select,"${file}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
+  } else {
+    spawn('explorer.exe', [file], { detached: true, stdio: 'ignore' }).unref();
+  }
+}
+
+// ---------- 휴지통 ----------
+// 지운 지원서: trash/project-<id>-<시각>.json (수정 기록 history/<id>, 파일 files/<id>는 그대로 둠 → 되살리면 같이 돌아옴)
+// 지운 파일: trash/files/<지원서 id>-<시각>-<이름>
+// 지운 소재: trash/materials-deleted.jsonl 한 줄씩
+// settings.json의 trashDays일이 지나면 완전히 지움 (0이면 자동으로 안 지움). 날짜별 backups/는 건드리지 않음
+const STAMP_RE = '(\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z)';
+const TRASH_PROJECT_RE = new RegExp(`^project-([A-Za-z0-9_-]+)-${STAMP_RE}\\.json$`);
+const TRASH_FILE_RE = new RegExp(`^([A-Za-z0-9_]+)-${STAMP_RE}-(.+)$`);
+const stampTime = (s) => Date.parse(s.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, 'T$1:$2:$3.$4Z')) || 0;
+const SETTINGS_FILE = () => path.join(DATA, 'settings.json');
+const TRASH_MAT = () => path.join(DIR.trash, 'materials-deleted.jsonl');
+
+async function readSettings() { return { trashDays: 30, ...(await readJSON(SETTINGS_FILE(), {})) }; }
+
+async function readTrashMaterials() {
+  let raw = '';
+  try { raw = await fsp.readFile(TRASH_MAT(), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const out = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try { const x = JSON.parse(line); if (x?.material) out.push(x); } catch { /* 깨진 줄은 건너뜀 */ }
+  }
+  return out;
+}
+
+async function writeTrashMaterials(list) {
+  const tmp = `${TRASH_MAT()}.${newId()}.tmp`;
+  await fsp.writeFile(tmp, list.map((x) => JSON.stringify(x)).join('\n') + (list.length ? '\n' : ''), 'utf8');
+  await fsp.rename(tmp, TRASH_MAT());
+}
+
+async function listTrash() {
+  const projects = [], files = [];
+  const names = new Map((await listProjects()).map((p) => [p.id, p.name]));
+  for (const f of await fsp.readdir(DIR.trash).catch(() => [])) {
+    const m = f.match(TRASH_PROJECT_RE);
+    if (!m) continue;
+    const p = await readJSON(path.join(DIR.trash, f), null).catch(() => null);
+    names.set(m[1], names.get(m[1]) || p?.name);
+    projects.push({ key: f, id: m[1], name: p?.name || '(읽을 수 없는 지원서)', role: p?.role || '', questions: (p?.questions || []).length, deletedAt: stampTime(m[2]) });
+  }
+  const fdir = path.join(DIR.trash, 'files');
+  for (const f of await fsp.readdir(fdir).catch(() => [])) {
+    const m = f.match(TRASH_FILE_RE);
+    if (!m) continue;
+    const st = await fsp.stat(path.join(fdir, f)).catch(() => null);
+    if (st?.isFile()) files.push({ key: f, pid: m[1], project: names.get(m[1]) || '', name: m[3], size: st.size, deletedAt: stampTime(m[2]) });
+  }
+  const materials = (await readTrashMaterials()).map((x) => ({ key: `${x.t}-${x.material.id}`, title: x.material.title || '', material: x.material, deletedAt: x.t }));
+  const byTime = (a, b) => b.deletedAt - a.deletedAt;
+  return { projects: projects.sort(byTime), files: files.sort(byTime), materials: materials.sort(byTime) };
+}
+
+// 하나 완전히 지우기
+async function purgeItem(kind, key) {
+  key = String(key || '');
+  if (kind === 'project') {
+    const m = key.match(TRASH_PROJECT_RE);
+    if (!m) throw httpError(400, '잘못된 항목');
+    await fsp.rm(path.join(DIR.trash, key), { force: true });
+    // 같은 지원서가 살아 있지 않으면 수정 기록·파일도 지움
+    if (!fs.existsSync(projectFile(m[1]))) {
+      await fsp.rm(path.join(DIR.history, safeId(m[1])), { recursive: true, force: true });
+      await fsp.rm(filesDir(m[1]), { recursive: true, force: true });
+    }
+  } else if (kind === 'file') {
+    if (!TRASH_FILE_RE.test(key) || key !== path.basename(key)) throw httpError(400, '잘못된 항목');
+    await fsp.rm(path.join(DIR.trash, 'files', key), { force: true });
+  } else if (kind === 'material') {
+    await writeTrashMaterials((await readTrashMaterials()).filter((x) => `${x.t}-${x.material.id}` !== key));
+  } else throw httpError(400, '잘못된 종류');
+  log(`휴지통: 완전히 삭제 ${kind} ${key}`);
+}
+
+async function restoreItem(kind, key) {
+  key = String(key || '');
+  if (kind === 'project') {
+    const m = key.match(TRASH_PROJECT_RE);
+    if (!m || !fs.existsSync(path.join(DIR.trash, key))) throw httpError(404, '휴지통에 없는 항목');
+    if (fs.existsSync(projectFile(m[1]))) throw httpError(409, '같은 지원서가 이미 있어요');
+    await fsp.rename(path.join(DIR.trash, key), projectFile(m[1]));
+    log(`휴지통: 지원서 되살림 ${m[1]}`);
+    return { project: await readJSON(projectFile(m[1]), null) };
+  }
+  if (kind === 'file') {
+    const m = key.match(TRASH_FILE_RE);
+    const src = path.join(DIR.trash, 'files', path.basename(key));
+    if (!m || !fs.existsSync(src)) throw httpError(404, '휴지통에 없는 항목');
+    const dir = filesDir(m[1]);
+    await fsp.mkdir(dir, { recursive: true });
+    const name = freeName(dir, safeFileName(m[3]));
+    await fsp.rename(src, path.join(dir, name));
+    log(`휴지통: 파일 되살림 ${m[1]}/${name}`);
+    return { pid: m[1], name };
+  }
+  if (kind === 'material') {
+    // 화면이 소재 목록에 다시 넣고 저장함. 여기서는 휴지통에서만 뺌
+    const list = await readTrashMaterials();
+    const x = list.find((y) => `${y.t}-${y.material.id}` === key);
+    if (!x) throw httpError(404, '휴지통에 없는 항목');
+    await writeTrashMaterials(list.filter((y) => y !== x));
+    return { material: x.material };
+  }
+  throw httpError(400, '잘못된 종류');
+}
+
+// 보관 기간이 지난 것 지우기 (all이면 전부 = 휴지통 비우기)
+async function purgeTrash(all = false) {
+  const { trashDays } = await readSettings();
+  if (!all && !(trashDays > 0)) return 0;
+  const cut = all ? Infinity : Date.now() - trashDays * 86400000;
+  const t = await listTrash();
+  let n = 0;
+  for (const p of t.projects) if (p.deletedAt < cut) { await purgeItem('project', p.key); n++; }
+  for (const f of t.files) if (f.deletedAt < cut) { await purgeItem('file', f.key); n++; }
+  const mats = await readTrashMaterials();
+  const keep = mats.filter((x) => x.t >= cut);
+  if (keep.length !== mats.length) { await writeTrashMaterials(keep); n += mats.length - keep.length; }
+  return n;
+}
+
+// 하루 한 번 (기기 연동 중이면 이 컴퓨터가 쓰고 있을 때만)
+setInterval(() => {
+  if (SYNC.on && !SYNC.held) return;
+  serial(() => purgeTrash()).catch((e) => log('휴지통 정리 실패', e.message));
+}, 6 * 60 * 60 * 1000).unref();
+
 // ---------- 기기 연동 (구글 드라이브 같은 동기화 폴더) ----------
 // DailyLanguages와 같은 방식. 데이터 폴더를 동기화 폴더에 두고, 두 컴퓨터가 동시에 고치지 않도록
 // 같은 폴더에 사용 중 표시(jasoseol.lock)를 둠.
@@ -399,20 +647,48 @@ async function release() {
 }
 
 // 연동 중에도 이 컴퓨터(data/)에 최신 사본을 둠. 지원서 파일이 다 열리는 사본만 바꿔 넣음 (망가진 폴더로 덮어쓰지 않게)
+// 올린 파일(files/, trash/files/)은 커서 매번 통째로 복사하지 않고, 바뀐 것만 맞춤
+const BIG_DIRS = ['files', path.join('trash', 'files')];
+async function mirrorBig(from, to) {
+  await fsp.mkdir(to, { recursive: true });
+  const src = await fsp.readdir(from, { withFileTypes: true }).catch(() => []);
+  const dst = await fsp.readdir(to, { withFileTypes: true }).catch(() => []);
+  for (const d of dst) {
+    if (!src.some((s) => s.name === d.name && s.isDirectory() === d.isDirectory())) await fsp.rm(path.join(to, d.name), { recursive: true, force: true });
+  }
+  for (const s of src) {
+    const a = path.join(from, s.name), b = path.join(to, s.name);
+    if (s.isDirectory()) { await mirrorBig(a, b); continue; }
+    if (!s.isFile() || s.name.endsWith('.tmp')) continue;
+    const [sa, sb] = await Promise.all([fsp.stat(a), fsp.stat(b).catch(() => null)]);
+    if (!sb || sa.size !== sb.size || sa.mtimeMs > sb.mtimeMs) {
+      await fsp.copyFile(a, b);
+      await fsp.utimes(b, sa.atime, sa.mtime).catch(() => {});
+    }
+  }
+}
+
 let mirroredAt = 0;
 async function mirrorLocal() {
   if (!SYNC.on || DATA === LOCAL_DATA || !fs.existsSync(DATA)) return;
   const tmp = `${LOCAL_DATA}.mirror-tmp`, old = `${LOCAL_DATA}.mirror-old`;
+  const big = BIG_DIRS.map((d) => path.join(DATA, d));
   try {
     const sum = await summarize(DATA);
     if (!sum.ok) throw new Error('읽을 수 없는 지원서 파일이 있어 건너뜀');
     const prev = fs.existsSync(LOCAL_DATA) ? await summarize(LOCAL_DATA) : null;
     if (sum.projects === 0 && prev?.projects > 0) throw new Error('동기화 폴더에 지원서가 하나도 없어 건너뜀');
     await fsp.rm(tmp, { recursive: true, force: true });
-    await fsp.cp(DATA, tmp, { recursive: true, filter: (src) => !src.endsWith('.lock') && !src.endsWith('.tmp') });
+    await fsp.cp(DATA, tmp, { recursive: true, filter: (src) => !src.endsWith('.lock') && !src.endsWith('.tmp') && !big.includes(src) });
     await fsp.rm(old, { recursive: true, force: true });
     if (fs.existsSync(LOCAL_DATA)) await fsp.rename(LOCAL_DATA, old);
     await fsp.rename(tmp, LOCAL_DATA);
+    // 지난번 사본의 파일을 그대로 옮겨 와서 바뀐 것만 복사
+    for (const d of BIG_DIRS) {
+      const was = path.join(old, d), now = path.join(LOCAL_DATA, d);
+      if (fs.existsSync(was)) { await fsp.mkdir(path.dirname(now), { recursive: true }); await fsp.rename(was, now); }
+      if (fs.existsSync(path.join(DATA, d))) await mirrorBig(path.join(DATA, d), now);
+    }
     await fsp.rm(old, { recursive: true, force: true });
     mirroredAt = Date.now();
   } catch (e) {
@@ -687,6 +963,31 @@ async function api(req, res, pathname, query) {
     }
   }
 
+  // /api/projects/:pid/files[/:name[/open|/reveal]] — 지원서별 파일
+  if (parts[0] === 'projects' && parts[2] === 'files' && parts.length >= 3 && parts.length <= 5) {
+    const pid = safeId(parts[1]);
+    let name = '';
+    try { name = parts[3] ? decodeURIComponent(parts[3]) : ''; } catch { throw httpError(400, '잘못된 파일 이름'); }
+    if (parts.length === 3) {
+      if (m === 'GET') return send(res, 200, await listFiles(pid));
+      if (m === 'POST') return send(res, 200, await receiveFile(req, pid, query.get('name')));
+    }
+    if (parts.length === 4) {
+      if (m === 'GET') return serveFile(res, pid, name, query.get('download') === '1');
+      if (m === 'DELETE') { await serial(() => deleteFile(pid, name)); return send(res, 200, { ok: true }); }
+    }
+    if (parts.length === 5 && m === 'POST' && (parts[4] === 'open' || parts[4] === 'reveal')) {
+      openFile(pid, name, parts[4] === 'reveal');
+      return send(res, 200, { ok: true });
+    }
+  }
+  if (parts[0] === 'projects' && parts[2] === 'files-folder' && parts.length === 3 && m === 'POST') {
+    const pid = safeId(parts[1]);
+    await fsp.mkdir(filesDir(pid), { recursive: true });
+    openFolder(filesDir(pid));
+    return send(res, 200, { ok: true });
+  }
+
   // /api/projects/:pid/history/:qid
   if (parts[0] === 'projects' && parts[2] === 'history' && parts.length === 4) {
     const pid = safeId(parts[1]);
@@ -715,6 +1016,26 @@ async function api(req, res, pathname, query) {
     return send(res, 200, { list: await readMaterials(), version: await materialsVersion() });
   }
 
+  // 휴지통
+  if (parts[0] === 'trash') {
+    const r = parts[1] || '';
+    if (r === '' && m === 'GET') {
+      await serial(() => purgeTrash());
+      return send(res, 200, { ...(await listTrash()), days: (await readSettings()).trashDays });
+    }
+    if (m === 'POST' || m === 'PUT') {
+      const body = await readBody(req);
+      if (r === 'restore') return send(res, 200, await serial(() => restoreItem(body.kind, body.key)));
+      if (r === 'purge') { await serial(() => purgeItem(body.kind, body.key)); return send(res, 200, { ok: true }); }
+      if (r === 'empty') return send(res, 200, { removed: await serial(() => purgeTrash(true)) });
+      if (r === 'settings') {
+        const days = Math.max(0, Math.min(3650, parseInt(body.days, 10) || 0));
+        await serial(async () => writeJSONAtomic(SETTINGS_FILE(), { ...(await readSettings()), trashDays: days }));
+        return send(res, 200, { days });
+      }
+    }
+  }
+
   // 전체 데이터 내보내기(수동 백업용)
   if (parts[0] === 'export' && m === 'GET') {
     const all = { exportedAt: new Date().toISOString(), projects: await listProjects(), materials: await readMaterials() };
@@ -731,7 +1052,7 @@ async function api(req, res, pathname, query) {
   }
 
   if (parts[0] === 'info' && m === 'GET') {
-    return send(res, 200, { dataDir: DATA, local: LOCAL_DATA, sync: syncInfo() });
+    return send(res, 200, { dataDir: DATA, local: LOCAL_DATA, sync: syncInfo(), trashDays: (await readSettings().catch(() => ({}))).trashDays ?? 30 });
   }
 
   throw httpError(404, '없는 API');
@@ -739,10 +1060,17 @@ async function api(req, res, pathname, query) {
 
 // 잠금과 상관없이 늘 열리는 API
 const FREE_API = new Set(['ping', 'info', 'sync']);
+const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const LOCAL_ORIGINS = new Set([...LOCAL_HOSTS].map((h) => `http://${h}`));
 
 const server = http.createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://localhost');
   try {
+    // 다른 웹사이트가 이 서버에 요청을 보내지 못하게 (파일 열기·올리기가 생겨서 특히)
+    if (!LOCAL_HOSTS.has(String(req.headers.host || '').toLowerCase())
+      || (req.headers.origin && !LOCAL_ORIGINS.has(String(req.headers.origin).toLowerCase()))) {
+      return send(res, 403, { error: '이 컴퓨터의 앱 화면에서만 쓸 수 있어요' });
+    }
     if (pathname.startsWith('/api/')) {
       const parts = pathname.split('/').filter(Boolean).slice(1);
       if (parts[0] === 'sync') return await syncApi(req, res, parts, req.method);
