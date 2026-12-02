@@ -160,7 +160,10 @@ function specMatches(x, q) {
 // ---------- 화면 ----------
 function renderSpecs() {
   const counts = {};
-  for (const x of S.specs) counts[x.kind] = (counts[x.kind] || 0) + 1;
+  for (const x of S.specs) {
+    const kind = specKindOf(x);
+    counts[kind] = (counts[kind] || 0) + 1;
+  }
   if (S.specFilter.kind && !counts[S.specFilter.kind]) S.specFilter.kind = '';
   $('#main').innerHTML = `
   <div class="mats specs">
@@ -172,13 +175,17 @@ function renderSpecs() {
           <div class="spec-add-menu">${Object.entries(SPEC_KINDS).map(([k, d]) => `<button class="spec-add-btn" data-act="spec-new" data-kind="${k}">${kindIcon(k, 'sm')}${esc(d.label)}</button>`).join('')}</div>
         </details>
       </div>
-      <input id="spec-search" type="search" placeholder="이름, 기관, 번호, 점수 검색" value="${esc(S.specFilter.q)}">
+      <nav class="spec-views" aria-label="자격·스펙 보기">
+        <a href="#/specs" data-spec-view="overview">${NAV_I.spec}보관함</a>
+        <a href="#/specs/${SPEC_FILES_SID}" data-spec-view="files">${CLIP_I}파일 모음</a>
+      </nav>
+      <input id="spec-search" type="search" aria-label="자격·스펙 검색" placeholder="이름, 기관, 번호, 점수 검색" value="${esc(S.specFilter.q)}">
       ${S.specs.length ? `<div class="chips tag-row">
         <button class="chip ${!S.specFilter.kind ? 'active' : ''}" data-act="spec-kind-filter" data-kind="">전체 <b>${S.specs.length}</b></button>
         ${Object.entries(SPEC_KINDS).filter(([k]) => counts[k]).map(([k, d]) => `<button class="chip ${S.specFilter.kind === k ? 'active' : ''}" data-act="spec-kind-filter" data-kind="${k}">${esc(d.label)} <b>${counts[k]}</b></button>`).join('')}
       </div>` : ''}
       <div id="spec-cards"></div>
-      ${S.specs.length ? `<div class="spec-list-foot"><a class="link-btn" href="#/specs/${SPEC_FILES_SID}">파일 모아 보기</a><button class="link-btn" data-act="spec-export" title="엑셀에서 열 수 있는 표(CSV)로 내려받기">엑셀(CSV)로 내보내기</button></div>` : ''}
+      ${S.specs.length ? `<div class="spec-list-foot"><button class="link-btn" data-act="spec-export" title="엑셀에서 열 수 있는 표(CSV)로 내려받기">엑셀(CSV)로 내보내기</button></div>` : ''}
     </div>
     <div class="mats-detail" id="spec-detail"></div>
   </div>`;
@@ -226,7 +233,7 @@ function specCardHtml(x) {
 function renderSpecCards() {
   const el = $('#spec-cards');
   if (!el) return;
-  const list = S.specs.filter((x) => (!S.specFilter.kind || x.kind === S.specFilter.kind) && specMatches(x, S.specFilter.q));
+  const list = S.specs.filter((x) => (!S.specFilter.kind || specKindOf(x) === S.specFilter.kind) && specMatches(x, S.specFilter.q));
   if (!list.length) {
     el.innerHTML = `<p class="muted small pad">${S.specs.length ? '조건에 맞는 항목이 없습니다.' : '아직 없습니다.'}</p>`;
     return;
@@ -274,6 +281,11 @@ function specLeftHtml(x) {
 function renderSpecDetail(sid) {
   const el = $('#spec-detail');
   if (!el) return;
+  for (const link of $$('[data-spec-view]')) {
+    const current = link.dataset.specView === 'files' ? sid === SPEC_FILES_SID : !sid;
+    if (current) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
   if (sid === SPEC_FILES_SID) { renderSpecFilesView(el); return; }
   const x = S.specs.find((y) => y.id === sid);
   if (!x) {
@@ -309,7 +321,7 @@ function renderSpecDetail(sid) {
   loadSpecFiles(x.id);
 }
 
-// 비었을 때: 그림 + 분류 골라 바로 추가 / 있을 때: 숫자 카드 + 분류 타일 + 곧 만료
+// 보관함: 분류별 항목, 증빙 파일과 만료 일정으로 바로 이동
 function specOverviewHtml() {
   if (!S.specs.length) return `<div class="es">
     <div class="es-art" aria-hidden="true">
@@ -324,38 +336,46 @@ function specOverviewHtml() {
     <p class="es-p">번호·날짜·점수를 칸마다 나눠 적고 원본 파일도 함께 보관해요.<br>만료가 다가오는 항목은 미리 보여 드려요.</p>
     <div class="kind-picks">${Object.entries(SPEC_KINDS).map(([k, d]) => `<button class="kind-pick k-${k}" data-act="spec-new" data-kind="${k}">${kindIcon(k, 'sm')}<span class="kp-label">${esc(d.label)}</span><span class="kp-plus">${PLUS_I}</span></button>`).join('')}</div>
   </div>`;
+  const list = liveItems('specs');
   const tiles = Object.entries(SPEC_KINDS).map(([k, d]) => {
-    const items = specSorted(S.specs.filter((x) => specKindOf(x) === k));
+    const items = specSorted(list.filter((x) => specKindOf(x) === k));
     const n = items.length;
-    const ex = (d.fields[0][2] || '').replace(/^예\)\s*/, '');
-    return `<div class="spec-tile k-${k} ${n ? '' : 'empty'} ${S.specFilter.kind === k ? 'active' : ''}">
-      <button class="st-main" data-act="${n ? 'spec-kind-filter' : 'spec-new'}" data-kind="${k}">
-        ${kindIcon(k, 'lg')}
-        <span class="st-text">
-          <span class="st-head"><span class="st-label">${esc(d.label)}</span>${n ? `<span class="st-count">${n}</span>` : ''}</span>
-          <span class="st-sub">${n ? esc(items.slice(0, 2).map((x) => x.name || '(이름 없음)').join(' · ')) : esc(ex)}</span>
-        </span>
-      </button>
-      <button class="st-add" data-act="spec-new" data-kind="${k}" title="${esc(d.label)} 추가" aria-label="${esc(d.label)} 추가">${PLUS_I}</button>
-    </div>`;
+    return `<section class="spec-tile k-${k}">
+      <div class="st-head">
+        ${kindIcon(k)}
+        <h4>${esc(d.label)} <span>${n}</span></h4>
+        <button class="st-add icon-btn" data-act="spec-new" data-kind="${k}" title="${esc(d.label)} 추가" aria-label="${esc(d.label)} 추가">${PLUS_I}</button>
+      </div>
+      ${n ? `<ul class="st-items">${items.slice(0, 2).map((x) => `<li><a href="#/specs/${esc(x.id)}">
+        <strong>${esc(x.name || '(이름 없음)')}</strong>${specSub(x) ? `<small>${esc(specSub(x))}</small>` : ''}
+      </a></li>`).join('')}</ul>` : '<p class="st-empty">등록된 항목 없음</p>'}
+      ${n > 2 ? `<button class="link-btn st-more" data-act="spec-kind-filter" data-kind="${k}">${n}개 전체 보기 <span aria-hidden="true">›</span></button>` : ''}
+    </section>`;
   }).join('');
-  const soon = S.specs.map((x) => ({ x, n: specDaysLeft(x) })).filter(({ n }) => n != null && n <= 90).sort((a, b) => a.n - b.n);
-  const files = Object.values(S.specFiles).reduce((a, b) => a + b, 0);
-  return `<div class="ov">
-    <div class="ov-stats">
-      ${ovStat(S.specs.length, '항목', 'stack', 'cert')}
-      ${ovStat(files, '보관한 파일', 'clip', 'edu', false, files ? `#/specs/${SPEC_FILES_SID}` : '')}
-      ${ovStat(soon.length, '만료 임박', 'bell', 'award', soon.length > 0)}
+  const soon = list.map((x) => ({ x, n: specDaysLeft(x) })).filter(({ n }) => n != null && n <= 90)
+    .sort((a, b) => Number(a.n < 0) - Number(b.n < 0) || (a.n < 0 ? b.n - a.n : a.n - b.n));
+  const files = list.reduce((total, x) => total + (S.specFiles[x.id] || 0), 0);
+  const recent = [...list].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 4);
+  return `<div class="spec-overview">
+    <header class="spec-cover">
+      <div><h2>자격·스펙 보관함</h2><p>등록 항목 <strong>${fmt(list.length)}개</strong> <span>·</span> 증빙 파일 <strong>${fmt(files)}개</strong></p></div>
+      <a class="btn" href="#/specs/${SPEC_FILES_SID}">${CLIP_I} 파일 모음 <span aria-hidden="true">›</span></a>
+    </header>
+    <div class="spec-overview-grid">
+      <section class="spec-categories"><h3>분류별 항목</h3><div class="spec-tiles">${tiles}</div></section>
+      <aside class="spec-overview-side">
+        <section>
+          <h3>만료 일정</h3>
+          ${soon.length ? `<ul class="spec-overview-list">${soon.map(({ x, n }) => `<li><a href="#/specs/${esc(x.id)}">
+            <span><strong>${esc(x.name || '(이름 없음)')}</strong><small>${esc(specDate(x.expires))} 만료</small></span>
+            <span class="dd ${n < 0 ? 'past' : n <= 30 ? 'urgent' : 'soon'}">${n < 0 ? '만료됨' : n === 0 ? '오늘' : `D-${n}`}</span>
+          </a></li>`).join('')}</ul>` : '<p class="spec-overview-empty">90일 이내 만료 예정 항목이 없습니다.</p>'}
+        </section>
+        ${recent.length ? `<section><h3>최근 수정</h3><ul class="spec-overview-list">${recent.map((x) => `<li><a href="#/specs/${esc(x.id)}">
+          ${kindIcon(specKindOf(x), 'sm')}<span><strong>${esc(x.name || '(이름 없음)')}</strong><small>${esc(specKind(x).label)}${x.updatedAt ? ` · ${fmtTime(x.updatedAt)}` : ''}</small></span>
+        </a></li>`).join('')}</ul></section>` : ''}
+      </aside>
     </div>
-    <section class="ov-sec"><h3 class="ov-h">분류</h3><div class="spec-tiles">${tiles}</div></section>
-    ${soon.length ? `<section class="ov-sec"><h3 class="ov-h">곧 만료 <span>${soon.length}</span></h3><div class="soon-list">
-      ${soon.map(({ x, n }) => `<a class="soon-row" href="#/specs/${esc(x.id)}">
-        ${kindIcon(specKindOf(x), 'sm')}
-        <span class="soon-name">${esc(x.name || '(이름 없음)')}${x.score || x.grade ? ` <span class="muted">${esc(x.score || x.grade)}</span>` : ''}</span>
-        <span class="soon-date">${specDate(x.expires)}</span>
-        <span class="dd ${n < 0 ? 'past' : n <= 30 ? 'urgent' : 'soon'}">${n < 0 ? '만료됨' : n === 0 ? '오늘' : `D-${n}`}</span>
-      </a>`).join('')}
-    </div></section>` : ''}
   </div>`;
 }
 
@@ -494,7 +514,7 @@ function specViewerHtml(id, name) {
   return `<div class="fmodal">
     <div class="fm-head">
       <span class="fm-name" title="${esc(name)}">${esc(name)}</span>
-      <button class="btn small fm-dl" data-act="spec-file-download" data-name="${esc(name)}">${DL_I}다운로드</button>
+      <button class="btn small fm-dl" data-act="spec-file-download" data-id="${esc(id)}" data-name="${esc(name)}">${DL_I}다운로드</button>
       <button class="icon-btn" data-act="modal-close" title="닫기" aria-label="닫기">✕</button>
     </div>
     <div class="fm-body">${body}</div>
@@ -503,7 +523,7 @@ function specViewerHtml(id, name) {
 
 // ---------- 파일 모아 보기 (#/specs/_files): 모든 항목의 파일 · 왼쪽 목록 + 오른쪽 미리보기 · 골라서 한꺼번에 저장 ----------
 const SPEC_FILES_SID = '_files'; // 항목 id(영숫자)와 겹치지 않음
-S.fileBrowse = { sel: new Set(), cur: null };
+S.fileBrowse = { sel: new Set(), cur: null, query: '', kind: '' };
 const fbKey = (id, name) => `${id}/${name}`;
 
 async function ensureAllSpecFiles() {
@@ -523,62 +543,106 @@ function allSpecFiles() {
   return out;
 }
 
+function visibleSpecFiles(all = allSpecFiles()) {
+  const { query, kind } = S.fileBrowse;
+  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  return all.filter(({ x, f }) => {
+    const hay = `${f.name} ${x.name || ''} ${specKind(x).label}`.toLowerCase();
+    return (!kind || specKindOf(x) === kind) && words.every((w) => hay.includes(w));
+  });
+}
+
 function fbThumbHtml(x, f) {
   if (/\.pdf$/i.test(f.name)) return `<img src="${specThumbSrc(x.id, f)}" alt="" decoding="async" data-ext="PDF">`;
   if (IMG_EXT.test(f.name)) return `<img src="${specFileSrc(x.id, f)}" alt="" decoding="async">`;
   return `<span class="fc-ext t-${esc(fileExt(f.name).toLowerCase())}">${esc(fileExt(f.name))}</span>`;
 }
 
-function renderSpecFilesView(el) {
+async function renderSpecFilesView(el) {
   const fb = S.fileBrowse;
   if (Object.keys(S.specFiles).some((id) => !S.specFileList[id])) {
-    el.innerHTML = '<div class="fb"><div class="fb-list"><div class="fb-rows">' + '<div class="fb-row fb-skel"><span class="fb-thumb"></span><span class="fb-t"><i class="sk"></i><i class="sk"></i></span></div>'.repeat(4) + '</div></div><div class="fb-view"></div></div>';
-    ensureAllSpecFiles().then(() => { if (S.route.view === 'specs' && S.route.sid === SPEC_FILES_SID) renderSpecFilesView($('#spec-detail')); });
-    return;
+    el.innerHTML = '<p class="loading" role="status">파일 목록을 불러오는 중…</p>';
+    await ensureAllSpecFiles();
+    if (!el.isConnected || S.route.view !== 'specs' || S.route.sid !== SPEC_FILES_SID) return;
   }
   const all = allSpecFiles();
-  for (const k of [...fb.sel]) if (!all.some((a) => a.key === k)) fb.sel.delete(k);
-  if (!all.some((a) => a.key === fb.cur)) fb.cur = all[0]?.key || null;
-  if (!all.length) {
-    el.innerHTML = `<div class="es"><div class="drop-ic es-ic">${UPLOAD_I}</div><h2 class="es-h">아직 보관한 파일이 없어요</h2><p class="es-p">항목을 열고 원본 파일을 올리면 여기에 모여요.</p></div>`;
-    return;
+  const available = new Set(all.map((a) => a.key));
+  const failed = Object.keys(S.specFiles).some((id) => !S.specFileList[id]);
+  if (!failed) {
+    for (const key of fb.sel) if (!available.has(key)) fb.sel.delete(key);
   }
+  const kinds = new Set(all.map(({ x }) => specKindOf(x)));
+  if (!kinds.has(fb.kind)) fb.kind = '';
   el.innerHTML = `<div class="fb">
+    <header class="fb-head">
+      <div><h2>파일 모음</h2><p>증빙 파일 ${fmt(all.length)}개</p></div>
+      <a class="btn" href="#/specs">${NAV_I.spec} 보관함</a>
+    </header>
+    ${failed ? '<div class="fb-error" role="status">일부 파일 목록을 불러오지 못했습니다. <button class="link-btn" data-act="fb-retry">다시 시도</button></div>' : ''}
     <div class="fb-list">
-      <div class="fb-head">
-        <h2>파일 <span>${all.length}</span></h2>
+      <div class="fb-filters" ${!all.length ? 'hidden' : ''}>
+        <input id="fb-query" type="search" placeholder="파일명, 자격·스펙 검색" aria-label="파일 검색" value="${esc(fb.query)}">
+        <select id="fb-kind" aria-label="파일 분류">
+          ${opt('', '모든 분류', fb.kind)}
+          ${Object.entries(SPEC_KINDS).filter(([k]) => kinds.has(k)).map(([k, d]) => opt(k, d.label, fb.kind)).join('')}
+        </select>
       </div>
       <div class="fb-bar">
-        <label class="fb-all"><input type="checkbox" id="fb-all"><span id="fb-count">전체 선택</span></label>
-        <button class="btn primary small fb-save" data-act="fb-save" disabled>${DL_I}<span id="fb-save-t">저장</span></button>
+        <label class="fb-all"><input type="checkbox" id="fb-all"><span id="fb-scope">전체 선택</span></label>
+        <span id="fb-count" class="muted small" aria-live="polite"></span>
+        <button class="btn primary small fb-save" data-act="fb-save" disabled>${DL_I}<span id="fb-save-t">선택 저장</span></button>
       </div>
-      <div class="fb-rows">${all.map(({ x, f, key }) => `
-        <div class="fb-row ${key === fb.cur ? 'cur' : ''} ${fb.sel.has(key) ? 'sel' : ''}" data-act="fb-pick" data-key="${esc(key)}" data-name="${esc(f.name)}">
-          <input type="checkbox" class="fb-check" data-key="${esc(key)}" ${fb.sel.has(key) ? 'checked' : ''} aria-label="${esc(f.name)} 선택">
-          <span class="fb-thumb">${fbThumbHtml(x, f)}</span>
-          <span class="fb-t">
-            <span class="fb-name" title="${esc(f.name)}">${esc(f.name)}</span>
-            <span class="fb-meta k-${specKindOf(x)}"><i class="fb-dot"></i>${esc(x.name || '(이름 없음)')} · ${fmtSize(f.size)}</span>
-          </span>
-        </div>`).join('')}
-      </div>
+      <div class="fb-rows"></div>
     </div>
-    <div class="fb-view" id="fb-view"></div>
+    <aside class="fb-view" id="fb-view" aria-label="파일 미리보기"></aside>
   </div>`;
+  renderFbRows(all);
+}
+
+function renderFbRows(all = allSpecFiles()) {
+  const rows = $('.fb-rows');
+  if (!rows) return;
+  const fb = S.fileBrowse, visible = visibleSpecFiles(all);
+  if (!visible.some((a) => a.key === fb.cur)) fb.cur = visible[0]?.key || null;
+  rows.innerHTML = visible.length ? Object.entries(SPEC_KINDS).map(([kind, d]) => {
+    const group = visible.filter(({ x }) => specKindOf(x) === kind);
+    if (!group.length) return '';
+    return `<section class="fb-group"><h3 class="fb-group-title">${kindIcon(kind, 'sm')}${esc(d.label)} <span>${group.length}</span></h3>
+      ${group.map(({ x, f, key }) => `
+        <div class="fb-row ${key === fb.cur ? 'cur' : ''}" data-key="${esc(key)}">
+          <input type="checkbox" class="fb-check" data-key="${esc(key)}" aria-label="${esc(x.name || '미지정 항목')} · ${esc(f.name)} 선택">
+          <button type="button" class="fb-pick" data-act="fb-pick" data-key="${esc(key)}" aria-pressed="${key === fb.cur}">
+            <span class="fb-thumb">${fbThumbHtml(x, f)}</span>
+            <span class="fb-t">
+              <span class="fb-name" title="${esc(f.name)}">${esc(f.name)}</span>
+              <span class="fb-meta"><span>${esc(x.name || '(이름 없음)')}</span><span>${esc(fileExt(f.name))} · ${fmtSize(f.size)}</span></span>
+            </span>
+          </button>
+        </div>`).join('')}
+    </section>`;
+  }).join('') : `<p class="fb-empty">${all.length ? '검색 조건에 맞는 파일이 없습니다.' : '항목에 첨부한 증빙 파일이 여기에 표시됩니다.'}</p>`;
   updateFbBar();
   renderFbView();
 }
 
 function updateFbBar() {
-  const all = allSpecFiles(), n = S.fileBrowse.sel.size;
+  const all = allSpecFiles(), visible = visibleSpecFiles(all);
+  const sel = S.fileBrowse.sel, n = all.filter((a) => sel.has(a.key)).length;
+  const checked = visible.filter((a) => sel.has(a.key)).length;
   const box = $('#fb-all');
-  if (box) { box.checked = n > 0 && n === all.length; box.indeterminate = n > 0 && n < all.length; }
+  if (box) {
+    box.checked = checked > 0 && checked === visible.length;
+    box.indeterminate = checked > 0 && checked < visible.length;
+    box.disabled = !visible.length;
+  }
+  const scope = $('#fb-scope');
+  if (scope) scope.textContent = S.fileBrowse.query.trim() || S.fileBrowse.kind ? '검색 결과 선택' : '전체 선택';
   const c = $('#fb-count');
-  if (c) c.textContent = n ? `${n}개 선택` : '전체 선택';
+  if (c) c.textContent = n ? `${n}개 선택` : '';
   const b = $('.fb-save');
   if (b) b.disabled = !n;
   const t = $('#fb-save-t');
-  if (t) t.textContent = n > 1 ? `${n}개 저장` : '저장';
+  if (t) t.textContent = n ? `${n}개 저장` : '선택 저장';
   for (const r of $$('.fb-row')) {
     const on = S.fileBrowse.sel.has(r.dataset.key);
     r.classList.toggle('sel', on);
@@ -591,9 +655,11 @@ function updateFbBar() {
 function renderFbView() {
   const v = $('#fb-view');
   const a = allSpecFiles().find((y) => y.key === S.fileBrowse.cur);
-  if (!v || !a) return;
+  if (!v) return;
+  if (!a) { v.hidden = true; v.replaceChildren(); return; }
+  v.hidden = false;
   const { x, f } = a, src = specFileSrc(x.id, f);
-  const body = /\.pdf$/i.test(f.name) ? `<div class="fbv-stage"><img class="fbv-under" src="${specThumbSrc(x.id, f)}" alt=""><iframe src="${src}#view=FitH&navpanes=0" title="${esc(f.name)}"></iframe></div>`
+  const body = /\.pdf$/i.test(f.name) ? `<div class="fbv-stage"><img class="fbv-under" src="${specThumbSrc(x.id, f)}" alt=""><iframe src="${src}#view=Fit&toolbar=0&navpanes=0" title="${esc(f.name)}"></iframe></div>`
     : IMG_EXT.test(f.name) ? `<div class="fbv-media"><img src="${src}" alt="${esc(f.name)}"></div>`
     : VIEW_EXT.test(f.name) ? `<div class="fbv-stage"><iframe class="ready" src="${src}" title="${esc(f.name)}"></iframe></div>`
     : `<div class="fbv-none"><span class="fc-ext t-${esc(fileExt(f.name).toLowerCase())}">${esc(fileExt(f.name))}</span><button class="btn small" data-act="fb-open">PC 프로그램으로 열기</button></div>`;
@@ -601,17 +667,27 @@ function renderFbView() {
     <div class="fbv-head">
       <div class="fbv-t">
         <b title="${esc(f.name)}">${esc(f.name)}</b>
-        <a class="fbv-owner" href="#/specs/${esc(x.id)}">${kindIcon(specKindOf(x), 'sm')}<span>${esc(x.name || '(이름 없음)')}</span></a>
+        <div class="fbv-meta">
+          <a class="fbv-owner" href="#/specs/${esc(x.id)}">${kindIcon(specKindOf(x), 'sm')}<span>${esc(x.name || '(이름 없음)')}</span></a>
+          <span>${esc(fileExt(f.name))} · ${fmtSize(f.size)}</span>
+        </div>
       </div>
-      <button class="btn small fm-dl" data-act="fb-download">${DL_I}다운로드</button>
     </div>
-    <div class="fbv-body">${body}</div>`;
+    <div class="fbv-body">${body}</div>
+    <div class="fbv-foot">
+      ${VIEW_EXT.test(f.name) ? '<button class="btn small" data-act="fb-zoom">크게 보기</button>' : ''}
+      <button class="btn small fm-dl" data-act="fb-download">${DL_I}다운로드</button>
+    </div>`;
 }
 
 function fbPick(key) {
   if (!key || key === S.fileBrowse.cur) return;
   S.fileBrowse.cur = key;
-  for (const r of $$('.fb-row')) r.classList.toggle('cur', r.dataset.key === key);
+  for (const r of $$('.fb-row')) {
+    const active = r.dataset.key === key;
+    r.classList.toggle('cur', active);
+    $('.fb-pick', r).setAttribute('aria-pressed', String(active));
+  }
   $(`.fb-row[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest' });
   renderFbView();
 }
@@ -655,8 +731,13 @@ async function fbSave() {
 }
 
 Object.assign(ACTIONS, {
-  'fb-pick': (el, e) => { if (!e.target.closest('.fb-check')) fbPick(el.dataset.key); },
+  'fb-pick': (el) => fbPick(el.dataset.key),
+  'fb-retry': () => renderSpecFilesView($('#spec-detail')),
   'fb-save': () => fbSave(),
+  'fb-zoom': () => {
+    const a = allSpecFiles().find((y) => y.key === S.fileBrowse.cur);
+    if (a) openModal(specViewerHtml(a.x.id, a.f.name), { wide: true });
+  },
   'fb-download': () => {
     const a = allSpecFiles().find((y) => y.key === S.fileBrowse.cur);
     if (a) saveSpecFile(a.x.id, a.f.name);
@@ -673,8 +754,13 @@ document.addEventListener('change', (e) => {
     if (el.checked) S.fileBrowse.sel.add(el.dataset.key); else S.fileBrowse.sel.delete(el.dataset.key);
     updateFbBar();
   } else if (el.id === 'fb-all') {
-    S.fileBrowse.sel = el.checked ? new Set(allSpecFiles().map((a) => a.key)) : new Set();
+    for (const { key } of visibleSpecFiles()) {
+      if (el.checked) S.fileBrowse.sel.add(key); else S.fileBrowse.sel.delete(key);
+    }
     updateFbBar();
+  } else if (el.id === 'fb-kind') {
+    S.fileBrowse.kind = el.value;
+    renderFbRows();
   }
 });
 
@@ -682,12 +768,16 @@ document.addEventListener('change', (e) => {
 document.addEventListener('keydown', (e) => {
   if (S.route.view !== 'specs' || S.route.sid !== SPEC_FILES_SID || $('#modal-root').children.length) return;
   if (e.target.closest?.('input:not(.fb-check), textarea, select')) return;
-  const keys = allSpecFiles().map((a) => a.key);
+  const keys = visibleSpecFiles().map((a) => a.key);
   const i = keys.indexOf(S.fileBrowse.cur);
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
-    fbPick(keys[Math.max(0, Math.min(keys.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]);
-  } else if (e.key === ' ' && i >= 0 && !e.target.closest?.('.fb-check')) {
+    const next = keys[Math.max(0, Math.min(keys.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    if (next) {
+      fbPick(next);
+      $(`.fb-pick[data-key="${CSS.escape(next)}"]`)?.focus();
+    }
+  } else if (e.key === ' ' && i >= 0 && !e.target.closest?.('button:not(.fb-pick), input, a, summary')) {
     e.preventDefault();
     const sel = S.fileBrowse.sel;
     if (sel.has(keys[i])) sel.delete(keys[i]); else sel.add(keys[i]);
@@ -801,7 +891,10 @@ Object.assign(ACTIONS, {
     if (VIEW_EXT.test(name)) { openModal(specViewerHtml(x.id, name), { wide: true }); return; }
     api('POST', `/specs/${encodeURIComponent(x.id)}/files/${encodeURIComponent(el.dataset.name)}/open`, {}).catch((err) => toast('열지 못했습니다: ' + err.message, 'error'));
   },
-  'spec-file-download': (el) => { const x = curSpec(); if (x) saveSpecFile(x.id, el.dataset.name); },
+  'spec-file-download': (el) => {
+    const id = el.dataset.id || curSpec()?.id;
+    if (id) saveSpecFile(id, el.dataset.name);
+  },
   'spec-files-folder': async () => {
     const x = curSpec();
     if (!x) return;
@@ -825,6 +918,7 @@ Object.assign(ACTIONS, {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.id === 'spec-search') { S.specFilter.q = el.value; renderSpecCards(); return; }
+  if (el.id === 'fb-query') { S.fileBrowse.query = el.value; renderFbRows(); return; }
   const key = el.dataset?.sbind;
   if (!key || key === 'kind') return;
   const x = curSpec();

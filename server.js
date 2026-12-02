@@ -1167,6 +1167,23 @@ async function api(req, res, pathname, query) {
     }
   }
 
+  // 내보내기 번호는 지원서별로 부여. 수정 기록과 함께 복사되며 본문 저장 시각을 바꾸지 않음.
+  if (parts[0] === 'projects' && parts[2] === 'exports' && parts.length === 3 && m === 'POST') {
+    const id = safeId(parts[1]);
+    const result = await serial(async () => {
+      if (!fs.existsSync(projectFile(id))) throw httpError(404, '없는 지원서');
+      const file = path.join(DIR.history, id, 'exports.json');
+      const { version } = await readJSON(file, { version: 0 });
+      if (!Number.isSafeInteger(version) || version < 0 || version >= Number.MAX_SAFE_INTEGER) {
+        throw httpError(500, '내보내기 번호를 읽을 수 없습니다');
+      }
+      const next = { version: version + 1, exportedAt: Date.now() };
+      await writeJSONAtomic(file, next);
+      return next;
+    });
+    return send(res, 200, result);
+  }
+
   // /api/projects/:pid/files[/:name[/open|/reveal]] — 지원서별 파일
   // /api/specs/:sid/files[...] — 자격·스펙별 파일 (files/spec_<id>/)
   if ((parts[0] === 'projects' || parts[0] === 'specs') && parts[1] && (parts[2] === 'files' || parts[2] === 'files-folder' || parts[2] === 'thumb')) {

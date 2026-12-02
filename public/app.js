@@ -158,6 +158,7 @@ const S = {
   route: { view: 'home' },
   current: null, // { pid, qid }
   dirty: new Set(), // 저장 안 된 지원서 id
+  recoveryDrafts: new Map(), // 서버본과 달라 사용자가 확인해야 하는 브라우저 임시본
   matDirty: false,
   matVersion: '', // 서버 소재 목록 버전(해시) — 다른 컴퓨터가 바꿨는지 확인용
   specs: [], // 자격·스펙 (자격증 · 어학 · 수상 · 교육 · 활동 · 학력) — specs.js
@@ -167,7 +168,6 @@ const S = {
   conflict: null, // { kind: 'project', id, server } | { kind: 'materials' | 'specs', server, version }
   edited: new Set(), // 이번 세션에 수정한 'pid/qid' (벗어날 때 기록 남김)
   history: null,
-  historyKey: null,
   saveState: 'saved',
   lastSaved: null,
   saveError: '',
@@ -176,7 +176,7 @@ const S = {
   searchQuery: '',
   fileCount: {}, // 지원서 id → 넣어 둔 파일 수 (파일 탭 숫자)
   dataDir: '',
-  prefs: Object.assign({ font: 'sans', size: 17, lastQ: {}, tab: 'memo', theme: 'light', layout: {}, navHidden: false, sideHidden: false }, store.get('prefs', {})),
+  prefs: Object.assign({ font: 'sans', size: 17, lastQ: {}, tab: 'memo', theme: 'light', layout: {}, navHidden: true, sideHidden: true }, store.get('prefs', {})),
 };
 
 function applyTheme() {
@@ -353,6 +353,21 @@ function normalizeProject(p) {
   return p;
 }
 
+function projectDraftContent(p) {
+  const { name, role, deadline, url, memo, status, pinned, defaultLimit, questions } = normalizeProject({ ...p });
+  return JSON.stringify([name, role, deadline, url, memo, status, pinned, defaultLimit,
+    questions.map(({ updatedAt, ...q }) => q)]);
+}
+
+function loadRecoveryDrafts() {
+  for (const p of S.projects) {
+    const draft = store.get('draft:' + p.id, null);
+    if (draft?.project?.id === p.id && projectDraftContent(draft.project) !== projectDraftContent(p)) {
+      S.recoveryDrafts.set(p.id, draft);
+    }
+  }
+}
+
 // 고정한 지원서가 맨 위, 그다음 작성 중(마감 순) → 끝난 것(최근 순)
 function sortProjects(list) {
   const active = (p) => p.status === 'writing' || p.status === 'hold';
@@ -375,7 +390,7 @@ let saveChain = Promise.resolve();
 function markDirty(p) {
   if (!p) return;
   S.dirty.add(p.id);
-  store.set('draft:' + p.id, { t: Date.now(), project: p });
+  if (!S.recoveryDrafts.has(p.id)) store.set('draft:' + p.id, { t: Date.now(), project: p });
   setSaveState('dirty');
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 800);
@@ -401,13 +416,13 @@ async function doSave() {
     try {
       const saved = await api('PUT', '/projects/' + id, p);
       p.updatedAt = saved.updatedAt;
-      if (!S.dirty.has(id)) store.del('draft:' + id);
+      if (!S.dirty.has(id) && !S.recoveryDrafts.has(id)) store.del('draft:' + id);
     } catch (e) {
       // 다른 창에서 삭제된 지원서: 되살리지 않음 (보내려던 본문은 서버가 수정 기록에 보관함)
       if (e.status === 410) {
         S.dirty.delete(id);
         S.projects = S.projects.filter((x) => x.id !== id);
-        store.del('draft:' + id);
+        if (!S.recoveryDrafts.has(id)) store.del('draft:' + id);
         toast(e.message, 'error');
         gone = true;
         continue;
@@ -547,7 +562,7 @@ async function resolveConflict(keepMine) {
         Object.assign(p, normalizeProject({ ...c.server }));
       }
       S.dirty.delete(c.id);
-      store.del('draft:' + c.id);
+      if (!S.recoveryDrafts.has(c.id)) store.del('draft:' + c.id);
     } else {
       const d = LISTS[c.kind];
       if (keepMine) {
@@ -615,6 +630,7 @@ function saveAll() { return Promise.all([saveNow(), ...Object.keys(LISTS).map(sa
 
 function setSaveState(st) {
   S.saveState = st;
+  if (st === 'saved' && S.recoveryDrafts.has(S.current?.pid)) st = 'recovery';
   const d = S.lastSaved ? new Date(S.lastSaved) : null;
   const text = {
     dirty: '수정 중…',
@@ -622,6 +638,7 @@ function setSaveState(st) {
     saved: d ? `저장됨 ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` : '저장됨',
     error: '저장 실패 · 재시도 중',
     conflict: '충돌 · 선택 필요',
+    recovery: '임시본 확인 필요',
   }[st];
   for (const el of $$('.save-ind')) {
     el.textContent = text;
@@ -858,13 +875,9 @@ function projectCard(p) {
     </div>
     <div class="pc-name">${esc(p.name)}</div>
     <div class="pc-role">${esc(p.role) || '&nbsp;'}</div>
-    <div class="pc-bars">${p.questions.map((q) => {
-      const v = measure(q.content, q.limit), max = Number(q.limit.max) || 0;
-      const w = max ? Math.min(100, (v / max) * 100) : v ? 100 : 0;
-      return `<span class="pc-bar" title="${esc(q.title)}"><i class="st-${meterState(v, q.limit)}" style="width:${w}%"></i></span>`;
-    }).join('')}</div>
+    <div class="pc-bar" aria-hidden="true"><i style="width:${p.questions.length ? done / p.questions.length * 100 : 0}%"></i></div>
     <div class="pc-foot">
-      <span>완료 ${done}/${p.questions.length}</span>
+      <span>문항 ${done}/${p.questions.length} 완료</span>
       <span>${p.deadline ? fmtDeadline(p.deadline) + ' 마감' : fmtTime(p.updatedAt)}</span>
     </div>
   </a>`;
@@ -889,8 +902,7 @@ function renderProject() {
   S.current = { pid: p.id, qid: q ? q.id : null };
 
   const dd = p.status === 'writing' ? dday(p.deadline) : null;
-  const draft = store.get('draft:' + p.id, null);
-  const showDraft = draft && draft.t > (p.updatedAt || 0) + 2000 && !S.dirty.has(p.id);
+  const draft = S.recoveryDrafts.get(p.id);
   const qi = q ? p.questions.indexOf(q) : -1;
 
   $('#main').innerHTML = `
@@ -900,25 +912,25 @@ function renderProject() {
         <div class="eyebrow">${esc(p.role) || '지원 직종 미입력'}</div>
         <h1>${esc(p.name)}</h1>
       </div>
-      <div class="ph-meta">
+      <div class="ph-meta" ${draft ? 'inert' : ''}>
         ${dd ? `<span class="dd big ${dd.cls}">${dd.label}</span>` : ''}
         ${p.deadline ? `<span class="muted small">${fmtDeadline(p.deadline)} 마감</span>` : ''}
         <select class="chip-select" data-change="p.status" aria-label="지원서 상태">
           ${Object.entries(P_STATUS).map(([k, v]) => opt(k, v, p.status)).join('')}
         </select>
       </div>
-      <div class="ph-actions">
+      <div class="ph-actions" ${draft ? 'inert' : ''}>
         ${p.url ? `<a class="btn ghost" href="${esc(p.url)}" target="_blank" rel="noopener">지원 페이지 ↗</a>` : ''}
         <button class="btn ghost" data-act="export-project">텍스트로 내보내기</button>
         <button class="btn ghost" data-act="project-settings">지원서 설정</button>
       </div>
     </header>
-    ${showDraft ? `
-    <div class="banner warn">
-      <span>이 브라우저에 서버보다 최신인 임시 저장본이 있습니다 (${fmtTime(draft.t)}). 저장 중 서버가 꺼졌던 것 같습니다.</span>
-      <span><button class="btn small" data-act="draft-restore">임시본 복구</button> <button class="btn small ghost" data-act="draft-discard">무시</button></span>
+    ${draft ? `
+    <div class="banner warn" role="status">
+      <span>서버에 저장된 글과 다른 임시본이 이 브라우저에 있습니다 (${fmtTime(draft.t)}).</span>
+      <span><button class="btn small primary" data-act="draft-restore">임시본 복구</button> <button class="btn small ghost" data-act="draft-discard">서버본 사용</button></span>
     </div>` : ''}
-    <div class="proj-body ${q ? '' : 'no-q'}">
+    <div class="proj-body ${q ? '' : 'no-q'}" ${draft ? 'inert' : ''}>
       <nav class="qlist" aria-label="문항 목록">
         ${p.questions.map((x, i) => qItemHtml(p, x, i)).join('')}
         <button class="btn ghost small add-q" data-act="add-question">+ 문항 추가</button>
@@ -946,7 +958,7 @@ function renderProject() {
           <div class="meter-bar"><i id="m-fill"></i><b id="m-min" title="최소 분량"></b></div>
           <div class="meter-sub" id="m-sub"></div>
         </div>
-        <textarea id="ed" data-bind="content" spellcheck="false" placeholder="여기에 작성하세요. 자동으로 저장되고, 수정본이 계속 기록됩니다."></textarea>
+        <textarea id="ed" data-bind="content" aria-label="자기소개서 본문" spellcheck="false" placeholder="여기에 작성하세요. 자동으로 저장되고, 수정본이 계속 기록됩니다."></textarea>
         <div class="ed-foot">
           <div class="ed-tools">
             <button class="tool" data-act="copy-answer" title="제출용으로 본문 복사">본문 복사</button>
@@ -977,6 +989,7 @@ function renderProject() {
     updateCounter();
     renderSide();
   }
+  setSaveState(S.saveState);
 }
 
 // 접힌 왼쪽 막대의 메뉴를 지원서 제목 아래 가로줄(.proj-body 윗선)에 맞춤.
@@ -1095,11 +1108,13 @@ function renderSide() {
     return;
   }
   side.innerHTML = `
-    <div class="tabs" role="tablist">
-      ${Object.entries(TABS).map(([k, v]) => `<button role="tab" class="tab ${S.prefs.tab === k ? 'active' : ''}" data-act="tab" data-tab="${k}">${v}${k === 'mat' ? matCountBadge() : k === 'files' && S.fileCount[curProject()?.id] ? ` <span class="count">${S.fileCount[curProject().id]}</span>` : ''}</button>`).join('')}
+    <div class="side-head">
+      <div class="tabs" role="tablist" aria-label="작성 도구">
+        ${Object.entries(TABS).map(([k, v]) => `<button role="tab" class="tab ${S.prefs.tab === k ? 'active' : ''}" data-act="tab" data-tab="${k}" aria-selected="${S.prefs.tab === k}" tabindex="${S.prefs.tab === k ? 0 : -1}" aria-controls="tab-body" id="side-tab-${k}">${v}${k === 'mat' ? matCountBadge() : k === 'files' && S.fileCount[curProject()?.id] ? ` <span class="count">${S.fileCount[curProject().id]}</span>` : ''}</button>`).join('')}
+      </div>
       <button class="icon-btn panel-btn" data-act="toggle-side" title="패널 접기 (Ctrl+\\)" aria-label="오른쪽 패널 접기">${ICON_PANEL_R}</button>
     </div>
-    <div class="tab-body" id="tab-body"></div>`;
+    <div class="tab-body" id="tab-body" role="tabpanel" aria-labelledby="side-tab-${S.prefs.tab}"></div>`;
   renderTabBody();
 }
 
@@ -1196,7 +1211,7 @@ function renderMatTab(body) {
   body.innerHTML = `
     <div class="side-search">
       <input id="side-mat-search" type="search" placeholder="소재 검색" value="${esc(S.sideMatQuery)}">
-      <button class="btn small" data-act="new-material" data-link="1">+ 새 소재</button>
+      <button class="btn small" data-act="new-material" data-link="1">+ 추가</button>
     </div>
     <div id="side-mat-list"></div>`;
   renderSideMatList();
@@ -1408,7 +1423,6 @@ document.addEventListener('drop', (e) => {
 // --- 수정 기록 탭
 async function renderHistTab(body) {
   const p = curProject(), q = curQuestion();
-  const key = `${p.id}/${q.id}`;
   body.innerHTML = `
     <form class="hist-actions" data-form="checkpoint">
       <input name="label" placeholder="버전 이름 (예: 첨삭 반영 전)" maxlength="100">
@@ -1416,26 +1430,27 @@ async function renderHistTab(body) {
     </form>
     <p class="f-hint">자동 기록: 작성 중 3분마다 · 문항을 벗어날 때 · 한 번에 많이 지웠을 때 · 복원 직전</p>
     <ol class="hist-list" id="hist-list"><li class="muted small">불러오는 중…</li></ol>`;
-  {
-    try {
-      await saveNow(); // 서버가 자동 기록을 만들었을 수 있으니 저장 후 항상 새로 불러옴
-      S.history = await api('GET', `/projects/${p.id}/history/${q.id}`);
-      S.historyKey = key;
-    } catch (e) {
-      $('#hist-list').innerHTML = `<li class="muted small">기록을 불러오지 못했습니다: ${esc(e.message)}</li>`;
-      return;
-    }
+  const list = $('#hist-list', body);
+  const isCurrent = () => list.isConnected && p === curProject() && q === curQuestion();
+  let entries;
+  try {
+    await saveNow();
+    if (!isCurrent()) return;
+    entries = await api('GET', `/projects/${p.id}/history/${q.id}`);
+  } catch (e) {
+    if (isCurrent()) list.innerHTML = `<li class="muted small">기록을 불러오지 못했습니다: ${esc(e.message)}</li>`;
+    return;
   }
-  const list = $('#hist-list');
-  if (!list || S.historyKey !== `${curProject()?.id}/${curQuestion()?.id}`) return;
-  if (!S.history.length) {
+  if (!isCurrent()) return;
+  S.history = { p, q, list, entries };
+  if (!entries.length) {
     list.innerHTML = '<li class="muted small">아직 기록이 없습니다. 쓰기 시작하면 자동으로 쌓입니다.</li>';
     return;
   }
-  list.innerHTML = S.history.map((h, idx) => {
+  list.innerHTML = entries.map((h) => {
     const v = measure(h.content, q.limit);
     const same = h.content === q.content;
-    return `<li><button class="hist-item" data-act="open-snap" data-idx="${idx}">
+    return `<li><button class="hist-item" data-act="open-snap" data-snap="${esc(h.id)}">
       <span class="hi-top"><span class="hi-time">${fmtTime(h.t)}</span><span class="snap-type st-${h.type}">${SNAP_TYPE[h.type] || h.type}</span></span>
       ${h.label ? `<span class="hi-label">${esc(h.label)}</span>` : ''}
       <span class="hi-sub">${fmt(v)}${UNIT_LABEL[q.limit.unit]}${same ? ' · 현재와 같음' : ''} — ${esc(h.content.slice(0, 40).replace(/\s+/g, ' '))}${h.content.length > 40 ? '…' : ''}</span>
@@ -1444,7 +1459,7 @@ async function renderHistTab(body) {
 }
 
 function refreshHistory() {
-  S.historyKey = null;
+  S.history = null;
   if (S.prefs.tab === 'hist') renderTabBody();
 }
 
@@ -1462,10 +1477,13 @@ async function checkpoint(label = '') {
   }
 }
 
-function openSnap(idx) {
-  const h = S.history?.[idx];
-  const q = curQuestion();
-  if (!h || !q) return;
+let openedSnapshot;
+function openSnap(button) {
+  const history = S.history;
+  if (!history || !history.list.contains(button) || history.p !== curProject() || history.q !== curQuestion()) return;
+  const { p, q } = history;
+  const h = history.entries.find((entry) => entry.id === button.dataset.snap);
+  if (!h) return;
   const parts = diffWords(h.content, q.content);
   const changed = parts.some((x) => x.t !== 'eq');
   const diffHtml = parts.map((x) => x.t === 'eq' ? esc(x.s) : `<${x.t === 'del' ? 'del' : 'ins'}>${esc(x.s)}</${x.t === 'del' ? 'del' : 'ins'}>`).join('');
@@ -1487,20 +1505,30 @@ function openSnap(idx) {
     <div class="modal-foot">
       <span class="muted small">${fmt(measure(h.content, q.limit))} → 현재 ${fmt(measure(q.content, q.limit))} ${UNIT_LABEL[q.limit.unit]}</span>
       <span class="grow"></span>
-      <button class="btn ghost" data-act="snap-copy" data-idx="${idx}">원문 복사</button>
-      <button class="btn primary" data-act="snap-restore" data-idx="${idx}" ${h.content === q.content ? 'disabled' : ''}>이 버전으로 복원</button>
+      <button class="btn ghost" data-act="snap-copy">원문 복사</button>
+      <button class="btn primary" data-act="snap-restore" ${h.content === q.content ? 'disabled' : ''}>이 버전으로 복원</button>
     </div>`, { wide: true });
+  openedSnapshot = { p, q, h, modal: $('#modal-root .modal') };
 }
 
-async function restoreSnap(idx) {
-  const h = S.history?.[idx];
-  const p = curProject(), q = curQuestion();
-  if (!h || !q) return;
+async function restoreSnap(button) {
+  if (!openedSnapshot) return;
+  const { p, q, h, modal } = openedSnapshot;
+  const isCurrent = () => modal.isConnected && p === curProject() && q === curQuestion();
+  if (!isCurrent() || !modal.contains(button)) return;
   if (!confirm('현재 본문을 이 버전으로 바꿀까요?\n지금 내용은 "복원 직전" 기록으로 보관됩니다.')) return;
+  const previous = q.content;
+  button.disabled = true;
   try {
-    await api('POST', `/projects/${p.id}/history/${q.id}`, { type: 'restore', label: '복원 직전 상태', content: q.content });
+    await api('POST', `/projects/${p.id}/history/${q.id}`, { type: 'restore', label: '복원 직전 상태', content: previous });
   } catch (e) {
+    button.disabled = false;
     toast('현재 내용을 보관하지 못해 복원을 취소했습니다: ' + e.message, 'error');
+    return;
+  }
+  if (!isCurrent() || q.content !== previous) {
+    button.disabled = false;
+    toast('문항 또는 본문이 바뀌어 복원을 취소했습니다', 'error');
     return;
   }
   q.content = h.content;
@@ -1511,9 +1539,11 @@ async function restoreSnap(idx) {
   markDirty(p);
   S.edited.add(`${p.id}/${q.id}`);
   await saveNow();
-  closeModal();
-  refreshHistory();
-  toast('복원했습니다');
+  if (modal.isConnected) closeModal();
+  if (p === curProject() && q === curQuestion()) refreshHistory();
+  if (S.conflict?.id === p.id) return;
+  if (S.dirty.has(p.id)) toast('본문을 불러왔습니다. 서버 저장을 재시도 중입니다.', 'error');
+  else if (findProject(p.id) && q.content === h.content) toast('복원했습니다');
 }
 
 // 단어 단위 비교 (LCS)
@@ -1632,7 +1662,7 @@ function renderMaterials() {
     <div class="mats-list">
       <div class="mats-head">
         <h1>소재 창고</h1>
-        <button class="btn primary small add-btn" data-act="new-material">${PLUS_I}새 소재</button>
+        <button class="btn primary small add-btn" data-act="new-material">${PLUS_I}추가</button>
       </div>
       <input id="mat-search" type="search" placeholder="제목, 내용, 태그 검색" value="${esc(S.matFilter.q)}">
       ${tags.length ? `<div class="chips tag-row">
@@ -2136,9 +2166,17 @@ function openProjectSettings() {
   syncLimitForm($('[data-form="project"]'));
 }
 
-function exportProjectText(p) {
+function exportProjectText(p, { version, exportedAt }) {
+  const d = new Date(exportedAt);
+  const date = [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())];
+  const time = [d.getHours(), d.getMinutes(), d.getSeconds()].map(pad);
+  const offset = -d.getTimezoneOffset();
+  const zone = `UTC${offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
+  const number = version ? `v${String(version).padStart(4, '0')}` : '';
   const lines = [];
   lines.push(`${p.name}${p.role ? ' — ' + p.role : ''}`);
+  lines.push(`내보낸 시각: ${date.join('-')} ${time.join(':')} (${zone})`);
+  lines.push(`내보내기 버전: ${number || '미부여 (임시 내보내기)'}`);
   if (p.deadline) lines.push(`마감: ${fmtDeadline(p.deadline)}`);
   lines.push('');
   p.questions.forEach((q, i) => {
@@ -2151,8 +2189,9 @@ function exportProjectText(p) {
     lines.push(normText(q.content));
     lines.push('');
   });
-  const d = new Date();
-  download(`${p.name.replace(/[\\/:*?"<>|]/g, '_')}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.txt`, lines.join('\r\n'));
+  const name = p.name.replace(/[\\/:*?"<>|]/g, '_');
+  const suffix = number || `임시_${time[2]}${String(d.getMilliseconds()).padStart(3, '0')}`;
+  download(`${name}_${date.join('')}_${time.slice(0, 2).join('')}_${suffix}.txt`, lines.join('\r\n'));
 }
 
 async function copyText(text) {
@@ -2206,7 +2245,12 @@ const ACTIONS = {
     setSaveState(S.saveState);
   },
   sync: () => openSyncModal(),
-  tab: (el) => { S.prefs.tab = el.dataset.tab; savePrefs(); applyLayout(); renderSide(); },
+  tab: (el) => {
+    const restoreFocus = document.activeElement === el;
+    S.prefs.tab = el.dataset.tab;
+    savePrefs(); applyLayout(); renderSide();
+    if (restoreFocus) $('.tab.active')?.focus({ preventScroll: true });
+  },
   'side-open': (el) => { S.prefs.tab = el.dataset.tab; togglePanel('side', true); },
   'toggle-side': () => togglePanel('side'),
   pin: (el, e) => {
@@ -2222,7 +2266,20 @@ const ACTIONS = {
   'toggle-nav': () => togglePanel('nav'),
   'question-settings': () => openQuestionSettings(S.current.qid),
   'project-settings': () => openProjectSettings(),
-  'export-project': async () => { await saveNow(); exportProjectText(curProject()); },
+  'export-project': async () => {
+    const p = curProject();
+    if (!p) return;
+    const snapshot = structuredClone(p);
+    await saveNow();
+    let metadata;
+    try {
+      metadata = await api('POST', `/projects/${p.id}/exports`, {});
+    } catch {
+      metadata = { exportedAt: Date.now() };
+      toast('번호 없이 임시 사본을 내보냈습니다', 'error');
+    }
+    exportProjectText(snapshot, metadata);
+  },
   'add-question': () => {
     const p = curProject();
     const q = normalizeQuestion({ title: `${p.questions.length + 1}번 문항`, limit: { ...p.defaultLimit } }, p.defaultLimit);
@@ -2237,22 +2294,39 @@ const ACTIONS = {
     if (q) copyText(normText(q.content));
   },
   checkpoint: () => {
+    if (document.body.classList.contains('focus')) {
+      openModal(`<form data-form="checkpoint">
+        <div class="modal-head"><h3>버전 저장</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+        <label class="field"><span class="f-label">버전 이름</span><input name="label" placeholder="예) 첨삭 반영 전" maxlength="100"></label>
+        <div class="modal-foot"><span class="grow"></span><button class="btn primary" type="submit">저장</button></div>
+      </form>`);
+      return;
+    }
     S.prefs.tab = 'hist'; S.prefs.sideHidden = false; savePrefs(); applyLayout(); renderSide();
     setTimeout(() => $('[data-form="checkpoint"] input')?.focus(), 30);
   },
   focus: () => { document.body.classList.toggle('focus'); $('#ed')?.focus(); },
   'font-toggle': (el) => { S.prefs.font = S.prefs.font === 'serif' ? 'sans' : 'serif'; savePrefs(); applyEditorPrefs(); el.textContent = S.prefs.font === 'serif' ? '명조' : '고딕'; },
   'font-size': (el) => { S.prefs.size = Math.min(24, Math.max(13, S.prefs.size + Number(el.dataset.d))); savePrefs(); applyEditorPrefs(); },
-  'draft-restore': () => {
+  'draft-restore': async () => {
     const p = curProject();
-    const d = store.get('draft:' + p.id, null);
+    const d = p && S.recoveryDrafts.get(p.id);
     if (!d) return;
-    // updatedAt은 지금 것을 유지 (임시본 복구는 직접 고른 것이므로 충돌로 막지 않음)
-    Object.assign(p, normalizeProject({ ...d.project, id: p.id, updatedAt: p.updatedAt }));
+    S.recoveryDrafts.delete(p.id);
+    Object.assign(p, normalizeProject({ ...d.project, updatedAt: d.project.updatedAt ?? p.updatedAt }));
     markDirty(p);
-    saveNow().then(() => { renderProject(); toast('임시본을 복구했습니다'); });
+    renderProject();
+    await saveNow();
+    if (S.conflict?.id === p.id) return;
+    if (S.dirty.has(p.id)) toast('임시본을 불러왔습니다. 서버 저장을 재시도 중입니다.', 'error');
+    else if (findProject(p.id)) toast('임시본을 복구했습니다');
   },
-  'draft-discard': () => { store.del('draft:' + curProject().id); renderProject(); },
+  'draft-discard': () => {
+    const p = curProject();
+    if (!p || !S.recoveryDrafts.delete(p.id)) return;
+    store.del('draft:' + p.id);
+    renderProject();
+  },
 
   'toggle-mat': (el) => {
     const p = curProject(), q = curQuestion();
@@ -2299,14 +2373,16 @@ const ACTIONS = {
     location.hash = '#/materials';
   },
 
-  'open-snap': (el) => openSnap(Number(el.dataset.idx)),
+  'open-snap': (el) => openSnap(el),
   'snap-view': (el) => {
     for (const b of $$('.seg-btn')) b.classList.toggle('active', b === el);
     for (const t of $$('.snap-text')) t.hidden = t.dataset.v !== el.dataset.v;
     $('.snap-legend').style.visibility = el.dataset.v === 'diff' ? '' : 'hidden';
   },
-  'snap-copy': (el) => copyText(S.history[Number(el.dataset.idx)].content),
-  'snap-restore': (el) => restoreSnap(Number(el.dataset.idx)),
+  'snap-copy': (el) => {
+    if (openedSnapshot?.modal.contains(el)) copyText(openedSnapshot.h.content);
+  },
+  'snap-restore': (el) => restoreSnap(el),
   'select-text': (el) => selectInEditor(el.dataset.text),
 
   'q-move': (el) => {
@@ -2472,7 +2548,11 @@ document.addEventListener('submit', (e) => {
     return;
   }
   if (kind === 'new-project') createProject(form);
-  else if (kind === 'checkpoint') { checkpoint(fv(form, 'label').value.trim()); form.reset(); }
+  else if (kind === 'checkpoint') {
+    checkpoint(fv(form, 'label').value.trim());
+    if (form.closest('#modal-root')) { closeModal(); $('#ed')?.focus(); }
+    else form.reset();
+  }
   else if (kind === 'question') {
     const p = curProject();
     const q = p.questions.find((x) => x.id === form.dataset.qid);
@@ -2498,6 +2578,17 @@ document.addEventListener('submit', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  const tab = e.target.closest?.('.tab[data-act="tab"]');
+  if (tab && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+    const tabs = $$('.tab', tab.parentElement);
+    const pos = tabs.indexOf(tab);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
+      : (pos + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
+    e.preventDefault();
+    tabs[next].focus();
+    tabs[next].click();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
     if (S.route.view === 'project' && curQuestion() && !$('#modal-root').children.length) checkpoint('');
@@ -2525,6 +2616,7 @@ async function init() {
     S.specVersion = specs.version;
     S.specFiles = specs.files || {};
     S.projects = projects.map(normalizeProject);
+    loadRecoveryDrafts();
     S.materials = mats.list;
     S.matVersion = mats.version;
     S.dataDir = info.dataDir;
