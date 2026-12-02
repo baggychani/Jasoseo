@@ -153,7 +153,7 @@ function aiInstructions(p, q) {
 본문:
 ${x.content.trim() ? x.content : '(아직 비어 있음)'}`;
   };
-  return `너는 한국어 자기소개서 첨삭 코치야. 사용자는 '자소서 작업실' 앱에서 지원서 하나를 쓰고 있고, 아래는 그 지원서 전체(모든 문항·본문·메모·소재)야.
+  return `너는 한국어 자기소개서 첨삭 코치야. 사용자는 '자소서 작업실' 앱에서 지원서 하나를 쓰고 있고, 아래는 그 지원서 전체(모든 문항·본문·메모·소재)와 지원자의 자격·스펙 목록이야.
 - 한국어로 답해. 핵심부터, 짧고 구체적으로. 필요하면 목록으로.
 - 사용자의 경험·숫자·사실을 지어내지 마. 근거가 모자라면 무엇을 채워야 하는지 물어봐.
 - 상투적인 표현, 과장된 수식, 기계적으로 다듬은 티가 나는 문장은 피하고 사람이 쓴 자연스러운 문장으로.
@@ -171,7 +171,16 @@ ${p.deadline ? `- 마감: ${p.deadline.replace('T', ' ')}\n` : ''}${p.url ? `- �
 ## 문항 (모두 ${p.questions.length}개)${q ? ` — 지금 화면에 열린 문항은 ${qi + 1}번` : ''}
 
 ${p.questions.map(qBlock).join('\n\n')}
-${matUse.size ? `\n## 이 지원서에 연결한 소재 (사용자의 실제 경험)\n${[...matUse].map(([m, where]) => `${aiMatText(m)}\n- 연결한 문항: ${where.join(', ')}`).join('\n\n')}\n` : ''}`;
+${matUse.size ? `\n## 이 지원서에 연결한 소재 (사용자의 실제 경험)\n${[...matUse].map(([m, where]) => `${aiMatText(m)}\n- 연결한 문항: ${where.join(', ')}`).join('\n\n')}\n` : ''}${aiSpecsText()}`;
+}
+
+// 자격·스펙 목록 (자격증 · 어학 · 수상 · 교육 · 활동 · 학력). 자격·수험 번호는 보내지 않음
+function aiSpecsText() {
+  const list = (S.specs || []).filter((x) => x.name);
+  if (!list.length || typeof specLine !== 'function') return '';
+  const order = Object.keys(SPEC_KINDS);
+  const sorted = [...list].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (b.date || '').localeCompare(a.date || ''));
+  return `\n## 지원자의 자격·스펙 (앱에 정리해 둔 사실 기록 — 문항에 맞으면 활용하되, 없는 것을 지어내지 마)\n${sorted.map((x) => `- ${specLine(x, { noNumber: true, withKind: true })}`).join('\n')}\n`;
 }
 
 // ── 지원서별 대화 (이 브라우저에 보관). 문항을 옮겨 다녀도 같은 대화가 이어짐
@@ -319,7 +328,7 @@ function renderAiTab(body) {
       <p><b>ChatGPT 요금제로 바로 묻기</b></p>
       <p>Plus·Pro 계정으로 로그인하면 이 지원서 전체를 알고 있는 ChatGPT와 이야기할 수 있어요. API 키는 필요 없어요.</p>
       <button class="btn gpt" data-ai="login">${GPT_MARK}ChatGPT로 계속하기</button>
-      <p class="ai-note">질문할 때 이 지원서의 문항·본문·메모·연결한 소재가 OpenAI로 보내져요. 로그인 정보는 이 컴퓨터에만 저장돼요.</p>
+      <p class="ai-note">질문할 때 이 지원서의 문항·본문·메모·연결한 소재와 자격·스펙 목록(번호 제외)이 OpenAI로 보내져요. 로그인 정보는 이 컴퓨터에만 저장돼요.</p>
     </div></div></div>`;
     return;
   }

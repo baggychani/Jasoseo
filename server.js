@@ -42,7 +42,7 @@ const LOCAL_BACKUPS = path.join(path.dirname(LOCAL_DATA), 'data-backups'); // �
 const FIXED_DATA = process.env.JASOSEOL_DATA ? path.resolve(process.env.JASOSEOL_DATA) : '';
 
 // 지금 쓰는 데이터 폴더 (기기 연동을 켜고 끄면 실행 중에 바뀜)
-let DATA, DIR, MATERIALS_FILE;
+let DATA, DIR, MATERIALS_FILE, SPECS_FILE;
 const lastSnapCache = new Map();
 function setDataDir(d) {
   DATA = path.resolve(d);
@@ -54,6 +54,7 @@ function setDataDir(d) {
     files: path.join(DATA, 'files'),
   };
   MATERIALS_FILE = path.join(DATA, 'materials.json');
+  SPECS_FILE = path.join(DATA, 'specs.json'); // 자격증·어학·수상 등 (자격·스펙)
   lastSnapCache.clear();
 }
 setDataDir(FIXED_DATA || CONFIG.dataDir || LOCAL_DATA);
@@ -299,15 +300,28 @@ async function saveProject(p, opts = {}) {
   return p;
 }
 
-// ---------- 소재 ----------
-async function readMaterials() {
-  return readJSON(MATERIALS_FILE, []);
+// ---------- 목록 데이터: 소재 창고 · 자격·스펙 ----------
+// 둘 다 파일 하나에 배열로 저장. 버전 = 파일 내용 해시(컴퓨터 시계와 무관)로 충돌 검사.
+// 지운 항목: trash/<이름>-deleted.jsonl 한 줄씩 { t, <item>: 항목 }
+const LISTS = {
+  materials: { file: () => MATERIALS_FILE, item: 'material', what: '소재 목록' },
+  specs: { file: () => SPECS_FILE, item: 'spec', what: '자격·스펙 목록' },
+};
+function listDef(k) {
+  const d = LISTS[k];
+  if (!d) throw httpError(400, '잘못된 목록');
+  return d;
 }
 
-// 소재 목록 버전 = 파일 내용의 해시 (컴퓨터 시계와 무관)
-async function materialsVersion() {
+async function readList(k) {
+  const v = await readJSON(listDef(k).file(), []);
+  return Array.isArray(v) ? v : [];
+}
+const readMaterials = () => readList('materials');
+
+async function listVersion(k) {
   try {
-    return crypto.createHash('sha1').update(await fsp.readFile(MATERIALS_FILE)).digest('hex').slice(0, 16);
+    return crypto.createHash('sha1').update(await fsp.readFile(listDef(k).file())).digest('hex').slice(0, 16);
   } catch (e) {
     if (e.code === 'ENOENT') return '';
     throw e;
@@ -315,18 +329,19 @@ async function materialsVersion() {
 }
 
 // body: 배열(옛 방식, 검사 없음) 또는 { base, list }. force면 충돌이어도 덮어씀.
-async function saveMaterials(body, opts = {}) {
+async function saveList(k, body, opts = {}) {
+  const def = listDef(k);
   const list = Array.isArray(body) ? body : body?.list;
-  if (!Array.isArray(list)) throw httpError(400, '소재 목록 형식 오류');
-  const prev = await readMaterials();
+  if (!Array.isArray(list) || !list.every((x) => x && typeof x === 'object' && typeof x.id === 'string')) throw httpError(400, `${def.what} 형식 오류`);
+  const prev = await readList(k);
   if (!Array.isArray(body) && typeof body.base === 'string') {
-    const cur = await materialsVersion();
+    const cur = await listVersion(k);
     if (body.base !== cur) {
       // 어느 쪽을 고르든 잃지 않게, 진 쪽 목록을 trash에 통째로 보관
       const keep = opts.force ? { name: 'overwritten', data: prev } : { name: 'conflict', data: list };
-      await writeJSONAtomic(path.join(DIR.trash, `materials-${keep.name}-${stamp()}.json`), keep.data);
+      await writeJSONAtomic(path.join(DIR.trash, `${k}-${keep.name}-${stamp()}.json`), keep.data);
       if (!opts.force) {
-        const e = httpError(409, '다른 곳에서 먼저 수정된 소재 목록입니다');
+        const e = httpError(409, `다른 곳에서 먼저 수정된 ${def.what}입니다`);
         e.data = { conflict: true, server: prev, version: cur };
         throw e;
       }
@@ -334,12 +349,36 @@ async function saveMaterials(body, opts = {}) {
   }
   const removed = prev.filter((m) => !list.some((x) => x.id === m.id));
   if (removed.length) {
-    const line = removed.map((m) => JSON.stringify({ t: Date.now(), material: m })).join('\n') + '\n';
-    await fsp.appendFile(path.join(DIR.trash, 'materials-deleted.jsonl'), line, 'utf8');
+    const line = removed.map((m) => JSON.stringify({ t: Date.now(), [def.item]: m })).join('\n') + '\n';
+    await fsp.mkdir(DIR.trash, { recursive: true });
+    await fsp.appendFile(TRASH_LIST(k), line, 'utf8');
   }
-  await writeJSONAtomic(MATERIALS_FILE, list);
-  await writeJSONAtomic(path.join(DIR.backups, today(), 'materials.json'), list);
-  return { ok: true, version: await materialsVersion() };
+  await writeJSONAtomic(def.file(), list);
+  await writeJSONAtomic(path.join(DIR.backups, today(), `${k}.json`), list);
+  return { ok: true, version: await listVersion(k) };
+}
+
+// 자격·스펙마다 넣어 둔 파일(자격증 사본 등)은 지원서 파일과 같은 곳에: files/spec_<id>/
+const SPEC_OWNER = 'spec_';
+const specOwner = (id) => safeId(SPEC_OWNER + safeId(id));
+
+// 파일 주인(지원서 또는 자격·스펙)이 있는지
+async function ownerExists(owner) {
+  if (owner.startsWith(SPEC_OWNER)) return (await readList('specs')).some((s) => SPEC_OWNER + s.id === owner);
+  return fs.existsSync(projectFile(owner));
+}
+
+// 자격·스펙별 파일 수 (목록 카드에 표시)
+async function specFileCounts() {
+  const out = {};
+  let dirs = [];
+  try { dirs = await fsp.readdir(DIR.files, { withFileTypes: true }); } catch { return out; }
+  for (const d of dirs) {
+    if (!d.isDirectory() || !d.name.startsWith(SPEC_OWNER)) continue;
+    const n = (await listFiles(d.name).catch(() => [])).length;
+    if (n) out[d.name.slice(SPEC_OWNER.length)] = n;
+  }
+  return out;
 }
 
 // ---------- 지원서별 파일 ----------
@@ -396,7 +435,7 @@ function freeName(dir, name) {
 }
 
 async function receiveFile(req, pid, rawName) {
-  if (!fs.existsSync(projectFile(pid))) throw httpError(404, '없는 지원서');
+  if (!(await ownerExists(pid))) throw httpError(404, pid.startsWith(SPEC_OWNER) ? '없는 자격·스펙 항목' : '없는 지원서');
   if (Number(req.headers['content-length'] || 0) > MAX_FILE) throw httpError(413, '파일이 너무 큽니다 (200MB까지)');
   const dir = filesDir(pid);
   await fsp.mkdir(dir, { recursive: true });
@@ -465,37 +504,44 @@ function openFile(pid, name, reveal) {
 // ---------- 휴지통 ----------
 // 지운 지원서: trash/project-<id>-<시각>.json (수정 기록 history/<id>, 파일 files/<id>는 그대로 둠 → 되살리면 같이 돌아옴)
 // 지운 파일: trash/files/<지원서 id>-<시각>-<이름>
-// 지운 소재: trash/materials-deleted.jsonl 한 줄씩
+// 지운 소재·자격·스펙: trash/materials-deleted.jsonl, trash/specs-deleted.jsonl 한 줄씩
+//   (자격·스펙에 넣어 둔 파일 files/spec_<id>는 그대로 둠 → 되살리면 같이 돌아옴)
 // settings.json의 trashDays일이 지나면 완전히 지움 (0이면 자동으로 안 지움). 날짜별 backups/는 건드리지 않음
 const STAMP_RE = '(\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z)';
 const TRASH_PROJECT_RE = new RegExp(`^project-([A-Za-z0-9_-]+)-${STAMP_RE}\\.json$`);
 const TRASH_FILE_RE = new RegExp(`^([A-Za-z0-9_]+)-${STAMP_RE}-(.+)$`);
 const stampTime = (s) => Date.parse(s.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, 'T$1:$2:$3.$4Z')) || 0;
 const SETTINGS_FILE = () => path.join(DATA, 'settings.json');
-const TRASH_MAT = () => path.join(DIR.trash, 'materials-deleted.jsonl');
+const TRASH_LIST = (k) => path.join(DIR.trash, `${k}-deleted.jsonl`);
+const TRASH_KIND = { material: 'materials', spec: 'specs' }; // 휴지통 항목 종류 → 목록
+const trashKey = (k, x) => `${x.t}-${x[LISTS[k].item].id}`;
 
 async function readSettings() { return { trashDays: 30, ...(await readJSON(SETTINGS_FILE(), {})) }; }
 
-async function readTrashMaterials() {
+async function readTrashList(k) {
+  const item = listDef(k).item;
   let raw = '';
-  try { raw = await fsp.readFile(TRASH_MAT(), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  try { raw = await fsp.readFile(TRASH_LIST(k), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   const out = [];
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
-    try { const x = JSON.parse(line); if (x?.material) out.push(x); } catch { /* 깨진 줄은 건너뜀 */ }
+    try { const x = JSON.parse(line); if (x?.[item]?.id) out.push(x); } catch { /* 깨진 줄은 건너뜀 */ }
   }
   return out;
 }
 
-async function writeTrashMaterials(list) {
-  const tmp = `${TRASH_MAT()}.${newId()}.tmp`;
+async function writeTrashList(k, list) {
+  const tmp = `${TRASH_LIST(k)}.${newId()}.tmp`;
   await fsp.writeFile(tmp, list.map((x) => JSON.stringify(x)).join('\n') + (list.length ? '\n' : ''), 'utf8');
-  await fsp.rename(tmp, TRASH_MAT());
+  await fsp.rename(tmp, TRASH_LIST(k));
 }
 
 async function listTrash() {
   const projects = [], files = [];
   const names = new Map((await listProjects()).map((p) => [p.id, p.name]));
+  const trashedSpecs = await readTrashList('specs');
+  for (const x of trashedSpecs) names.set(SPEC_OWNER + x.spec.id, x.spec.name || '자격·스펙');
+  for (const sp of await readList('specs')) names.set(SPEC_OWNER + sp.id, sp.name || '자격·스펙');
   for (const f of await fsp.readdir(DIR.trash).catch(() => [])) {
     const m = f.match(TRASH_PROJECT_RE);
     if (!m) continue;
@@ -510,9 +556,10 @@ async function listTrash() {
     const st = await fsp.stat(path.join(fdir, f)).catch(() => null);
     if (st?.isFile()) files.push({ key: f, pid: m[1], project: names.get(m[1]) || '', name: m[3], size: st.size, deletedAt: stampTime(m[2]) });
   }
-  const materials = (await readTrashMaterials()).map((x) => ({ key: `${x.t}-${x.material.id}`, title: x.material.title || '', material: x.material, deletedAt: x.t }));
+  const materials = (await readTrashList('materials')).map((x) => ({ key: trashKey('materials', x), title: x.material.title || '', material: x.material, deletedAt: x.t }));
+  const specs = trashedSpecs.map((x) => ({ key: trashKey('specs', x), name: x.spec.name || '', kind: x.spec.kind || '', spec: x.spec, deletedAt: x.t }));
   const byTime = (a, b) => b.deletedAt - a.deletedAt;
-  return { projects: projects.sort(byTime), files: files.sort(byTime), materials: materials.sort(byTime) };
+  return { projects: projects.sort(byTime), files: files.sort(byTime), materials: materials.sort(byTime), specs: specs.sort(byTime) };
 }
 
 // 하나 완전히 지우기
@@ -530,8 +577,19 @@ async function purgeItem(kind, key) {
   } else if (kind === 'file') {
     if (!TRASH_FILE_RE.test(key) || key !== path.basename(key)) throw httpError(400, '잘못된 항목');
     await fsp.rm(path.join(DIR.trash, 'files', key), { force: true });
-  } else if (kind === 'material') {
-    await writeTrashMaterials((await readTrashMaterials()).filter((x) => `${x.t}-${x.material.id}` !== key));
+  } else if (TRASH_KIND[kind]) {
+    const k = TRASH_KIND[kind];
+    const all = await readTrashList(k);
+    const x = all.find((y) => trashKey(k, y) === key);
+    if (!x) return;
+    const rest = all.filter((y) => y !== x);
+    await writeTrashList(k, rest);
+    // 자격·스펙: 같은 항목이 살아 있지도, 휴지통에 또 있지도 않으면 넣어 둔 파일도 지움
+    if (k === 'specs') {
+      const id = x.spec.id;
+      const alive = (await readList('specs')).some((sp) => sp.id === id) || rest.some((y) => y.spec.id === id);
+      if (!alive && ID_RE.test(SPEC_OWNER + id)) await fsp.rm(filesDir(SPEC_OWNER + id), { recursive: true, force: true });
+    }
   } else throw httpError(400, '잘못된 종류');
   log(`휴지통: 완전히 삭제 ${kind} ${key}`);
 }
@@ -557,13 +615,14 @@ async function restoreItem(kind, key) {
     log(`휴지통: 파일 되살림 ${m[1]}/${name}`);
     return { pid: m[1], name };
   }
-  if (kind === 'material') {
-    // 화면이 소재 목록에 다시 넣고 저장함. 여기서는 휴지통에서만 뺌
-    const list = await readTrashMaterials();
-    const x = list.find((y) => `${y.t}-${y.material.id}` === key);
+  if (TRASH_KIND[kind]) {
+    // 화면이 목록에 다시 넣고 저장함. 여기서는 휴지통에서만 뺌
+    const k = TRASH_KIND[kind];
+    const list = await readTrashList(k);
+    const x = list.find((y) => trashKey(k, y) === key);
     if (!x) throw httpError(404, '휴지통에 없는 항목');
-    await writeTrashMaterials(list.filter((y) => y !== x));
-    return { material: x.material };
+    await writeTrashList(k, list.filter((y) => y !== x));
+    return { [kind]: x[kind] };
   }
   throw httpError(400, '잘못된 종류');
 }
@@ -577,9 +636,9 @@ async function purgeTrash(all = false) {
   let n = 0;
   for (const p of t.projects) if (p.deletedAt < cut) { await purgeItem('project', p.key); n++; }
   for (const f of t.files) if (f.deletedAt < cut) { await purgeItem('file', f.key); n++; }
-  const mats = await readTrashMaterials();
-  const keep = mats.filter((x) => x.t >= cut);
-  if (keep.length !== mats.length) { await writeTrashMaterials(keep); n += mats.length - keep.length; }
+  for (const [kind, k] of Object.entries(TRASH_KIND)) {
+    for (const x of await readTrashList(k)) if (x.t < cut) { await purgeItem(kind, trashKey(k, x)); n++; }
+  }
   return n;
 }
 
@@ -624,8 +683,10 @@ async function fingerprint(dir) {
     }
   };
   for (const top of ['projects', 'history']) await walk(top);
-  h.update('materials.json\0');
-  h.update(await fsp.readFile(path.join(dir, 'materials.json')).catch(() => Buffer.alloc(0)));
+  for (const f of ['materials.json', 'specs.json']) {
+    h.update(f + '\0');
+    h.update(await fsp.readFile(path.join(dir, f)).catch(() => Buffer.alloc(0)));
+  }
   return h.digest('hex').slice(0, 20);
 }
 
@@ -633,7 +694,7 @@ async function fingerprint(dir) {
 function conflictsOf(dir) {
   const out = [];
   try { for (const f of fs.readdirSync(path.join(dir, 'projects'))) if (f.endsWith('.json') && !/^[A-Za-z0-9_-]+\.json$/.test(f)) out.push(`projects/${f}`); } catch { /* 없음 */ }
-  try { for (const f of fs.readdirSync(dir)) if (/^materials.+\.json$/i.test(f)) out.push(f); } catch { /* 없음 */ }
+  try { for (const f of fs.readdirSync(dir)) if (/^(materials|specs).+\.json$/i.test(f)) out.push(f); } catch { /* 없음 */ }
   return out;
 }
 
@@ -778,7 +839,7 @@ setInterval(async () => {
 
 // 폴더 요약: 지원서 n개 · 문항 · 글자 · 소재 · 마지막 수정
 async function summarize(dir) {
-  const out = { projects: 0, questions: 0, chars: 0, materials: 0, last: 0, ok: true };
+  const out = { projects: 0, questions: 0, chars: 0, materials: 0, specs: 0, last: 0, ok: true };
   let files = [];
   try { files = (await fsp.readdir(path.join(dir, 'projects'))).filter((f) => /^[A-Za-z0-9_-]+\.json$/.test(f)); } catch { /* 없음 */ }
   for (const f of files) {
@@ -791,6 +852,7 @@ async function summarize(dir) {
     } catch { out.ok = false; }
   }
   try { out.materials = JSON.parse(await fsp.readFile(path.join(dir, 'materials.json'), 'utf8')).length || 0; } catch { /* 없음 */ }
+  try { out.specs = JSON.parse(await fsp.readFile(path.join(dir, 'specs.json'), 'utf8')).length || 0; } catch { /* 없음 */ }
   return out;
 }
 
@@ -836,6 +898,7 @@ async function syncConnect(p, use) {
       if (has) {
         await fsp.rm(path.join(target, 'projects'), { recursive: true, force: true });
         await fsp.rm(path.join(target, 'materials.json'), { force: true });
+        await fsp.rm(path.join(target, 'specs.json'), { force: true });
       }
       await copyDir(DATA, target);
     }
@@ -1019,28 +1082,28 @@ async function api(req, res, pathname, query) {
   }
 
   // /api/projects/:pid/files[/:name[/open|/reveal]] — 지원서별 파일
-  if (parts[0] === 'projects' && parts[2] === 'files' && parts.length >= 3 && parts.length <= 5) {
-    const pid = safeId(parts[1]);
-    let name = '';
-    try { name = parts[3] ? decodeURIComponent(parts[3]) : ''; } catch { throw httpError(400, '잘못된 파일 이름'); }
-    if (parts.length === 3) {
-      if (m === 'GET') return send(res, 200, await listFiles(pid));
-      if (m === 'POST') return send(res, 200, await receiveFile(req, pid, query.get('name')));
-    }
-    if (parts.length === 4) {
-      if (m === 'GET') return serveFile(res, pid, name, query.get('download') === '1');
-      if (m === 'DELETE') { await serial(() => deleteFile(pid, name)); return send(res, 200, { ok: true }); }
-    }
-    if (parts.length === 5 && m === 'POST' && (parts[4] === 'open' || parts[4] === 'reveal')) {
-      openFile(pid, name, parts[4] === 'reveal');
+  // /api/specs/:sid/files[...] — 자격·스펙별 파일 (files/spec_<id>/)
+  if ((parts[0] === 'projects' || parts[0] === 'specs') && parts[1] && (parts[2] === 'files' || parts[2] === 'files-folder')) {
+    const owner = parts[0] === 'projects' ? safeId(parts[1]) : specOwner(parts[1]);
+    if (parts[2] === 'files-folder' && parts.length === 3 && m === 'POST') {
+      await fsp.mkdir(filesDir(owner), { recursive: true });
+      openFolder(filesDir(owner));
       return send(res, 200, { ok: true });
     }
-  }
-  if (parts[0] === 'projects' && parts[2] === 'files-folder' && parts.length === 3 && m === 'POST') {
-    const pid = safeId(parts[1]);
-    await fsp.mkdir(filesDir(pid), { recursive: true });
-    openFolder(filesDir(pid));
-    return send(res, 200, { ok: true });
+    let name = '';
+    try { name = parts[3] ? decodeURIComponent(parts[3]) : ''; } catch { throw httpError(400, '잘못된 파일 이름'); }
+    if (parts[2] === 'files' && parts.length === 3) {
+      if (m === 'GET') return send(res, 200, await listFiles(owner));
+      if (m === 'POST') return send(res, 200, await receiveFile(req, owner, query.get('name')));
+    }
+    if (parts[2] === 'files' && parts.length === 4) {
+      if (m === 'GET') return serveFile(res, owner, name, query.get('download') === '1');
+      if (m === 'DELETE') { await serial(() => deleteFile(owner, name)); return send(res, 200, { ok: true }); }
+    }
+    if (parts[2] === 'files' && parts.length === 5 && m === 'POST' && (parts[4] === 'open' || parts[4] === 'reveal')) {
+      openFile(owner, name, parts[4] === 'reveal');
+      return send(res, 200, { ok: true });
+    }
   }
 
   // /api/projects/:pid/history/:qid
@@ -1060,15 +1123,18 @@ async function api(req, res, pathname, query) {
     }
   }
 
-  if (parts[0] === 'materials' && parts.length === 1) {
-    if (m === 'GET') return send(res, 200, await readMaterials());
+  // 소재 창고 · 자격·스펙: 목록 통째로 (base = 화면이 마지막으로 본 버전)
+  if ((parts[0] === 'materials' || parts[0] === 'specs') && parts.length === 1) {
+    if (m === 'GET') return send(res, 200, await readList(parts[0]));
     if (m === 'PUT' || m === 'POST') {
       const body = await readBody(req);
-      return send(res, 200, await serial(() => saveMaterials(body, { force })));
+      return send(res, 200, await serial(() => saveList(parts[0], body, { force })));
     }
   }
-  if (parts[0] === 'materials' && parts[1] === 'state' && m === 'GET') {
-    return send(res, 200, { list: await readMaterials(), version: await materialsVersion() });
+  if ((parts[0] === 'materials' || parts[0] === 'specs') && parts[1] === 'state' && parts.length === 2 && m === 'GET') {
+    const out = { list: await readList(parts[0]), version: await listVersion(parts[0]) };
+    if (parts[0] === 'specs') out.files = await specFileCounts();
+    return send(res, 200, out);
   }
 
   // 휴지통
@@ -1093,7 +1159,7 @@ async function api(req, res, pathname, query) {
 
   // 전체 데이터 내보내기(수동 백업용)
   if (parts[0] === 'export' && m === 'GET') {
-    const all = { exportedAt: new Date().toISOString(), projects: await listProjects(), materials: await readMaterials() };
+    const all = { exportedAt: new Date().toISOString(), projects: await listProjects(), materials: await readMaterials(), specs: await readList('specs') };
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Disposition': `attachment; filename="jasoseol-backup-${today()}.json"`,

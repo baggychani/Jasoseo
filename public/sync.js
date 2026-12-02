@@ -122,7 +122,7 @@ async function openSyncModal() {
   const sumRow = (label, x) => `
     <div class="sy-kv"><span class="sy-k">${label}</span>
       <span class="sy-v">${x?.projects
-        ? `<b>${fmt(x.projects)}</b>개 지원서 · 문항 ${fmt(x.questions)} · 소재 ${fmt(x.materials)}<br><small>본문 ${fmt(x.chars)}자${x.last ? ` · 마지막 수정 ${esc(fmtTime(x.last))}` : ''}</small>`
+        ? `<b>${fmt(x.projects)}</b>개 지원서 · 문항 ${fmt(x.questions)} · 소재 ${fmt(x.materials)}${x.specs ? ` · 자격·스펙 ${fmt(x.specs)}` : ''}<br><small>본문 ${fmt(x.chars)}자${x.last ? ` · 마지막 수정 ${esc(fmtTime(x.last))}` : ''}</small>`
         : '<span class="muted">데이터 없음</span>'}</span></div>`;
 
   // 2) 고른 폴더: 폴더의 데이터와 이 컴퓨터 데이터를 나란히 보고 고름
@@ -214,11 +214,11 @@ let syReloading = false;
 async function reloadAfterSave() {
   if (syReloading) return;
   syReloading = true;
-  if (S.dirty.size || S.matDirty) {
+  if (S.dirty.size || anyListDirty()) {
     hideSyncWall();
     try { await saveAll(); } catch { /* 아래에서 판단 */ }
   }
-  if (S.conflict || S.dirty.size || S.matDirty) { syReloading = false; return; } // 충돌 창 · 저장 실패 → 새로고침 안 함
+  if (S.conflict || S.dirty.size || anyListDirty()) { syReloading = false; return; } // 충돌 창 · 저장 실패 → 새로고침 안 함
   location.reload();
 }
 

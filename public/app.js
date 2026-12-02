@@ -160,7 +160,11 @@ const S = {
   dirty: new Set(), // 저장 안 된 지원서 id
   matDirty: false,
   matVersion: '', // 서버 소재 목록 버전(해시) — 다른 컴퓨터가 바꿨는지 확인용
-  conflict: null, // { kind: 'project', id, server } | { kind: 'materials', server, version }
+  specs: [], // 자격·스펙 (자격증 · 어학 · 수상 · 교육 · 활동 · 학력) — specs.js
+  specDirty: false,
+  specVersion: '',
+  specFiles: {}, // 자격·스펙 id → 넣어 둔 파일 수
+  conflict: null, // { kind: 'project', id, server } | { kind: 'materials' | 'specs', server, version }
   edited: new Set(), // 이번 세션에 수정한 'pid/qid' (벗어날 때 기록 남김)
   history: null,
   historyKey: null,
@@ -367,7 +371,6 @@ function sortProjects(list) {
 // ---------- 저장 ----------
 let saveTimer = null;
 let saveChain = Promise.resolve();
-let matTimer = null;
 
 function markDirty(p) {
   if (!p) return;
@@ -436,35 +439,56 @@ async function doSave() {
   }
 }
 
-function markMatDirty() {
-  S.matDirty = true;
+// ---------- 목록 저장: 소재 창고 · 자격·스펙 ----------
+// 목록을 통째로 저장. base(서버 버전 해시)가 다르면 서버가 409 → "어느 쪽을 쓸까요?"
+// 같은 목록의 저장은 줄을 세워 하나씩 (먼저 보낸 저장이 끝나기 전에 다음 저장이 옛 버전으로 가서 내 저장끼리 충돌하지 않게)
+const LISTS = {
+  materials: { url: '/materials', items: 'materials', ver: 'matVersion', dirty: 'matDirty', label: '소재 창고' },
+  specs: { url: '/specs', items: 'specs', ver: 'specVersion', dirty: 'specDirty', label: '자격·스펙' },
+};
+const listTimers = {}, listChains = {};
+const anyListDirty = () => Object.values(LISTS).some((d) => S[d.dirty]);
+
+function markListDirty(k) {
+  S[LISTS[k].dirty] = true;
   setSaveState('dirty');
-  clearTimeout(matTimer);
-  matTimer = setTimeout(saveMaterials, 800);
+  clearTimeout(listTimers[k]);
+  listTimers[k] = setTimeout(() => saveList(k), 800);
 }
 
-async function saveMaterials() {
-  clearTimeout(matTimer);
-  if (!S.matDirty || S.conflict?.kind === 'materials') return;
-  S.matDirty = false;
+function saveList(k) {
+  clearTimeout(listTimers[k]);
+  const run = () => saveListNow(k);
+  listChains[k] = (listChains[k] || Promise.resolve()).then(run, run);
+  return listChains[k];
+}
+
+async function saveListNow(k) {
+  const d = LISTS[k];
+  if (!S[d.dirty] || S.conflict?.kind === k) return;
+  S[d.dirty] = false;
   setSaveState('saving');
   try {
-    const r = await api('PUT', '/materials', { base: S.matVersion, list: S.materials });
-    S.matVersion = r.version;
+    const r = await api('PUT', d.url, { base: S[d.ver], list: S[d.items] });
+    S[d.ver] = r.version;
     S.lastSaved = Date.now();
-    setSaveState(S.conflict ? 'conflict' : S.dirty.size ? 'dirty' : 'saved');
+    setSaveState(S.conflict ? 'conflict' : S.dirty.size || anyListDirty() ? 'dirty' : 'saved');
   } catch (e) {
-    S.matDirty = true;
+    S[d.dirty] = true;
     if (e.status === 409 && e.data?.conflict) {
-      if (!S.conflict) { S.conflict = { kind: 'materials', server: e.data.server, version: e.data.version }; openConflict(); }
+      if (!S.conflict) { S.conflict = { kind: k, server: e.data.server, version: e.data.version }; openConflict(); }
       setSaveState('conflict');
       return;
     }
     S.saveError = e.message;
     setSaveState('error');
-    matTimer = setTimeout(saveMaterials, 5000);
+    clearTimeout(listTimers[k]);
+    listTimers[k] = setTimeout(() => saveList(k), 5000);
   }
 }
+
+const markMatDirty = () => markListDirty('materials');
+const saveMaterials = () => saveList('materials');
 
 // ---------- 충돌 (다른 컴퓨터·다른 창에서 먼저 저장했을 때) ----------
 function conflictRows(mine, theirs) {
@@ -489,8 +513,9 @@ function openConflict() {
     what = `‘${esc(p?.name || '지원서')}’`;
     detail = `<p class="small muted">다른 쪽 마지막 저장: ${esc(fmtTime(c.server.updatedAt))}</p>${p ? conflictRows(p, c.server) : ''}`;
   } else {
-    what = '소재 창고';
-    detail = `<p class="small">이 화면 ${S.materials.length}개 · 다른 쪽 ${(c.server || []).length}개</p>`;
+    const d = LISTS[c.kind];
+    what = d.label;
+    detail = `<p class="small">이 화면 ${S[d.items].length}개 · 다른 쪽 ${(c.server || []).length}개</p>`;
   }
   openModal(`
     <div class="modal-head"><h3>다른 곳에서 먼저 수정됐어요</h3></div>
@@ -518,14 +543,15 @@ async function resolveConflict(keepMine) {
       S.dirty.delete(c.id);
       store.del('draft:' + c.id);
     } else {
+      const d = LISTS[c.kind];
       if (keepMine) {
-        const r = await api('PUT', '/materials?force=1', { base: S.matVersion, list: S.materials });
-        S.matVersion = r.version;
+        const r = await api('PUT', `${d.url}?force=1`, { base: S[d.ver], list: S[d.items] });
+        S[d.ver] = r.version;
       } else {
-        S.materials = c.server || [];
-        S.matVersion = c.version;
+        S[d.items] = c.server || [];
+        S[d.ver] = c.version;
       }
-      S.matDirty = false;
+      S[d.dirty] = false;
     }
   } catch (e) {
     toast('처리하지 못했습니다: ' + e.message, 'error');
@@ -534,7 +560,7 @@ async function resolveConflict(keepMine) {
   S.conflict = null;
   closeModal();
   S.lastSaved = Date.now();
-  setSaveState(S.dirty.size || S.matDirty ? 'dirty' : 'saved');
+  setSaveState(S.dirty.size || anyListDirty() ? 'dirty' : 'saved');
   render();
   toast(keepMine ? '이 화면 버전으로 저장했습니다' : '다른 쪽 버전을 불러왔습니다');
   saveAll();
@@ -544,13 +570,13 @@ async function resolveConflict(keepMine) {
 let refreshing = false;
 async function refreshFromServer() {
   if (refreshing || S.conflict || document.visibilityState !== 'visible') return;
-  if (S.dirty.size || S.matDirty || $('#modal-root').children.length) return;
+  if (S.dirty.size || anyListDirty() || $('#modal-root').children.length) return;
   refreshing = true;
   try {
     await saveChain;
-    const [projects, mats] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state')]);
+    const [projects, mats, specs] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/specs/state')]);
     // 불러오는 사이에 입력이 시작됐으면 이번엔 건너뜀
-    if (S.dirty.size || S.matDirty || S.conflict) return;
+    if (S.dirty.size || anyListDirty() || S.conflict) return;
     let changed = false;
     for (const sp of projects) {
       const lp = findProject(sp.id);
@@ -561,6 +587,8 @@ async function refreshFromServer() {
     S.projects = S.projects.filter((p) => projects.some((sp) => sp.id === p.id));
     if (S.projects.length !== before) changed = true;
     if (mats.version !== S.matVersion) { S.materials = mats.list; S.matVersion = mats.version; changed = true; }
+    if (specs.version !== S.specVersion) { S.specs = specs.list; S.specVersion = specs.version; changed = true; }
+    S.specFiles = specs.files || {};
     if (changed) {
       const ed = $('#ed');
       const sel = ed && document.activeElement === ed ? [ed.selectionStart, ed.selectionEnd] : null;
@@ -576,7 +604,7 @@ async function refreshFromServer() {
 // 주기적으로 묻지는 않음: 기기 연동 중에 자리를 비운 컴퓨터의 열린 창이 데이터를 계속 붙잡지 않게
 window.addEventListener('focus', refreshFromServer);
 
-function saveAll() { return Promise.all([saveNow(), saveMaterials()]); }
+function saveAll() { return Promise.all([saveNow(), ...Object.keys(LISTS).map(saveList)]); }
 
 function setSaveState(st) {
   S.saveState = st;
@@ -614,12 +642,14 @@ window.addEventListener('beforeunload', (e) => {
     const q = curQuestion();
     if (q) navigator.sendBeacon(`/api/projects/${c.pid}/history/${c.qid}`, new Blob([JSON.stringify({ type: 'auto', content: q.content })], { type: 'application/json' }));
   }
-  if (S.dirty.size || S.matDirty) {
+  if (S.dirty.size || anyListDirty()) {
     for (const id of S.dirty) {
       const p = findProject(id);
       if (p) navigator.sendBeacon('/api/projects/' + id, new Blob([JSON.stringify(p)], { type: 'application/json' }));
     }
-    if (S.matDirty) navigator.sendBeacon('/api/materials', new Blob([JSON.stringify({ base: S.matVersion, list: S.materials })], { type: 'application/json' }));
+    for (const d of Object.values(LISTS)) {
+      if (S[d.dirty]) navigator.sendBeacon('/api' + d.url, new Blob([JSON.stringify({ base: S[d.ver], list: S[d.items] })], { type: 'application/json' }));
+    }
     e.preventDefault();
     e.returnValue = '';
   }
@@ -636,6 +666,7 @@ async function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'p' && parts[1]) S.route = { view: 'project', pid: parts[1], qid: parts[2] };
   else if (parts[0] === 'materials') S.route = { view: 'materials', mid: parts[1] };
+  else if (parts[0] === 'specs') S.route = { view: 'specs', sid: parts[1] };
   else if (parts[0] === 'search') S.route = { view: 'search' };
   else if (parts[0] === 'trash') S.route = { view: 'trash' };
   else S.route = { view: 'home' };
@@ -651,6 +682,7 @@ function render() {
   applyLayout();
   if (v === 'project') renderProject();
   else if (v === 'materials') renderMaterials();
+  else if (v === 'specs') renderSpecs();
   else if (v === 'search') renderSearch();
   else if (v === 'trash') renderTrash();
   else renderHome();
@@ -667,6 +699,7 @@ function renderNav() {
       <button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 펼치기 (Ctrl+B)" aria-label="메뉴 펼치기">${ICON_PANEL_L}</button>
       <a href="#/" class="rail-link ${v === 'home' ? 'active' : ''}" title="홈">${NAV_I.home}</a>
       <a href="#/materials" class="rail-link ${v === 'materials' ? 'active' : ''}" title="소재 창고">${NAV_I.mat}</a>
+      <a href="#/specs" class="rail-link ${v === 'specs' ? 'active' : ''}" title="자격·스펙">${NAV_I.spec}</a>
       <a href="#/search" class="rail-link ${v === 'search' ? 'active' : ''}" title="답변 검색">${NAV_I.search}</a>
       <a href="#/trash" class="rail-link ${v === 'trash' ? 'active' : ''}" title="휴지통">${NAV_I.trash}</a>
       <span class="save-ind"></span>
@@ -682,6 +715,7 @@ function renderNav() {
     <nav class="nav-links">
       <a href="#/" class="${v === 'home' ? 'active' : ''}">${NAV_I.home}<span>홈</span></a>
       <a href="#/materials" class="${v === 'materials' ? 'active' : ''}">${NAV_I.mat}<span>소재 창고</span><span class="count">${S.materials.length}</span></a>
+      <a href="#/specs" class="${v === 'specs' ? 'active' : ''}">${NAV_I.spec}<span>자격·스펙</span><span class="count">${S.specs.length}</span></a>
       <a href="#/search" class="${v === 'search' ? 'active' : ''}">${NAV_I.search}<span>답변 검색</span></a>
       <a href="#/trash" class="${v === 'trash' ? 'active' : ''}">${NAV_I.trash}<span>휴지통</span></a>
     </nav>
@@ -715,6 +749,7 @@ const navSvg = (d) => `<svg class="ni" viewBox="0 0 16 16" aria-hidden="true">${
 const NAV_I = {
   home: navSvg('<path d="M2.6 7.2 8 2.8l5.4 4.4v6a.9.9 0 0 1-.9.9H9.6V10H6.4v4.1H3.5a.9.9 0 0 1-.9-.9z"/>'),
   mat: navSvg('<rect x="2.5" y="5.3" width="11" height="8.2" rx="1.6"/><path d="M4.3 3.4h7.4M6.2 1.8h3.6M6 8.6h4"/>'),
+  spec: navSvg('<rect x="2.3" y="2.3" width="11.4" height="8.4" rx="1.4"/><path d="M4.8 5h6.4M4.8 7.4h3.4"/><circle cx="10.6" cy="10.6" r="2"/><path d="m9.6 12.4-.5 2.1 1.5-.8 1.5.8-.5-2.1"/>'),
   search: navSvg('<circle cx="7" cy="7" r="4.4"/><path d="m10.3 10.3 3.3 3.3"/>'),
   trash: navSvg('<path d="M2.6 4.3h10.8M6.3 4.3V2.8h3.4v1.5M3.9 4.3l.7 8.6a1.1 1.1 0 0 0 1.1 1h4.6a1.1 1.1 0 0 0 1.1-1l.7-8.6M6.6 7v4.2M9.4 7v4.2"/>'),
   download: navSvg('<path d="M8 2.3v7.6M4.9 7l3.1 3.1L11.1 7M2.8 11.2v1.3a1.2 1.2 0 0 0 1.2 1.2h8a1.2 1.2 0 0 0 1.2-1.2v-1.3"/>'),
@@ -765,6 +800,7 @@ function renderHome() {
             <span class="pl-main">${i + 1}. ${esc(q.title || '제목 없음')}</span>
             <span class="pl-sub"><span class="rl-name">${esc(p.name)}</span><span class="rl-time">${fmtTime(q.updatedAt)}</span></span>
           </a></li>`).join('')}</ul>` : '<p class="muted small">본문을 고치면 여기에 나옵니다.</p>'}
+        ${typeof specExpiringHTML === 'function' ? specExpiringHTML() : ''}
       </aside>
     </div>` : `
     <section class="hero-empty">
@@ -1299,11 +1335,14 @@ document.body.appendChild(filePicker);
 
 // 끌어다 놓기: 지원서 화면 어디에 놓아도 이 지원서의 파일로 들어감 (다른 화면에서는 브라우저가 파일을 열어 버리지 않게만 막음)
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+// 놓을 곳: 지원서 화면 → 그 지원서 파일 / 자격·스펙 화면(항목을 연 상태) → 그 항목 파일
+const dropTarget = () => (S.route.view === 'project' && curProject() ? 'project'
+  : S.route.view === 'specs' && typeof curSpec === 'function' && curSpec() ? 'spec' : null);
 let dragDepth = 0;
 document.addEventListener('dragenter', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  if (++dragDepth === 1 && S.route.view === 'project' && curProject()) document.body.classList.add('file-drag');
+  if (++dragDepth === 1 && dropTarget()) document.body.classList.add('file-drag');
 });
 document.addEventListener('dragleave', (e) => {
   if (!hasFiles(e)) return;
@@ -1312,14 +1351,16 @@ document.addEventListener('dragleave', (e) => {
 document.addEventListener('dragover', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  e.dataTransfer.dropEffect = S.route.view === 'project' && curProject() ? 'copy' : 'none';
+  e.dataTransfer.dropEffect = dropTarget() ? 'copy' : 'none';
 });
 document.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
   dragDepth = 0;
   document.body.classList.remove('file-drag');
-  if (S.route.view === 'project' && curProject()) uploadFiles(e.dataTransfer.files);
+  const to = dropTarget();
+  if (to === 'project') uploadFiles(e.dataTransfer.files);
+  else if (to === 'spec') specUpload(e.dataTransfer.files);
 });
 
 // --- 수정 기록 탭
@@ -1692,6 +1733,7 @@ async function loadTrash() {
   const sec = (title, items) => (items.length ? `<section class="trash-sec"><h3 class="sec-title">${title} <span class="muted small">${items.length}</span></h3><ul class="tlist">${items.join('')}</ul></section>` : '');
   el.innerHTML = sec('지원서', t.projects.map((p) => row('project', p.key, p.name, [p.role, `문항 ${p.questions}개`].filter(Boolean).join(' · '), p.deletedAt)))
     + sec('소재', t.materials.map((m) => row('material', m.key, m.title || '제목 없는 소재', (m.material.tags || []).map((x) => '#' + x).join(' '), m.deletedAt)))
+    + sec('자격·스펙', (t.specs || []).map((x) => row('spec', x.key, x.name || '이름 없는 항목', typeof specKindLabel === 'function' ? specKindLabel(x.kind) : '', x.deletedAt)))
     + sec('파일', t.files.map((f) => row('file', f.key, f.name, [f.project, fmtSize(f.size)].filter(Boolean).join(' · '), f.deletedAt)))
     || '<p class="muted">휴지통이 비어 있습니다.</p>';
 }
@@ -1699,6 +1741,10 @@ async function loadTrash() {
 async function trashRestore(kind, key) {
   try {
     const r = await api('POST', '/trash/restore', { kind, key });
+    if (kind === 'spec' && r.spec) {
+      if (!S.specs.some((x) => x.id === r.spec.id)) { S.specs.unshift(r.spec); markListDirty('specs'); }
+      toast(`‘${r.spec.name || '항목'}’을(를) 복구했습니다 (넣어 둔 파일도 그대로)`);
+    }
     if (kind === 'project' && r.project) {
       if (!findProject(r.project.id)) S.projects.push(normalizeProject(r.project));
       toast(`‘${r.project.name}’을(를) 복구했습니다`);
@@ -1706,7 +1752,8 @@ async function trashRestore(kind, key) {
       if (!S.materials.some((m) => m.id === r.material.id)) { S.materials.unshift(r.material); markMatDirty(); }
       toast('소재를 복구했습니다');
     } else if (kind === 'file') {
-      toast(`‘${r.name}’을(를) ${findProject(r.pid)?.name || '지원서'} 파일로 복구했습니다`);
+      const owner = String(r.pid).startsWith('spec_') ? S.specs.find((x) => 'spec_' + x.id === r.pid)?.name : findProject(r.pid)?.name;
+      toast(`‘${r.name}’을(를) ${owner || '원래 자리'} 파일로 복구했습니다`);
     }
     renderNav();
   } catch (e) {
@@ -2054,7 +2101,8 @@ const ACTIONS = {
       <div><b>projects/</b><span>지원서별 현재 내용</span></div>
       <div><b>history/</b><span>문항별 수정 기록 (지우지 않고 계속 쌓임)</span></div>
       <div><b>backups/</b><span>날마다 그날 마지막 상태</span></div>
-      <div><b>files/</b><span>지원서별로 넣어 둔 파일</span></div>
+      <div><b>files/</b><span>지원서·자격·스펙별로 넣어 둔 파일</span></div>
+      <div><b>specs.json</b><span>자격·스펙 목록 (자격증 · 어학 · 수상 …)</span></div>
       <div><b>trash/</b><span>삭제한 지원서·소재·파일</span></div>
     </div>
     ${S.sync?.on ? `<p class="f-hint">이 컴퓨터에도 최신 사본을 둬요: <code>${esc(S.sync.local)}</code></p>` : ''}
@@ -2230,7 +2278,7 @@ const ACTIONS = {
     loadTrash();
   },
   'trash-empty': () => {
-    const t = S.trash, n = t ? t.projects.length + t.files.length + t.materials.length : 0;
+    const t = S.trash, n = t ? t.projects.length + t.files.length + t.materials.length + (t.specs || []).length : 0;
     if (!n) return;
     typedConfirm({
       title: '휴지통 비우기',
@@ -2381,7 +2429,10 @@ window.addEventListener('hashchange', route);
 // ---------- 시작 ----------
 async function init() {
   try {
-    const [projects, mats, info] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/info')]);
+    const [projects, mats, specs, info] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/specs/state'), api('GET', '/info')]);
+    S.specs = specs.list;
+    S.specVersion = specs.version;
+    S.specFiles = specs.files || {};
     S.projects = projects.map(normalizeProject);
     S.materials = mats.list;
     S.matVersion = mats.version;
@@ -2397,4 +2448,6 @@ async function init() {
   route();
 }
 
-init();
+// 뒤에 오는 sync.js · ai.js · specs.js까지 다 읽은 다음 시작 (sync.js가 S.sync를 처음 값으로 되돌리지 않게)
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
