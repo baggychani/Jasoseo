@@ -18,13 +18,14 @@ if (-not (Get-Command node.exe -CommandType Application -ErrorAction SilentlyCon
 }
 
 # --- 바로가기 ---
-$ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+# wscript + hidden.vbs로 띄움: powershell을 바로 부르면 콘솔 창이 보일 수 있음
+$ws = "$env:SystemRoot\System32\wscript.exe"
 $icon = Join-Path $root 'public\app.ico'
 $sh = New-Object -ComObject WScript.Shell
 function New-Shortcut($path, $script) {
   $l = $sh.CreateShortcut($path)
-  $l.TargetPath = $ps
-  $l.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $root $script)`""
+  $l.TargetPath = $ws
+  $l.Arguments = "`"$(Join-Path $root 'hidden.vbs')`" $script"
   $l.WorkingDirectory = $root
   $l.IconLocation = "$icon,0"
   $l.WindowStyle = 7

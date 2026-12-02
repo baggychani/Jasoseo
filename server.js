@@ -8,7 +8,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const { createChatGPT, AiError, CALLBACK_PATH } = require('./chatgpt');
 
 const PORT = Number(process.env.PORT) || 4321;
@@ -459,6 +459,7 @@ async function receiveFile(req, pid, rawName) {
       await fsp.rename(tmp, path.join(dir, name));
       const st = await fsp.stat(path.join(dir, name));
       log(`파일 추가: ${pid}/${name} (${st.size}B)`);
+      if (/\.pdf$/i.test(name)) makeThumb(path.join(dir, name), st);
       return { name, size: st.size, t: st.mtimeMs };
     });
   } finally {
@@ -466,19 +467,104 @@ async function receiveFile(req, pid, rawName) {
   }
 }
 
-async function serveFile(res, pid, name, download) {
+// 브라우저 캐시: 주소에 ?v=<수정 시각>이 붙어 있으면 그 내용은 안 바뀌므로 오래 둠(같은 미리보기를 다시 받지 않게),
+// 아니면 ETag로 바뀌었는지만 확인 (안 바뀌었으면 304, 본문 없이)
+async function serveFile(res, pid, name, download, req, versioned) {
   const file = fileOf(pid, name);
   let st;
   try { st = await fsp.stat(file); } catch { throw httpError(404, '없는 파일'); }
   const type = VIEW_MIME[path.extname(file).toLowerCase()];
+  const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
+  const cache = versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache';
+  if (req && req.headers['if-none-match'] === etag) {
+    res.writeHead(304, { ETag: etag, 'Cache-Control': cache });
+    return res.end();
+  }
   res.writeHead(200, {
     'Content-Type': type || 'application/octet-stream',
     'Content-Length': st.size,
     'Content-Disposition': `${download || !type ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`,
     'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': 'no-store',
+    'Cache-Control': cache,
+    ETag: etag,
   });
   fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+}
+
+// ---------- PDF 미리보기 그림 ----------
+// 목록 카드에 PDF를 iframe으로 띄우면 PDF 뷰어가 뜰 때까지 느리고 스크롤바도 보임 → 첫 페이지를 JPG로 한 번 만들어 둠.
+// Windows에 들어 있는 PDF 렌더러(thumbs.ps1)를 창 없이 부름. 그림은 이 컴퓨터의 캐시에만 (구글 드라이브로 안 올라감).
+// 파일 내용(크기·수정 시각)이 바뀌면 이름이 달라져서 자동으로 새로 만듦
+const THUMB_DIR = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'Jasoseol', 'thumbs');
+const thumbPending = new Map(), thumbFailed = new Set();
+let thumbQueue = [], thumbRunning = false, thumbTimer = null;
+const thumbFile = (src, st) => path.join(THUMB_DIR, crypto.createHash('sha1').update(`${path.resolve(src)}|${st.size}|${Math.round(st.mtimeMs)}`).digest('hex').slice(0, 32) + '.jpg');
+
+function makeThumb(src, st) {
+  if (process.platform !== 'win32') return Promise.resolve(null);
+  const dst = thumbFile(src, st);
+  if (fs.existsSync(dst)) return Promise.resolve(dst);
+  if (thumbFailed.has(dst)) return Promise.resolve(null);
+  if (thumbPending.has(dst)) return thumbPending.get(dst);
+  const p = new Promise((resolve) => thumbQueue.push({ src: path.resolve(src), dst, resolve }));
+  thumbPending.set(dst, p);
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(runThumbs, 40); // 잠깐 모았다가 한 번에 (PowerShell을 한 번만 띄움)
+  return p;
+}
+
+async function runThumbs() {
+  if (thumbRunning || !thumbQueue.length) return;
+  thumbRunning = true;
+  const batch = thumbQueue.splice(0);
+  const jobs = path.join(THUMB_DIR, `jobs-${process.pid}-${Date.now()}.json`);
+  const done = () => {
+    fsp.unlink(jobs).catch(() => {});
+    for (const j of batch) {
+      thumbPending.delete(j.dst);
+      const ok = fs.existsSync(j.dst);
+      if (!ok) thumbFailed.add(j.dst);
+      j.resolve(ok ? j.dst : null);
+    }
+    thumbRunning = false;
+    if (thumbQueue.length) runThumbs();
+  };
+  try {
+    await fsp.mkdir(THUMB_DIR, { recursive: true });
+    await fsp.writeFile(jobs, JSON.stringify(batch.map(({ src, dst }) => ({ src, dst }))));
+  } catch (e) { log('미리보기 준비 실패: ' + e.message); return done(); }
+  execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'thumbs.ps1'), '-jobs', jobs],
+    { windowsHide: true, timeout: 120000, encoding: 'utf8' }, (err, out) => {
+      if (err) log('미리보기 만들기 오류: ' + err.message);
+      for (const line of String(out || '').split(/\r?\n/)) if (line.startsWith('fail')) log('미리보기 실패: ' + line.slice(5));
+      done();
+    });
+}
+
+// 서버가 켜질 때: 아직 그림이 없는 PDF는 미리 만들어 둠 (처음 열 때 기다리지 않게)
+async function pregenThumbs() {
+  let owners;
+  try { owners = await fsp.readdir(DIR.files, { withFileTypes: true }); } catch { return; }
+  for (const o of owners) {
+    if (!o.isDirectory()) continue;
+    for (const f of await listFiles(o.name).catch(() => [])) {
+      if (!/\.pdf$/i.test(f.name)) continue;
+      const src = path.join(filesDir(o.name), f.name);
+      try { makeThumb(src, await fsp.stat(src)); } catch { /* 그 사이 지워짐 */ }
+    }
+  }
+}
+
+async function serveThumb(res, pid, name, versioned) {
+  const file = fileOf(pid, name);
+  if (!/\.pdf$/i.test(name)) throw httpError(404, '미리보기 없음');
+  let st;
+  try { st = await fsp.stat(file); } catch { throw httpError(404, '없는 파일'); }
+  const t = await makeThumb(file, st);
+  if (!t) throw httpError(404, '미리보기를 만들지 못했습니다');
+  const buf = await fsp.readFile(t);
+  res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': buf.length, 'Cache-Control': versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache' });
+  res.end(buf);
 }
 
 async function deleteFile(pid, name) {
@@ -1083,7 +1169,7 @@ async function api(req, res, pathname, query) {
 
   // /api/projects/:pid/files[/:name[/open|/reveal]] — 지원서별 파일
   // /api/specs/:sid/files[...] — 자격·스펙별 파일 (files/spec_<id>/)
-  if ((parts[0] === 'projects' || parts[0] === 'specs') && parts[1] && (parts[2] === 'files' || parts[2] === 'files-folder')) {
+  if ((parts[0] === 'projects' || parts[0] === 'specs') && parts[1] && (parts[2] === 'files' || parts[2] === 'files-folder' || parts[2] === 'thumb')) {
     const owner = parts[0] === 'projects' ? safeId(parts[1]) : specOwner(parts[1]);
     if (parts[2] === 'files-folder' && parts.length === 3 && m === 'POST') {
       await fsp.mkdir(filesDir(owner), { recursive: true });
@@ -1096,8 +1182,9 @@ async function api(req, res, pathname, query) {
       if (m === 'GET') return send(res, 200, await listFiles(owner));
       if (m === 'POST') return send(res, 200, await receiveFile(req, owner, query.get('name')));
     }
+    if (parts[2] === 'thumb' && parts.length === 4 && m === 'GET') return serveThumb(res, owner, name, query.has('v'));
     if (parts[2] === 'files' && parts.length === 4) {
-      if (m === 'GET') return serveFile(res, owner, name, query.get('download') === '1');
+      if (m === 'GET') return serveFile(res, owner, name, query.get('download') === '1', req, query.has('v'));
       if (m === 'DELETE') { await serial(() => deleteFile(owner, name)); return send(res, 200, { ok: true }); }
     }
     if (parts[2] === 'files' && parts.length === 5 && m === 'POST' && (parts[4] === 'open' || parts[4] === 'reveal')) {
@@ -1290,6 +1377,7 @@ ensureDirs()
   .then((ok) => {
     server.listen(PORT, '127.0.0.1', () => {
       log(`자소서 작업실 실행 중 → http://localhost:${PORT}`);
+      setTimeout(() => pregenThumbs().catch(() => {}), 3000);
       log(`데이터 폴더: ${DATA}${SYNC.on ? ` (기기 연동: ${providerOf(DATA)}, 이 컴퓨터 ${ME.name})` : ''}${ok ? '' : ' — 아직 찾을 수 없음'}`);
     });
   })

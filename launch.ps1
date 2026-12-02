@@ -24,10 +24,9 @@ if (-not (Test-Up)) {
     exit 1
   }
   # 감시자를 띄움 (이미 돌고 있으면 스스로 빠짐). 감시자가 서버를 켜고, 꺼지면 다시 켬.
-  $ka = Join-Path $root 'keep-alive.ps1'
-  Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
-    -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$ka`"") `
-    -WorkingDirectory $root -WindowStyle Hidden
+  # hidden.vbs를 거쳐서 창이 전혀 안 뜨게
+  Start-Process -FilePath "$env:SystemRoot\System32\wscript.exe" `
+    -ArgumentList @("`"$(Join-Path $root 'hidden.vbs')`"", 'keep-alive.ps1') -WorkingDirectory $root
 
   $watch = [Diagnostics.Stopwatch]::StartNew()
   $ready = $false

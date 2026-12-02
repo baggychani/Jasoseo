@@ -448,6 +448,12 @@ const LISTS = {
 };
 const listTimers = {}, listChains = {};
 const anyListDirty = () => Object.values(LISTS).some((d) => S[d.dirty]);
+// draft: 막 만들고 아직 아무것도 안 쓴 항목. 저장하지 않고, 다른 곳으로 가면 버림 (뭐든 쓰거나 파일을 넣는 순간 진짜 항목이 됨)
+const liveItems = (k) => S[LISTS[k].items].filter((x) => !x.draft);
+function dropDrafts() {
+  const keep = S.route.view === 'specs' ? S.route.sid : S.route.view === 'materials' ? S.route.mid : null;
+  for (const d of Object.values(LISTS)) S[d.items] = S[d.items].filter((x) => !x.draft || x.id === keep);
+}
 
 function markListDirty(k) {
   S[LISTS[k].dirty] = true;
@@ -469,7 +475,7 @@ async function saveListNow(k) {
   S[d.dirty] = false;
   setSaveState('saving');
   try {
-    const r = await api('PUT', d.url, { base: S[d.ver], list: S[d.items] });
+    const r = await api('PUT', d.url, { base: S[d.ver], list: liveItems(k) });
     S[d.ver] = r.version;
     S.lastSaved = Date.now();
     setSaveState(S.conflict ? 'conflict' : S.dirty.size || anyListDirty() ? 'dirty' : 'saved');
@@ -586,8 +592,9 @@ async function refreshFromServer() {
     const before = S.projects.length;
     S.projects = S.projects.filter((p) => projects.some((sp) => sp.id === p.id));
     if (S.projects.length !== before) changed = true;
-    if (mats.version !== S.matVersion) { S.materials = mats.list; S.matVersion = mats.version; changed = true; }
-    if (specs.version !== S.specVersion) { S.specs = specs.list; S.specVersion = specs.version; changed = true; }
+    // 쓰는 중인 새 항목(draft)은 서버에 없으니 그대로 둠
+    if (mats.version !== S.matVersion) { S.materials = [...S.materials.filter((x) => x.draft), ...mats.list]; S.matVersion = mats.version; changed = true; }
+    if (specs.version !== S.specVersion) { S.specs = [...S.specs.filter((x) => x.draft), ...specs.list]; S.specVersion = specs.version; changed = true; }
     S.specFiles = specs.files || {};
     if (changed) {
       const ed = $('#ed');
@@ -647,8 +654,8 @@ window.addEventListener('beforeunload', (e) => {
       const p = findProject(id);
       if (p) navigator.sendBeacon('/api/projects/' + id, new Blob([JSON.stringify(p)], { type: 'application/json' }));
     }
-    for (const d of Object.values(LISTS)) {
-      if (S[d.dirty]) navigator.sendBeacon('/api' + d.url, new Blob([JSON.stringify({ base: S[d.ver], list: S[d.items] })], { type: 'application/json' }));
+    for (const [k, d] of Object.entries(LISTS)) {
+      if (S[d.dirty]) navigator.sendBeacon('/api' + d.url, new Blob([JSON.stringify({ base: S[d.ver], list: liveItems(k) })], { type: 'application/json' }));
     }
     e.preventDefault();
     e.returnValue = '';
@@ -663,6 +670,7 @@ document.addEventListener('visibilitychange', () => {
 // ---------- 라우팅 ----------
 async function route() {
   await leaveCurrent();
+  const prevView = S.route?.view;
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'p' && parts[1]) S.route = { view: 'project', pid: parts[1], qid: parts[2] };
   else if (parts[0] === 'materials') S.route = { view: 'materials', mid: parts[1] };
@@ -670,7 +678,10 @@ async function route() {
   else if (parts[0] === 'search') S.route = { view: 'search' };
   else if (parts[0] === 'trash') S.route = { view: 'trash' };
   else S.route = { view: 'home' };
+  dropDrafts();
   document.body.classList.remove('focus');
+  // 자격·스펙 안에서 항목만 바꿀 때는 목록·검색칸은 두고 오른쪽만 바꿈 (깜빡임 없이)
+  if (prevView === 'specs' && S.route.view === 'specs' && $('#spec-detail')) { softSpecs(); renderNav(); return; }
   render();
   $('#main').scrollTop = 0;
 }
@@ -714,8 +725,8 @@ function renderNav() {
     </div>
     <nav class="nav-links">
       <a href="#/" class="${v === 'home' ? 'active' : ''}">${NAV_I.home}<span>홈</span></a>
-      <a href="#/materials" class="${v === 'materials' ? 'active' : ''}">${NAV_I.mat}<span>소재 창고</span><span class="count">${S.materials.length}</span></a>
-      <a href="#/specs" class="${v === 'specs' ? 'active' : ''}">${NAV_I.spec}<span>자격·스펙</span><span class="count">${S.specs.length}</span></a>
+      <a href="#/materials" class="${v === 'materials' ? 'active' : ''}">${NAV_I.mat}<span>소재 창고</span><span class="count">${liveItems('materials').length}</span></a>
+      <a href="#/specs" class="${v === 'specs' ? 'active' : ''}">${NAV_I.spec}<span>자격·스펙</span><span class="count">${liveItems('specs').length}</span></a>
       <a href="#/search" class="${v === 'search' ? 'active' : ''}">${NAV_I.search}<span>답변 검색</span></a>
       <a href="#/trash" class="${v === 'trash' ? 'active' : ''}">${NAV_I.trash}<span>휴지통</span></a>
     </nav>
@@ -1269,8 +1280,9 @@ async function renderFilesTab(body) {
   body.innerHTML = `
     <div class="files-tab">
       <button class="drop" data-act="file-pick">
-        <b>파일 넣기</b>
-        <span>여기로 끌어다 놓거나 눌러서 고르세요<br>공고문, 지난 자소서, 증빙 서류, 참고 자료…</span>
+        <span class="drop-ic">${UPLOAD_I}</span>
+        <b>파일 올리기</b>
+        <span>공고문, 지난 자소서, 증빙 서류 · 끌어다 놓아도 돼요</span>
       </button>
       <ul class="flist" id="flist"><li class="muted small">불러오는 중…</li></ul>
       <div class="ffoot">
@@ -1590,7 +1602,7 @@ function renderMaterials() {
     <div class="mats-list">
       <div class="mats-head">
         <h1>소재 창고</h1>
-        <button class="btn primary small" data-act="new-material">+ 새 소재</button>
+        <button class="btn primary small add-btn" data-act="new-material">${PLUS_I}새 소재</button>
       </div>
       <input id="mat-search" type="search" placeholder="제목, 내용, 태그 검색" value="${esc(S.matFilter.q)}">
       ${tags.length ? `<div class="chips tag-row">
@@ -1628,18 +1640,7 @@ function renderMatDetail(mid) {
   const el = $('#mat-detail');
   const m = S.materials.find((x) => x.id === mid);
   if (!m) {
-    el.innerHTML = `
-      <div class="mat-intro">
-        <h2>경험을 미리 정리해 두는 곳</h2>
-        <p>지원서마다 같은 경험을 다시 떠올리지 않도록, 에피소드를 <b>상황 → 내가 한 일 → 결과 → 배운 점</b> 순서로 정리해 두세요.</p>
-        <ul>
-          <li>문항을 쓸 때 오른쪽 <b>소재</b> 탭에서 골라 연결합니다.</li>
-          <li>같은 지원서 안에서 한 소재를 여러 문항에 쓰면 경고가 뜹니다.</li>
-          <li>어떤 지원서·문항에 썼는지 자동으로 기록됩니다.</li>
-          <li>태그(예: 봉사, 해외, 리더십, 갈등해결)로 묶어 찾을 수 있습니다.</li>
-        </ul>
-        <button class="btn primary" data-act="new-material">+ 새 소재</button>
-      </div>`;
+    el.innerHTML = matOverviewHtml();
     return;
   }
   const uses = materialUsage(m.id);
@@ -1677,6 +1678,62 @@ function renderMatDetail(mid) {
   for (const ta of $$('textarea', el)) autoGrow(ta);
 }
 
+// 더하기 아이콘: 목록 위 추가 버튼 · 빈 화면 큰 버튼에서 같이 씀
+const PLUS_I = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3.3v9.4M3.3 8h9.4"/></svg>';
+const UPLOAD_I = '<svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 10.5V2.8M4.9 5.6 8 2.5l3.1 3.1M2.8 9.8v1.7a2 2 0 0 0 2 2h6.4a2 2 0 0 0 2-2V9.8"/></svg>';
+// 숫자 카드 (소재 창고 · 자격·스펙 한눈에 보기)
+const OV_I = {
+  stack: '<path d="M2.5 5.6 8 2.8l5.5 2.8L8 8.4z"/><path d="m2.5 8.3 5.5 2.8 5.5-2.8M2.5 11 8 13.8 13.5 11"/>',
+  check: '<circle cx="8" cy="8" r="5.6"/><path d="m5.6 8.1 1.7 1.7 3.2-3.4"/>',
+  clock: '<circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/>',
+  clip: '<path d="M12.6 7.6 8 12.2a3 3 0 0 1-4.2-4.2l4.9-4.9a2 2 0 0 1 2.8 2.8L6.7 10.7a1 1 0 0 1-1.4-1.4l4.3-4.3"/>',
+  bell: '<path d="M4.3 10.8V7.2a3.7 3.7 0 0 1 7.4 0v3.6l1 1.2H3.3zM6.6 13.6a1.5 1.5 0 0 0 2.8 0"/>',
+};
+// href가 있으면 눌러서 그 화면으로 가는 카드 (오른쪽에 › 표시)
+const ovStat = (n, label, icon, kind, hot, href) => {
+  const inner = `<span class="kind-ic lg"><svg viewBox="0 0 16 16" aria-hidden="true">${OV_I[icon]}</svg></span><div><b>${n}</b><small>${label}</small></div>`;
+  return href ? `<a class="ov-stat link k-${kind} ${hot ? 'hot' : ''}" href="${href}">${inner}<span class="ov-go" aria-hidden="true">›</span></a>`
+    : `<div class="ov-stat k-${kind} ${hot ? 'hot' : ''}">${inner}</div>`;
+};
+
+function matOverviewHtml() {
+  if (!S.materials.length) return `<div class="es">
+    <div class="es-art" aria-hidden="true">
+      <div class="ma-card ma-b2"></div>
+      <div class="ma-card ma-b1"></div>
+      <div class="ma-card ma-front">
+        <i class="sk sk-title"></i>
+        <i class="sk sk-meta"></i>
+        ${['상황', '한 일', '결과', '배운 점'].map((t, i) => `<div class="ma-row s${i + 1}"><span>${t}</span><i class="sk"></i></div>`).join('')}
+        <div class="ma-tags"><span>#봉사</span><span>#리더십</span></div>
+      </div>
+    </div>
+    <h2 class="es-h">경험을 한 장씩 모아 두세요</h2>
+    <p class="es-p">활동, 프로젝트, 아르바이트처럼 자소서에 쓸 만한 경험을 적어 두면<br>문항을 쓸 때 골라서 꺼내 쓸 수 있어요.</p>
+    <button class="cta" data-act="new-material">${PLUS_I}첫 소재 만들기</button>
+  </div>`;
+  const used = new Set(S.projects.flatMap((p) => p.questions.flatMap((q) => q.materialIds)));
+  const byNew = (x, y) => (y.updatedAt || 0) - (x.updatedAt || 0);
+  const unused = S.materials.filter((x) => !used.has(x.id)).sort(byNew);
+  const shown = unused.length ? unused : [...S.materials].sort(byNew);
+  const tagCount = new Map();
+  for (const x of S.materials) for (const t of x.tags || []) tagCount.set(t, (tagCount.get(t) || 0) + 1);
+  const tags = [...tagCount].sort((a, b) => b[1] - a[1]).slice(0, 16);
+  return `<div class="ov">
+    <div class="ov-stats">
+      ${ovStat(S.materials.length, '모은 소재', 'stack', 'cert')}
+      ${ovStat(S.materials.length - unused.length, '문항에 쓴 소재', 'check', 'edu')}
+      ${ovStat(unused.length, '아직 안 쓴 소재', 'clock', 'award', unused.length > 0)}
+    </div>
+    ${tags.length ? `<section class="ov-sec"><h3 class="ov-h">태그 <span>${tagCount.size}</span></h3>
+      <div class="ov-tags">${tags.map(([t, n]) => `<button class="chip" data-act="mat-tag" data-tag="${esc(t)}">#${esc(t)}<b>${n}</b></button>`).join('')}</div></section>` : ''}
+    <section class="ov-sec"><h3 class="ov-h">${unused.length ? '아직 안 쓴 소재' : '최근 소재'} <span>${shown.length}</span></h3>
+      <div class="mat-unused">${shown.slice(0, 8).map(matCardHtml).join('')}</div></section>
+  </div>`;
+}
+
+const matHasContent = (m) => ['title', 'period', 'role', 'notes', ...MAT_FIELDS.map(([k]) => k)].some((k) => String(m[k] || '').trim()) || (m.tags || []).length > 0;
+
 function autoGrow(ta) {
   ta.style.height = 'auto';
   ta.style.height = Math.max(ta.scrollHeight + 2, Number(ta.dataset.min) || 64) + 'px';
@@ -1685,11 +1742,9 @@ function autoGrow(ta) {
 function newMaterial(linkToCurrent) {
   const m = { id: uid(), title: '', period: '', role: '', tags: [], situation: '', action: '', result: '', lesson: '', notes: '', createdAt: Date.now(), updatedAt: Date.now() };
   S.materials.unshift(m);
-  markMatDirty();
-  if (linkToCurrent) {
-    const p = curProject(), q = curQuestion();
-    if (q) { q.materialIds.push(m.id); markDirty(p); }
-  }
+  const p = linkToCurrent && curProject(), q = linkToCurrent && curQuestion();
+  if (q) { q.materialIds.push(m.id); markDirty(p); markMatDirty(); } // 문항에 바로 붙이는 경우는 바로 저장
+  else m.draft = true;
   location.hash = `#/materials/${m.id}`;
   setTimeout(() => $('.mat-title')?.focus(), 30);
 }
@@ -2205,6 +2260,7 @@ const ACTIONS = {
   'delete-material': (el) => {
     const m = S.materials.find((x) => x.id === el.dataset.mid);
     if (!m) return;
+    if (m.draft) { S.materials = S.materials.filter((x) => x !== m); location.hash = '#/materials'; return; }
     const uses = materialUsage(m.id);
     if (!confirm(`'${m.title || '제목 없는 소재'}'를 삭제할까요?${uses.length ? `\n${uses.length}개 문항과의 연결도 풀립니다.` : ''}\n(휴지통에서 복구할 수 있습니다)`)) return;
     S.materials = S.materials.filter((x) => x.id !== m.id);
@@ -2336,6 +2392,11 @@ document.addEventListener('input', (e) => {
     if (el.tagName === 'TEXTAREA') autoGrow(el);
     const card = $(`.mcard[data-mid="${m.id}"]`);
     if (card) { const tmp = document.createElement('div'); tmp.innerHTML = matCardHtml(m); card.replaceWith(tmp.firstElementChild); }
+    if (m.draft) {
+      if (!matHasContent(m)) return; // 아직 빈 새 소재: 저장 안 함
+      delete m.draft;
+      renderNav();
+    }
     markMatDirty();
     return;
   }
