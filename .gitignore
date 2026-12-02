@@ -7,3 +7,5 @@ node_modules/
 config.json
 *.lnk
 data.mirror-*/
+# ChatGPT 로그인 토큰 (이 컴퓨터에만)
+chatgpt.json

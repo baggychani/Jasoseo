@@ -4,6 +4,8 @@
    자소서 작업실 — 클라이언트
    ========================================================= */
 
+const APP_VERSION = '1.0.0'; // 왼쪽 메뉴 맨 아래 표시
+
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -96,8 +98,9 @@ const store = {
 
 // ---------- 분량 계산 ----------
 const DEFAULT_LIMIT = { unit: 'bytes', min: 0, max: 1000, enc: 'utf8', nl: 1 };
-const UNIT_LABEL = { bytes: '바이트', chars: '자', charsNoSpace: '자' };
-const UNIT_NAME = { bytes: '바이트', chars: '글자 (공백 포함)', charsNoSpace: '글자 (공백 제외)' };
+const UNIT_LABEL = { bytes: '바이트', chars: '자', charsNoSpace: '자', none: '자' };
+// none: 분량·문항 제한이 없는 자유 양식 (글자 수만 셈)
+const UNIT_NAME = { bytes: '바이트', chars: '글자 (공백 포함)', charsNoSpace: '글자 (공백 제외)', none: '제한 없음' };
 
 function normText(t) { return String(t || '').replace(/\r\n?/g, '\n'); }
 
@@ -116,7 +119,7 @@ function charLen(text) { return [...normText(text)].length; }
 function charLenNoSpace(text) { return [...normText(text).replace(/\s/g, '')].length; }
 
 function measure(text, L = DEFAULT_LIMIT) {
-  if (L.unit === 'chars') return charLen(text);
+  if (L.unit === 'chars' || L.unit === 'none') return charLen(text);
   if (L.unit === 'charsNoSpace') return charLenNoSpace(text);
   return byteLen(text, L.enc, L.nl);
 }
@@ -130,6 +133,7 @@ function meterState(v, L) {
 }
 
 function limitText(L) {
+  if (L.unit === 'none') return '분량 제한 없음';
   const u = UNIT_LABEL[L.unit] || '';
   const parts = [];
   if (L.min) parts.push(`최소 ${fmt(L.min)}`);
@@ -339,14 +343,17 @@ function normalizeProject(p) {
   p.url = p.url || '';
   p.memo = p.memo || '';
   p.status = p.status || 'writing';
+  p.pinned = !!p.pinned;
   p.defaultLimit = { ...DEFAULT_LIMIT, ...(p.defaultLimit || {}) };
   p.questions = (p.questions || []).map((q) => normalizeQuestion(q, p.defaultLimit));
   return p;
 }
 
+// 고정한 지원서가 맨 위, 그다음 작성 중(마감 순) → 끝난 것(최근 순)
 function sortProjects(list) {
   const active = (p) => p.status === 'writing' || p.status === 'hold';
   return [...list].sort((a, b) => {
+    if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
     if (active(a) !== active(b)) return active(a) ? -1 : 1;
     if (active(a)) {
       const da = a.deadline ? new Date(a.deadline).getTime() : Infinity;
@@ -669,9 +676,10 @@ function renderNav() {
     <div class="nav-projects">
       ${ps.map((p) => {
         const dd = p.status === 'writing' ? dday(p.deadline) : null;
-        return `<a href="#/p/${p.id}" class="navproj ${S.route.pid === p.id ? 'active' : ''} ${p.status !== 'writing' ? 'inactive' : ''}">
-          <span class="np-name">${esc(p.name)}</span>
-          ${dd ? `<span class="dd ${dd.cls}">${dd.label}</span>` : p.status !== 'writing' ? `<span class="np-st">${P_STATUS[p.status]}</span>` : ''}
+        return `<a href="#/p/${p.id}" class="navproj ${S.route.pid === p.id ? 'active' : ''} ${p.status !== 'writing' ? 'inactive' : ''} ${p.pinned ? 'pinned' : ''}">
+          <span class="np-name">${p.pinned ? PIN_SVG : ''}${esc(p.name)}</span>
+          ${dd ? `<span class="dd ${dd.cls}">${dd.label}</span>` : p.status !== 'writing' ? statusPill(p.status, 'np-st') : ''}
+          ${pinBtn(p)}
         </a>`;
       }).join('') || '<p class="nav-empty">아직 지원서가 없습니다.</p>'}
     </div>
@@ -682,6 +690,7 @@ function renderNav() {
         <button class="foot-btn" data-act="show-info" title="데이터가 저장되는 폴더">${NAV_I.folder}<span>데이터</span></button>
         <button class="foot-btn" data-act="theme-toggle" title="${S.prefs.theme === 'dark' ? '밝은 화면으로' : '어두운 화면으로'}">${S.prefs.theme === 'dark' ? NAV_I.sun : NAV_I.moon}<span>${S.prefs.theme === 'dark' ? '라이트' : '다크'}</span></button>
       </div>
+      <div class="nav-credit">© 2026 배기찬 · v${APP_VERSION}</div>
     </div>`;
 }
 
@@ -710,10 +719,9 @@ function renderHome() {
   const ps = sortProjects(S.projects);
   const recent = S.projects
     .flatMap((p) => p.questions.map((q, i) => ({ p, q, i })))
-    .filter((x) => x.q.updatedAt && x.q.content)
+    .filter((x) => x.q.updatedAt && x.q.content) // updatedAt은 본문을 실제로 고쳤을 때만 바뀜 (열어 보기만 하면 그대로)
     .sort((a, b) => b.q.updatedAt - a.q.updatedAt)
-    .slice(0, 6);
-  const mats = [...S.materials].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 5);
+    .slice(0, 8);
 
   $('#main').innerHTML = `
   <div class="page home">
@@ -726,45 +734,57 @@ function renderHome() {
     </header>
 
     ${ps.length ? `
-    <section>
-      <h3 class="sec-title">지원서</h3>
-      <div class="pcards">${ps.map(projectCard).join('')}</div>
-    </section>` : `
+    <div class="home-layout">
+      <section>
+        <h3 class="sec-title">지원서</h3>
+        <div class="pcards">${ps.map(projectCard).join('')}</div>
+      </section>
+      <aside class="home-recent">
+        <h3 class="sec-title">최근 작성</h3>
+        ${recent.length ? `<ul class="recent-list">${recent.map(({ p, q, i }) => `
+          <li><a href="#/p/${p.id}/${q.id}">
+            <span class="pl-main">${i + 1}. ${esc(q.title || '제목 없음')}</span>
+            <span class="pl-sub"><span class="rl-name">${esc(p.name)}</span><span class="rl-time">${fmtTime(q.updatedAt)}</span></span>
+          </a></li>`).join('')}</ul>` : '<p class="muted small">본문을 고치면 여기에 나옵니다.</p>'}
+      </aside>
+    </div>` : `
     <section class="hero-empty">
       <h2>첫 지원서를 만들어 보세요</h2>
       <p>기관 이름과 문항을 붙여넣으면 문항이 자동으로 나뉘고, 분량 기준(바이트/글자)도 문항마다 맞출 수 있습니다.</p>
       <button class="btn primary" data-act="new-project">+ 새 지원서</button>
     </section>`}
-
-    <div class="home-grid">
-      <section class="panel">
-        <h3 class="sec-title">최근 작성</h3>
-        ${recent.length ? `<ul class="plain-list">${recent.map(({ p, q, i }) => `
-          <li><a href="#/p/${p.id}/${q.id}">
-            <span class="pl-main">${i + 1}. ${esc(q.title || '제목 없음')}</span>
-            <span class="pl-sub">${esc(p.name)} · ${fmtTime(q.updatedAt)}</span>
-          </a></li>`).join('')}</ul>` : '<p class="muted small">아직 작성한 답변이 없습니다.</p>'}
-      </section>
-      <section class="panel">
-        <h3 class="sec-title">소재 창고 <a class="sec-link" href="#/materials">전체 보기</a></h3>
-        ${mats.length ? `<ul class="plain-list">${mats.map((m) => `
-          <li><a href="#/materials/${m.id}">
-            <span class="pl-main">${esc(m.title || '제목 없는 소재')}</span>
-            <span class="pl-sub">${esc([m.period, (m.tags || []).map((t) => '#' + t).join(' ')].filter(Boolean).join(' · ')) || '&nbsp;'}</span>
-          </a></li>`).join('')}</ul>` : `<p class="muted small">경험·에피소드를 미리 정리해 두면 문항마다 골라 쓰고, 어디에 썼는지 추적할 수 있습니다.</p>
-          <button class="btn" data-act="new-material">+ 첫 소재 정리하기</button>`}
-      </section>
-    </div>
   </div>`;
+}
+
+// 똑바로 선 압정 (머리 · 몸통 · 바늘)
+const PIN_SVG = '<svg class="pin-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 1.2h6v1.4l-1.1.8v3.2l2.4 2.3v1.4H3.7V8.9l2.4-2.3V3.4L5 2.6z"/><path d="M7.35 10.3h1.3v4.1L8 15.4l-.65-1z"/></svg>';
+// 상태 배지: 색을 못 가려도 알 수 있게 모양(아이콘)과 채움 정도를 다르게
+const ST_ICON = {
+  writing: '<path d="M10.8 2.6l2.6 2.6-7.6 7.6-3.3.7.7-3.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+  submitted: '<path d="M2.5 8 13.5 2.8 10.6 13.4 7.6 9.2zM7.6 9.2l5.9-6.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+  passed: '<path d="M3 8.4l3.2 3.2L13 4.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  failed: '<path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  hold: '<path d="M5.5 3.5v9M10.5 3.5v9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+};
+// 왼쪽 목록(np-st)은 아이콘만, 이름은 마우스를 올리면
+function statusPill(status, cls = 'pstatus') {
+  const icon = `<svg class="ps-i" viewBox="0 0 16 16" aria-hidden="true">${ST_ICON[status] || ''}</svg>`;
+  if (cls === 'np-st') return `<span class="np-st ps-${status}" title="${P_STATUS[status]}" role="img" aria-label="${P_STATUS[status]}">${icon}</span>`;
+  return `<span class="${cls} ps-${status}">${icon}${P_STATUS[status]}</span>`;
+}
+function pinBtn(p) {
+  return `<button class="pin-btn ${p.pinned ? 'on' : ''}" data-act="pin" data-pid="${p.id}" title="${p.pinned ? '고정 풀기' : '맨 위에 고정'}" aria-label="${p.pinned ? '고정 풀기' : '맨 위에 고정'}" aria-pressed="${p.pinned}">${PIN_SVG}</button>`;
 }
 
 function projectCard(p) {
   const dd = p.status === 'writing' ? dday(p.deadline) : null;
   const done = p.questions.filter(questionDone).length;
-  return `<a class="pcard" href="#/p/${p.id}">
+  return `<a class="pcard ${p.pinned ? 'pinned' : ''}" href="#/p/${p.id}">
     <div class="pc-top">
-      <span class="pstatus ps-${p.status}">${P_STATUS[p.status]}</span>
+      ${statusPill(p.status)}
       ${dd ? `<span class="dd ${dd.cls}">${dd.label}</span>` : ''}
+      <span class="grow"></span>
+      ${pinBtn(p)}
     </div>
     <div class="pc-name">${esc(p.name)}</div>
     <div class="pc-role">${esc(p.role) || '&nbsp;'}</div>
@@ -955,11 +975,12 @@ function updateCounter() {
 }
 
 // ---------- 오른쪽 패널 ----------
-const TABS = { memo: '메모', mat: '소재', files: '파일', hist: '수정 기록', check: '점검' };
+const TABS = { memo: '메모', mat: '소재', ai: 'ChatGPT', files: '파일', hist: '수정 기록', check: '점검' };
 // 접힌 막대용: 아이콘 + 짧은 이름 (글자를 세로로 세우지 않음)
 const RAIL_TAB = {
   memo: ['메모', navSvg('<path d="M10.8 2.6l2.6 2.6-7.6 7.6-3.3.7.7-3.3z"/><path d="M9.3 4.1l2.6 2.6"/>')],
   mat: ['소재', NAV_I.mat],
+  ai: ['GPT', '<svg class="ni" viewBox="0 0 16 16" aria-hidden="true" style="fill:currentColor;stroke:none"><path d="M6.5 1.8l1.1 3.1 3.1 1.1-3.1 1.1-1.1 3.1-1.1-3.1-3.1-1.1 3.1-1.1zM12 9.2l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6z"/></svg>'],
   files: ['파일', navSvg('<path d="M12.6 7.6 8 12.2a3 3 0 0 1-4.2-4.2l4.9-4.9a2 2 0 0 1 2.8 2.8L6.7 10.7a1 1 0 0 1-1.4-1.4l4.3-4.3"/>')],
   hist: ['기록', navSvg('<circle cx="8" cy="8" r="5.6"/><path d="M8 4.9V8l2.1 1.4"/>')],
   check: ['점검', navSvg('<path d="M2.8 4.3l1.3 1.3 2.2-2.4M2.8 10.3l1.3 1.3 2.2-2.4M8.6 4.6h4.6M8.6 10.6h4.6"/>')],
@@ -997,8 +1018,10 @@ function renderTabBody() {
   if (!body) return;
   const t = S.prefs.tab;
   if (t !== 'files') body.classList.remove('viewing');
+  body.classList.toggle('ai-mode', t === 'ai');
   if (t === 'memo') renderMemoTab(body);
   else if (t === 'mat') renderMatTab(body);
+  else if (t === 'ai') { if (typeof renderAiTab === 'function') renderAiTab(body); }
   else if (t === 'files') renderFilesTab(body);
   else if (t === 'hist') renderHistTab(body);
   else if (t === 'check') renderCheckTab(body);
@@ -1618,7 +1641,7 @@ function renderTrash() {
   $('#main').innerHTML = `
   <div class="page trash">
     <header class="page-head">
-      <div><h1>휴지통</h1><p class="muted">지운 지원서·소재·파일이 여기 모입니다. 지원서를 되살리면 수정 기록과 넣어 둔 파일까지 그대로 돌아옵니다.</p></div>
+      <div><h1>휴지통</h1></div>
       <button class="btn ghost danger" data-act="trash-empty">휴지통 비우기</button>
     </header>
     <label class="trash-set"><span>보관 기간</span>
@@ -1644,7 +1667,7 @@ async function loadTrash() {
   const row = (kind, key, label, sub, at) => `
     <li class="trow">
       <div class="tr-main"><span class="tr-name">${esc(label)}</span><span class="tr-sub">${sub ? esc(sub) + ' · ' : ''}${fmtTime(at)} 삭제${left(at)}</span></div>
-      <button class="btn small" data-act="trash-restore" data-kind="${kind}" data-key="${esc(key)}">되살리기</button>
+      <button class="btn small" data-act="trash-restore" data-kind="${kind}" data-key="${esc(key)}">복구</button>
       <button class="btn small ghost danger" data-act="trash-purge" data-kind="${kind}" data-key="${esc(key)}" data-label="${esc(label)}">완전히 삭제</button>
     </li>`;
   const sec = (title, items) => (items.length ? `<section class="trash-sec"><h3 class="sec-title">${title} <span class="muted small">${items.length}</span></h3><ul class="tlist">${items.join('')}</ul></section>` : '');
@@ -1659,16 +1682,16 @@ async function trashRestore(kind, key) {
     const r = await api('POST', '/trash/restore', { kind, key });
     if (kind === 'project' && r.project) {
       if (!findProject(r.project.id)) S.projects.push(normalizeProject(r.project));
-      toast(`‘${r.project.name}’을(를) 되살렸습니다`);
+      toast(`‘${r.project.name}’을(를) 복구했습니다`);
     } else if (kind === 'material' && r.material) {
       if (!S.materials.some((m) => m.id === r.material.id)) { S.materials.unshift(r.material); markMatDirty(); }
-      toast('소재를 되살렸습니다');
+      toast('소재를 복구했습니다');
     } else if (kind === 'file') {
-      toast(`‘${r.name}’을(를) ${findProject(r.pid)?.name || '지원서'} 파일로 되살렸습니다`);
+      toast(`‘${r.name}’을(를) ${findProject(r.pid)?.name || '지원서'} 파일로 복구했습니다`);
     }
     renderNav();
   } catch (e) {
-    toast('되살리지 못했습니다: ' + e.message, 'error');
+    toast('복구하지 못했습니다: ' + e.message, 'error');
   }
   loadTrash();
 }
@@ -1677,7 +1700,7 @@ async function trashRestore(kind, key) {
 function renderSearch() {
   $('#main').innerHTML = `
   <div class="page search">
-    <header class="page-head"><div><h1>답변 검색</h1><p class="muted">모든 지원서의 문항 제목·질문·본문·메모에서 찾습니다. 예전에 쓴 문장을 다시 활용할 때 쓰세요.</p></div></header>
+    <header class="page-head"><div><h1>답변 검색</h1></div></header>
     <input id="search-input" class="big-input" type="search" placeholder="예) 리더십, 봉사, 갈등" value="${esc(S.searchQuery)}" autofocus>
     <div id="search-results"></div>
   </div>`;
@@ -1749,19 +1772,37 @@ function trashKeepText() {
   return S.trashDays > 0 ? `${S.trashDays}일 동안 보관된 뒤 완전히 지워지고,` : '직접 비우기 전까지 보관되고,';
 }
 
+// 분량 기준: 그림이 있는 카드 버튼 (라디오)
+const UNIT_CARD = {
+  bytes: { ico: '<span class="u-b">B</span>', name: '바이트', sub: '한글 2~3바이트' },
+  chars: { ico: '가<i class="u-sp"></i>나', name: '글자 수', sub: '공백 포함' },
+  charsNoSpace: { ico: '가나', name: '글자 수', sub: '공백 제외' },
+  none: { ico: '∞', name: '제한 없음', sub: '자유 양식' },
+};
+function segRadio(name, value, items) {
+  return `<div class="seg-r">${items.map(([v, label]) =>
+    `<label><input type="radio" name="${name}" value="${v}" ${String(v) === String(value) ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div>`;
+}
 function limitFields(L) {
+  const unit = UNIT_CARD[L.unit] ? L.unit : 'bytes';
   return `
-  <div class="limit-grid">
-    <label class="field"><span class="f-label">분량 기준</span>
-      <select name="unit">${Object.entries(UNIT_NAME).map(([k, v]) => opt(k, v, L.unit)).join('')}</select></label>
-    <label class="field"><span class="f-label">최소</span><input type="number" name="min" min="0" step="1" value="${Number(L.min) || 0}"></label>
-    <label class="field"><span class="f-label">최대</span><input type="number" name="max" min="0" step="1" value="${Number(L.max) || 0}"></label>
-    <label class="field bytes-only"><span class="f-label">한글 계산</span>
-      <select name="enc">${opt('utf8', '한글 3바이트 (UTF-8)', L.enc)}${opt('euckr', '한글 2바이트 (EUC-KR)', L.enc)}</select></label>
-    <label class="field bytes-only"><span class="f-label">줄바꿈</span>
-      <select name="nl">${opt(1, '1바이트', L.nl)}${opt(2, '2바이트', L.nl)}</select></label>
+  <div class="field"><span class="f-label">분량 기준</span>
+    <div class="unit-cards" role="radiogroup" aria-label="분량 기준">
+      ${Object.entries(UNIT_CARD).map(([k, c]) => `<label class="unit-card">
+        <input type="radio" name="unit" value="${k}" ${k === unit ? 'checked' : ''}>
+        <span class="u-ico">${c.ico}</span><span class="u-name">${c.name}</span><span class="u-sub">${c.sub}</span>
+      </label>`).join('')}
+    </div>
   </div>
-  <p class="f-hint">바이트 기준은 사이트마다 계산법이 다릅니다. 처음 한 번, 실제 지원 사이트에 본문을 붙여넣어 숫자가 맞는지 확인하세요. (‘한글 약 650자 = 2,000바이트’라면 한글 3바이트 방식입니다.)</p>`;
+  <div class="limit-grid">
+    <label class="field limit-only"><span class="f-label">최소</span><input type="number" name="min" min="0" step="1" value="${Number(L.min) || 0}"></label>
+    <label class="field limit-only"><span class="f-label">최대</span><input type="number" name="max" min="0" step="1" value="${Number(L.max) || 0}"></label>
+  </div>
+  <div class="limit-grid bytes-only">
+    <div class="field"><span class="f-label">한글 한 글자</span>${segRadio('enc', L.enc || 'utf8', [['utf8', '3바이트 <small>UTF-8</small>'], ['euckr', '2바이트 <small>EUC-KR</small>']])}</div>
+    <div class="field"><span class="f-label">줄바꿈</span>${segRadio('nl', L.nl || 1, [[1, '1바이트'], [2, '2바이트']])}</div>
+  </div>
+  <p class="f-hint bytes-only">사이트마다 계산법이 달라요. 처음 한 번은 지원 사이트에 붙여 넣어 숫자를 맞춰 보세요.</p>`;
 }
 
 function fv(form, name) { return form.elements.namedItem(name); }
@@ -1787,18 +1828,20 @@ function readDeadline(form) {
 
 function readLimit(form) {
   const f = new FormData(form);
+  const unit = f.get('unit') || 'bytes';
   return {
-    unit: f.get('unit') || 'bytes',
-    min: Math.max(0, parseInt(f.get('min'), 10) || 0),
-    max: Math.max(0, parseInt(f.get('max'), 10) || 0),
+    unit,
+    min: unit === 'none' ? 0 : Math.max(0, parseInt(f.get('min'), 10) || 0),
+    max: unit === 'none' ? 0 : Math.max(0, parseInt(f.get('max'), 10) || 0),
     enc: f.get('enc') || 'utf8',
     nl: Number(f.get('nl')) || 1,
   };
 }
 
 function syncLimitForm(form) {
-  const unit = form.querySelector('[name="unit"]')?.value;
+  const unit = form.querySelector('[name="unit"]:checked')?.value;
   for (const el of $$('.bytes-only', form)) el.style.display = unit === 'bytes' ? '' : 'none';
+  for (const el of $$('.limit-only', form)) el.style.display = unit === 'none' ? 'none' : '';
 }
 
 // 문항 붙여넣기 → 문항 목록
@@ -1844,7 +1887,7 @@ function openNewProject() {
         <label class="field"><span class="f-label">지원 페이지 링크</span><input name="url" type="url" placeholder="https://"></label>
       </div>
       <label class="field"><span class="f-label">문항 붙여넣기</span>
-        <span class="f-hint">‘1번. 지원 동기’ / ‘1. …’ / ‘Q1. …’ 처럼 번호로 시작하는 줄이 문항 제목, 그 아래 줄이 질문이 됩니다. 문항에 ‘500자’, ‘1000바이트’가 적혀 있으면 그 분량을 따릅니다.</span>
+        <span class="f-hint">‘1번. 지원 동기’ / ‘1. …’ / ‘Q1. …’ 처럼 번호로 시작하는 줄이 문항 제목, 그 아래 줄이 질문이 됩니다. 문항에 ‘500자’, ‘1000바이트’가 적혀 있으면 그 분량을 따릅니다. 비워 두면 ‘자기소개서’ 한 문항으로 만듭니다 (자유 양식).</span>
         <textarea name="questions" rows="9" placeholder="1번. 지원 동기&#10;해외봉사단에 지원하게 된 동기는 무엇입니까?&#10;2번. 삶의 전환점과 가치관&#10;…"></textarea></label>
       <div class="parse-preview" id="np-preview"></div>
       <h4 class="form-sub">기본 분량 기준</h4>
@@ -1860,7 +1903,7 @@ function updateParsePreview(form) {
   const el = $('#np-preview');
   if (!el) return;
   const qs = parseQuestions(fv(form, 'questions').value, readLimit(form));
-  if (!fv(form, 'questions').value.trim()) { el.innerHTML = '<span class="muted small">문항 없이 만들고 나중에 추가해도 됩니다.</span>'; return; }
+  if (!fv(form, 'questions').value.trim()) { el.innerHTML = '<span class="muted small">자유 양식: ‘자기소개서’ 한 문항으로 만듭니다. 분량 제한이 없으면 아래 분량 기준을 ‘제한 없음’으로 고르세요.</span>'; return; }
   el.innerHTML = `<div class="small"><b>${qs.length}개 문항</b> 인식됨</div><ol>${qs.map((q) => `<li><b>${esc(q.title)}</b>${q.prompt ? ` — <span class="muted">${esc(q.prompt)}</span>` : ''} <span class="muted small">(${esc(limitText(q.limit))})</span></li>`).join('')}</ol>`;
 }
 
@@ -1875,7 +1918,9 @@ async function createProject(form) {
     status: 'writing',
     memo: '',
     defaultLimit,
-    questions: parseQuestions(f.get('questions'), defaultLimit).map((q) => normalizeQuestion({ ...q, id: 'tmp' }, defaultLimit)),
+    // 문항을 안 붙여 넣으면 자유 양식: '자기소개서' 한 문항
+    questions: (parseQuestions(f.get('questions'), defaultLimit).length ? parseQuestions(f.get('questions'), defaultLimit) : [{ title: '자기소개서', prompt: '', limit: { ...defaultLimit } }])
+      .map((q) => normalizeQuestion({ ...q, id: 'tmp' }, defaultLimit)),
   };
   if (!body.name) return;
   try {
@@ -1927,7 +1972,7 @@ function openProjectSettings() {
       </div>
       <h4 class="form-sub">기본 분량 기준 <span class="muted small">새 문항에 적용</span></h4>
       ${limitFields(p.defaultLimit)}
-      <label class="check"><input type="checkbox" name="applyAll"> 모든 문항의 분량 기준을 이걸로 바꾸기</label>
+      <label class="check"><input type="checkbox" name="applyAll"> 기존 문항에도 적용</label>
       <div class="modal-foot">
         <button type="button" class="btn ghost danger small" data-act="project-delete">지원서 삭제</button>
         <span class="grow"></span>
@@ -2010,6 +2055,16 @@ const ACTIONS = {
   tab: (el) => { S.prefs.tab = el.dataset.tab; savePrefs(); applyLayout(); renderSide(); },
   'side-open': (el) => { S.prefs.tab = el.dataset.tab; togglePanel('side', true); },
   'toggle-side': () => togglePanel('side'),
+  pin: (el, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const p = findProject(el.dataset.pid);
+    if (!p) return;
+    p.pinned = !p.pinned;
+    markDirty(p);
+    renderNav();
+    if (S.route.view === 'home') renderHome();
+  },
   'toggle-nav': () => togglePanel('nav'),
   'question-settings': () => openQuestionSettings(S.current.qid),
   'project-settings': () => openProjectSettings(),
@@ -2068,7 +2123,7 @@ const ACTIONS = {
   'files-folder': () => api('POST', `/projects/${curProject().id}/files-folder`, {}).catch((err) => toast(err.message, 'error')),
   'file-delete': async (el) => {
     const p = curProject(), name = el.dataset.name;
-    if (!confirm(`'${name}' 파일을 지울까요?\n(휴지통으로 옮겨져서 되살릴 수 있습니다)`)) return;
+    if (!confirm(`'${name}' 파일을 지울까요?\n(휴지통에서 복구할 수 있습니다)`)) return;
     try {
       await api('DELETE', `/projects/${p.id}/files/${encodeURIComponent(name)}`);
       toast('파일을 지웠습니다');
@@ -2082,7 +2137,7 @@ const ACTIONS = {
     const m = S.materials.find((x) => x.id === el.dataset.mid);
     if (!m) return;
     const uses = materialUsage(m.id);
-    if (!confirm(`'${m.title || '제목 없는 소재'}'를 삭제할까요?${uses.length ? `\n${uses.length}개 문항과의 연결도 풀립니다.` : ''}\n(휴지통으로 옮겨져서 되살릴 수 있습니다)`)) return;
+    if (!confirm(`'${m.title || '제목 없는 소재'}'를 삭제할까요?${uses.length ? `\n${uses.length}개 문항과의 연결도 풀립니다.` : ''}\n(휴지통에서 복구할 수 있습니다)`)) return;
     S.materials = S.materials.filter((x) => x.id !== m.id);
     for (const u of uses) { u.q.materialIds = u.q.materialIds.filter((x) => x !== m.id); markDirty(u.p); }
     markMatDirty();
@@ -2129,7 +2184,7 @@ const ACTIONS = {
     typedConfirm({
       title: '지원서 삭제',
       body: `<p><b>‘${esc(p.name)}’</b> 지원서를 삭제합니다. 문항 ${p.questions.length}개, 본문 ${fmt(chars)}자${S.fileCount[p.id] ? `, 파일 ${S.fileCount[p.id]}개` : ''}가 함께 사라집니다.</p>
-        <p class="f-hint">바로 없어지지 않고 <b>휴지통</b>으로 갑니다. ${trashKeepText()} 그 전에는 휴지통에서 수정 기록·파일까지 그대로 되살릴 수 있어요.</p>`,
+        <p class="f-hint">바로 없어지지 않고 <b>휴지통</b>으로 갑니다. ${trashKeepText()} 그 전에는 휴지통에서 수정 기록·파일까지 복구할 수 있어요.</p>`,
       phrase: `${p.name}/삭제`,
       button: '휴지통으로 삭제',
       run: async () => {
@@ -2188,6 +2243,7 @@ document.addEventListener('input', (e) => {
     const p = curProject(), q = curQuestion();
     if (!p) return;
     if (b === 'content' && q) {
+      if (el.value === q.content) return;
       q.content = el.value;
       q.updatedAt = Date.now();
       const sel = $('[data-change="q.status"]');

@@ -9,6 +9,7 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 const { spawn } = require('child_process');
+const { createChatGPT, AiError, CALLBACK_PATH } = require('./chatgpt');
 
 const PORT = Number(process.env.PORT) || 4321;
 const ROOT = __dirname;
@@ -1058,8 +1059,55 @@ async function api(req, res, pathname, query) {
   throw httpError(404, '없는 API');
 }
 
+// ---------- ChatGPT 연결 (chatgpt.js) ----------
+// 데이터 폴더와 상관없음 (잠금 없이 열림). 토큰은 화면으로 안 보냄
+const GPT = createChatGPT({ dir: path.dirname(CONFIG_FILE), appName: '자소서 작업실', log });
+
+async function aiApi(req, res, parts, m) {
+  const r = parts[1] || '';
+  if (r === '' && m === 'GET') return send(res, 200, GPT.status());
+  if (r === 'models' && m === 'GET') return send(res, 200, { models: await GPT.models(), model: await GPT.pickModel() });
+  if (m !== 'POST' && m !== 'PUT') throw httpError(404, '없는 API');
+  const body = await readBody(req);
+  if (r === 'login') return send(res, 200, await GPT.loginStart(PORT, { open: body.open === true }));
+  if (r === 'logout') return send(res, 200, await GPT.logout());
+  if (r === 'model') return send(res, 200, GPT.setModel(body.model));
+  if (r !== 'chat') throw httpError(404, '없는 API');
+  // 질문: 화면이 만든 문맥(instructions)과 대화(input). 답은 한 줄에 하나씩 JSON 조각 ({ d } … { done } 또는 { error, code })
+  const { instructions, input } = body;
+  const okMsg = (x) => x && (x.role === 'user' || x.role === 'assistant') && typeof x.text === 'string' && x.text.length <= 60000;
+  if (typeof instructions !== 'string' || instructions.length > 300000) throw httpError(400, '문맥이 너무 길어요.');
+  if (!Array.isArray(input) || !input.length || input.length > 120 || !input.every(okMsg) || input.at(-1).role !== 'user' || !input.at(-1).text.trim())
+    throw httpError(400, '질문을 확인해 주세요.');
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
+  const ac = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) ac.abort(); }); // 화면이 멈추면(연결 끊김) 위쪽 요청도 멈춤
+  const out = (o) => { if (!ac.signal.aborted) res.write(JSON.stringify(o) + '\n'); };
+  try {
+    const a = await GPT.chat({ instructions, input }, (d) => out({ d }), ac.signal);
+    out({ done: true, model: a.model });
+  } catch (e) {
+    if (!ac.signal.aborted) {
+      if (!(e instanceof AiError)) log('ChatGPT 오류', e.stack || e);
+      out({ error: e instanceof AiError ? e.message : '답을 받지 못했어요.', code: e.code || 'other' });
+    }
+  }
+  res.end();
+}
+
+const callbackPage = ({ ok, message }) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>자소서 작업실 · ChatGPT</title>
+<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:"Pretendard Variable",-apple-system,"Segoe UI","Malgun Gothic",sans-serif;background:Canvas;color:CanvasText}
+main{text-align:center;padding:24px}h1{font-size:20px;margin:0 0 8px}p{margin:0;color:GrayText;font-size:14px}</style></head>
+<body><main><h1>${message.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</h1><p id="p">${ok ? '이 창은 닫아도 돼요.' : '이 창을 닫고 앱에서 다시 시작해 주세요.'}</p><p><a href="/" id="back" hidden>앱으로 돌아가기</a></p></main>
+<script>
+let inplace=false;try{inplace=sessionStorage.getItem('js-ai-inplace')==='1';sessionStorage.removeItem('js-ai-inplace')}catch{}
+try{new BroadcastChannel('js-ai').postMessage('changed')}catch{}
+if(inplace){document.getElementById('back').hidden=false;document.getElementById('p').textContent=${ok ? "'앱으로 돌아가는 중…'" : "'앱으로 돌아가서 다시 시작해 주세요.'"};${ok ? "setTimeout(()=>location.replace('/'),700)" : ''}}
+${ok ? "else{document.getElementById('p').textContent='이 탭은 닫고 앱으로 돌아가세요.';setTimeout(()=>window.close(),900)}" : ''}
+</script></body></html>`;
+
 // 잠금과 상관없이 늘 열리는 API
-const FREE_API = new Set(['ping', 'info', 'sync']);
+const FREE_API = new Set(['ping', 'info', 'sync', 'ai']);
 const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const LOCAL_ORIGINS = new Set([...LOCAL_HOSTS].map((h) => `http://${h}`));
 
@@ -1067,13 +1115,24 @@ const server = http.createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://localhost');
   try {
     // 다른 웹사이트가 이 서버에 요청을 보내지 못하게 (파일 열기·올리기가 생겨서 특히)
-    if (!LOCAL_HOSTS.has(String(req.headers.host || '').toLowerCase())
-      || (req.headers.origin && !LOCAL_ORIGINS.has(String(req.headers.origin).toLowerCase()))) {
+    const hostOk = LOCAL_HOSTS.has(String(req.headers.host || '').toLowerCase());
+    // ChatGPT 로그인에서 돌아옴: OpenAI 화면에서 넘어오는 이동이라 출발지는 따지지 않음
+    // (앱이 만든 일회용 state가 맞아야만 처리하므로 다른 사이트가 시킬 수 없음)
+    if (hostOk && pathname === CALLBACK_PATH && req.method === 'GET') {
+      const r = await GPT.callback(searchParams).catch((e) => ({ ok: false, message: e.message || '로그인하지 못했어요.' }));
+      res.writeHead(r.ok ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(callbackPage(r));
+    }
+    if (!hostOk || (req.headers.origin && !LOCAL_ORIGINS.has(String(req.headers.origin).toLowerCase()))) {
       return send(res, 403, { error: '이 컴퓨터의 앱 화면에서만 쓸 수 있어요' });
     }
     if (pathname.startsWith('/api/')) {
       const parts = pathname.split('/').filter(Boolean).slice(1);
       if (parts[0] === 'sync') return await syncApi(req, res, parts, req.method);
+      if (parts[0] === 'ai') {
+        try { return await aiApi(req, res, parts, req.method); }
+        catch (e) { if (e instanceof AiError) throw httpError(e.status, e.message); throw e; }
+      }
       if (!FREE_API.has(parts[0])) {
         // 기기 연동: 다른 컴퓨터가 쓰는 중 등으로 데이터를 못 쓰면 423 + 상태 (화면이 안내를 띄움)
         const gate = await syncGate(req.method !== 'GET');
