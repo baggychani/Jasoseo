@@ -86,13 +86,20 @@ async function writeJSONAtomic(file, data) {
   const json = JSON.stringify(data, null, 2);
   const tmp = `${file}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   await fsp.writeFile(tmp, json, 'utf8');
-  try {
-    await fsp.rename(tmp, file);
-  } catch (e) {
-    // Windows에서 백신 등이 파일을 잡고 있으면 rename이 실패할 수 있음 → 직접 쓰기
-    await fsp.writeFile(file, json, 'utf8');
-    await fsp.unlink(tmp).catch(() => {});
+  // Windows에서 백신·구글 드라이브가 파일을 잠깐 잡고 있으면 rename이 실패함 → 조금 기다렸다 다시
+  for (let i = 0; ; i++) {
+    try {
+      await fsp.rename(tmp, file);
+      return;
+    } catch (e) {
+      if (i < 6 && ['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) { await new Promise((r) => setTimeout(r, 60 * (i + 1))); continue; }
+      log('[저장] 바꿔치기 실패 → 직접 씀', file, e.code || e.message);
+      break;
+    }
   }
+  // 끝까지 안 되면 직접 쓰기 (원자적이지 않음: 수정 기록·날짜별 백업이 받쳐 줌)
+  await fsp.writeFile(file, json, 'utf8');
+  await fsp.unlink(tmp).catch(() => {});
 }
 
 function today() {
@@ -182,14 +189,32 @@ function projectFile(id) {
   return path.join(DIR.projects, `${safeId(id)}.json`);
 }
 
+// 지원서 파일만 (동기화 프로그램이 만든 'abc (1).json' 같은 충돌 사본은 빼고)
+const PROJECT_FILE_RE = /^[A-Za-z0-9_-]{1,64}\.json$/;
+
+// 읽을 수 없는(깨진) 파일은 건너뜀: 파일 하나 때문에 앱 전체가 안 열리지 않게 (화면에는 brokenProjects로 알림)
 async function listProjects() {
-  const files = (await fsp.readdir(DIR.projects)).filter((f) => f.endsWith('.json'));
+  const files = (await fsp.readdir(DIR.projects)).filter((f) => PROJECT_FILE_RE.test(f));
   const out = [];
   for (const f of files) {
-    const p = await readJSON(path.join(DIR.projects, f), null);
-    if (p) out.push(p);
+    try {
+      const p = await readJSON(path.join(DIR.projects, f), null);
+      if (p) out.push(p);
+    } catch (e) {
+      log('[지원서 파일 읽기 실패 — 건너뜀]', f, e.message);
+    }
   }
   out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  return out;
+}
+
+async function brokenProjects() {
+  let files;
+  try { files = (await fsp.readdir(DIR.projects)).filter((f) => PROJECT_FILE_RE.test(f)); } catch { return []; }
+  const out = [];
+  for (const f of files) {
+    try { JSON.parse(await fsp.readFile(path.join(DIR.projects, f), 'utf8')); } catch (e) { if (e.code !== 'ENOENT') out.push(`projects/${f}`); }
+  }
   return out;
 }
 
@@ -209,7 +234,23 @@ async function keepVersions(pid, questions, otherQuestions, label) {
 async function saveProject(p, opts = {}) {
   safeId(p.id);
   const file = projectFile(p.id);
-  const prev = await readJSON(file, null);
+  let prev = null, broken = false;
+  try {
+    prev = await readJSON(file, null);
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    // 깨진 파일: 휴지통 폴더에 그대로 보관하고 화면의 내용으로 새로 씀
+    broken = true;
+    await fsp.mkdir(DIR.trash, { recursive: true });
+    await fsp.copyFile(file, path.join(DIR.trash, `broken-project-${p.id}-${stamp()}.json`)).catch(() => {});
+    log(`[깨진 지원서 파일 보관 후 다시 씀] ${p.id}`);
+  }
+
+  // 이미 있던 지원서(updatedAt이 있음)인데 파일이 없음 = 다른 창에서 삭제됨 → 되살리지 않음 (내용은 수정 기록에 보관)
+  if (!prev && !broken && typeof p.updatedAt === 'number' && !opts.force) {
+    await keepVersions(p.id, p.questions, [], '삭제된 지원서에 저장하려던 버전 (자동 보관)');
+    throw httpError(410, '다른 곳에서 삭제된 지원서라 저장하지 않았어요. 휴지통에서 복구할 수 있어요.');
+  }
 
   // 충돌 검사: 화면이 마지막으로 본 버전(updatedAt) 이후에 다른 창·다른 컴퓨터가 저장했으면 거절.
   // 시계가 컴퓨터마다 다를 수 있어서 크기 비교가 아니라 "같은지"로 봄.
@@ -694,6 +735,7 @@ async function mirrorLocal() {
     mirroredAt = Date.now();
   } catch (e) {
     log('sync: 이 컴퓨터 사본 실패 —', e.message);
+    mirroredAt = Date.now(); // 30초마다 되풀이하지 않고 다음 주기(10분)에 다시
     await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -727,7 +769,9 @@ setInterval(async () => {
   try {
     if (checkTakenOver()) return;
     if (Date.now() - SYNC.lastActive > SYNC_IDLE) { await release(); return; }
-    if (Date.now() - mirroredAt > SYNC_IDLE) await mirrorLocal();
+    // 저장과 겹치지 않게 저장 줄(serial)에 세움
+    if (Date.now() - mirroredAt > SYNC_IDLE) await serial(() => mirrorLocal());
+    if (!SYNC.held) return; // 기다리는 사이 내려놓았으면 다시 '사용 중'으로 쓰지 않음
     writeLock({ held: true });
   } catch (e) { log('sync: 표시 쓰기 실패', e.message); }
 }, LOCK_BEAT).unref();
@@ -786,7 +830,15 @@ async function syncConnect(p, use) {
   if (fs.existsSync(LOCAL_DATA)) await copyDir(LOCAL_DATA, path.join(LOCAL_BACKUPS, `before-sync-${stamp()}`));
   if (!useThere) {
     if (has) await copyDir(target, path.join(LOCAL_BACKUPS, `sync-folder-before-${stamp()}`));
-    if (path.resolve(target) !== DATA) await copyDir(DATA, target);
+    if (path.resolve(target) !== DATA) {
+      // '이 컴퓨터 데이터로 덮기': 폴더에만 있던 지원서·소재가 남아 섞이지 않게 현재 상태는 비우고 복사
+      // (수정 기록·날짜별 백업·휴지통은 보호용이라 그대로 둠. 폴더의 원래 내용은 위에서 data-backups에 보관함)
+      if (has) {
+        await fsp.rm(path.join(target, 'projects'), { recursive: true, force: true });
+        await fsp.rm(path.join(target, 'materials.json'), { force: true });
+      }
+      await copyDir(DATA, target);
+    }
   }
   CONFIG.dataDir = target;
   saveConfig();
@@ -910,10 +962,11 @@ const MIME = {
 };
 
 async function serveStatic(req, res, pathname) {
-  let rel = decodeURIComponent(pathname);
+  let rel;
+  try { rel = decodeURIComponent(pathname); } catch { return send(res, 400, 'Bad request', 'text/plain'); }
   if (rel === '/' || rel === '') rel = '/index.html';
   const file = path.normalize(path.join(PUBLIC, rel));
-  if (!file.startsWith(PUBLIC)) return send(res, 403, 'Forbidden', 'text/plain');
+  if (!file.startsWith(PUBLIC + path.sep)) return send(res, 403, 'Forbidden', 'text/plain');
   try {
     const data = await fsp.readFile(file);
     send(res, 200, data, MIME[path.extname(file)] || 'application/octet-stream');
@@ -941,6 +994,7 @@ async function api(req, res, pathname, query) {
     if (m === 'POST') {
       const body = await readBody(req);
       const p = { ...body, id: newId(), createdAt: Date.now() };
+      delete p.updatedAt; // 새 지원서 (삭제된 지원서로 오인하지 않게)
       p.questions = (p.questions || []).map((q) => ({ ...q, id: newId() }));
       return send(res, 200, await serial(() => saveProject(p)));
     }
@@ -1053,7 +1107,11 @@ async function api(req, res, pathname, query) {
   }
 
   if (parts[0] === 'info' && m === 'GET') {
-    return send(res, 200, { dataDir: DATA, local: LOCAL_DATA, sync: syncInfo(), trashDays: (await readSettings().catch(() => ({}))).trashDays ?? 30 });
+    return send(res, 200, {
+      dataDir: DATA, local: LOCAL_DATA, sync: syncInfo(),
+      trashDays: (await readSettings().catch(() => ({}))).trashDays ?? 30,
+      broken: await brokenProjects(), // 읽을 수 없어서 목록에서 뺀 지원서 파일
+    });
   }
 
   throw httpError(404, '없는 API');

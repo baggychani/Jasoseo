@@ -22,6 +22,17 @@ function Write-Log($msg) {
   Add-Content -Path $log -Value ("{0} [keep-alive] {1}" -f (Get-Date -Format 's'), $msg) -Encoding utf8
 }
 
+# 한 번 실행한 서버의 출력(.out/.cur)을 누적 로그로 옮김.
+# 서버가 끝난 뒤에, 그리고 시작 전에도 함: stop.bat으로 감시자째 꺼져서 못 옮긴 지난 출력이 새 실행에 덮이지 않게
+function Merge-RunLogs {
+  foreach ($pair in @(@("$log.out", $log), @("$errLog.cur", $errLog))) {
+    if (Test-Path $pair[0]) {
+      Get-Content $pair[0] -Encoding utf8 | Add-Content -Path $pair[1] -Encoding utf8
+      Remove-Item $pair[0] -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $node) { $node = 'C:\Program Files\nodejs\node.exe' }
 
@@ -33,6 +44,7 @@ while ($true) {
     if ((Test-Path $f) -and (Get-Item $f).Length -gt 5MB) { Move-Item $f "$f.old" -Force }
   }
 
+  Merge-RunLogs
   Write-Log "서버 시작"
   $started = Get-Date
   $p = Start-Process -FilePath $node -ArgumentList 'server.js' -WorkingDirectory $root `
@@ -43,12 +55,7 @@ while ($true) {
   $code = $p.ExitCode
 
   # 이번 실행의 출력을 누적 로그로 옮김
-  foreach ($pair in @(@("$log.out", $log), @("$errLog.cur", $errLog))) {
-    if (Test-Path $pair[0]) {
-      Get-Content $pair[0] -Encoding utf8 | Add-Content -Path $pair[1] -Encoding utf8
-      Remove-Item $pair[0] -Force -ErrorAction SilentlyContinue
-    }
-  }
+  Merge-RunLogs
   Write-Log "서버 종료 (코드 $code)"
 
   if ($code -eq 3) {

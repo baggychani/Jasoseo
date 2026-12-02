@@ -277,6 +277,7 @@ textarea { resize: vertical; line-height: 1.65; }
 
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 16px; margin: 0 24px 12px; border-radius: 8px; font-size: 13px; }
 .banner.warn { background: var(--warn-soft); color: var(--warn); }
+.home .banner { margin: 0 0 16px; }
 
 /* ---------- 페이지 ---------- */
 .page { max-width: 1040px; margin: 0 auto; padding: 36px 32px 60px; }

@@ -389,7 +389,7 @@ async function doSave() {
   setSaveState('saving');
   const ids = [...S.dirty];
   S.dirty.clear();
-  let failed = false;
+  let failed = false, gone = false;
   for (const id of ids) {
     const p = findProject(id);
     if (!p) continue;
@@ -400,6 +400,15 @@ async function doSave() {
       p.updatedAt = saved.updatedAt;
       if (!S.dirty.has(id)) store.del('draft:' + id);
     } catch (e) {
+      // 다른 창에서 삭제된 지원서: 되살리지 않음 (보내려던 본문은 서버가 수정 기록에 보관함)
+      if (e.status === 410) {
+        S.dirty.delete(id);
+        S.projects = S.projects.filter((x) => x.id !== id);
+        store.del('draft:' + id);
+        toast(e.message, 'error');
+        gone = true;
+        continue;
+      }
       S.dirty.add(id);
       if (e.status === 409 && e.data?.conflict) {
         if (!S.conflict) { S.conflict = { kind: 'project', id, server: e.data.server }; openConflict(); }
@@ -408,6 +417,10 @@ async function doSave() {
       failed = true;
       S.saveError = e.message;
     }
+  }
+  if (gone) {
+    if (S.route.view === 'project' && !findProject(S.route.pid)) location.hash = '#/';
+    else render();
   }
   if (S.conflict) {
     setSaveState('conflict');
@@ -732,6 +745,12 @@ function renderHome() {
       </div>
       <button class="btn primary" data-act="new-project">+ 새 지원서</button>
     </header>
+    ${S.broken?.length ? `
+    <div class="banner warn">
+      <span>읽을 수 없는 지원서 파일이 있어 목록에서 뺐습니다: <code>${S.broken.map(esc).join(', ')}</code><br>
+      데이터 폴더의 <code>backups/날짜/</code>에 날짜별 사본이 있고, 문항별 수정 기록(<code>history/</code>)도 남아 있습니다.</span>
+      <span><button class="btn small" data-act="show-info">데이터 폴더</button></span>
+    </div>` : ''}
 
     ${ps.length ? `
     <div class="home-layout">
@@ -1724,8 +1743,10 @@ function renderSearchResults() {
       if (words.every((w) => hay.includes(w))) res.push({ p, q, i });
     });
   }
-  const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi');
-  const mark = (s) => esc(s).replace(new RegExp(words.map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi'), (x) => `<mark>${x}</mark>`);
+  const alt = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const re = new RegExp(alt, 'gi');
+  // 원문에서 먼저 나눈 뒤 조각마다 이스케이프 (이스케이프한 &amp; 같은 글자 안에 <mark>가 끼지 않게)
+  const mark = (s) => String(s).split(new RegExp(`(${alt})`, 'gi')).map((x, i) => (i % 2 ? `<mark>${esc(x)}</mark>` : esc(x))).join('');
   const snippet = (text) => {
     re.lastIndex = 0;
     const m = re.exec(text);
@@ -2367,6 +2388,7 @@ async function init() {
     S.dataDir = info.dataDir;
     S.sync = info.sync;
     S.trashDays = info.trashDays ?? 30;
+    S.broken = info.broken || [];
   } catch (e) {
     if (e.status === 423) return; // 기기 연동 안내가 떠 있음
     $('#main').innerHTML = `<div class="page"><h1>서버에 연결할 수 없습니다</h1><p>터미널에서 <code>node server.js</code>(또는 start.bat)를 실행한 뒤 새로고침하세요.</p><p class="muted small">${esc(e.message)}</p></div>`;

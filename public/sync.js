@@ -186,7 +186,7 @@ let syWall = null, syWallTimer = null, syWallSince = 0;
 
 function showSyncWall(info) {
   if (!info) return;
-  if (info.state === 'reload') { location.reload(); return; }
+  if (info.state === 'reload') { reloadAfterSave(); return; }
   S.sync = { ...(S.sync || {}), ...info };
   if (!syWall) {
     syWall = document.createElement('div');
@@ -195,9 +195,31 @@ function showSyncWall(info) {
     syWallSince = Date.now();
     syWall.addEventListener('click', onWallClick);
     syWallTimer = setInterval(checkWall, 3000);
-    window.addEventListener('focus', () => checkWall(true));
   }
   renderWall(info);
+}
+window.addEventListener('focus', () => { if (syWall) checkWall(true); });
+
+function hideSyncWall() {
+  if (!syWall) return;
+  clearInterval(syWallTimer);
+  syWall.remove();
+  syWall = null;
+}
+
+// 다른 컴퓨터가 바꾼 데이터를 새로 불러오기 전에, 이 화면에서 아직 저장 안 된 내용을 먼저 저장해 봄.
+// 같은 지원서를 그쪽에서도 고쳤으면 서버가 409로 막고 "어느 쪽을 쓸까요?" 창이 뜸 → 고른 뒤 이어서 씀
+// (그냥 새로고침하면 임시본만 남고, 그쪽 저장 시각이 더 늦으면 복구 배너도 안 떠서 모르고 지나감)
+let syReloading = false;
+async function reloadAfterSave() {
+  if (syReloading) return;
+  syReloading = true;
+  if (S.dirty.size || S.matDirty) {
+    hideSyncWall();
+    try { await saveAll(); } catch { /* 아래에서 판단 */ }
+  }
+  if (S.conflict || S.dirty.size || S.matDirty) { syReloading = false; return; } // 충돌 창 · 저장 실패 → 새로고침 안 함
+  location.reload();
 }
 
 function renderWall(info) {
@@ -229,6 +251,7 @@ function renderWall(info) {
 // 3초마다 다시 확인. 이 창을 보고 있을 때만 잡으러 감
 // (자리를 비운 컴퓨터의 열린 창이 데이터를 계속 붙잡지 않게)
 async function checkWall(force) {
+  if (!syWall) return;
   if (!force && !document.hasFocus()) {
     const s = await loadSync();
     if (s && syWall) renderWall({ ...s, state: s.state === 'ok' || s.state === 'idle' ? 'busy' : s.state });
@@ -236,10 +259,10 @@ async function checkWall(force) {
   }
   const r = await fetch('/api/projects').catch(() => null);
   if (!r) return;
-  if (r.ok) { location.reload(); return; }
+  if (r.ok) { reloadAfterSave(); return; }
   if (r.status === 423) {
     const { sync: s } = await r.json();
-    if (s.state === 'reload') location.reload(); else renderWall(s);
+    if (s.state === 'reload') reloadAfterSave(); else if (syWall) renderWall(s);
   }
 }
 
@@ -250,9 +273,11 @@ async function onWallClick(e) {
   if (b.hasAttribute('data-off') && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '이 컴퓨터의 마지막 사본으로 열기'; return; }
   b.disabled = true;
   try {
-    await syncJ('POST', b.hasAttribute('data-off') ? '/disconnect' : '/takeover', {});
+    const off = b.hasAttribute('data-off');
+    await syncJ('POST', off ? '/disconnect' : '/takeover', {});
     clearInterval(syWallTimer);
-    location.reload();
+    if (off) location.reload(); // 데이터 폴더가 바뀜 → 그대로 다시 엶
+    else reloadAfterSave();
   } catch { b.disabled = false; }
 }
 
