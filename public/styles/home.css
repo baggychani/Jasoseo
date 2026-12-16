@@ -1,0 +1,52 @@
+/* 홈: 왼쪽 지원서 카드 · 오른쪽 최근 작성 */
+.page.home { max-width: 1240px; }
+.home .home-greeting { margin: 0; font: 600 24px/1.4 var(--display); color: var(--text); word-break: keep-all; overflow-wrap: anywhere; text-wrap: pretty; }
+.home-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
+.home-layout > * { min-width: 0; }
+.home-layout > * > .sec-title { font-size: 14px; line-height: 21px; color: var(--text-2); }
+.home-recent { position: sticky; top: 20px; }
+.recent-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 16px; }
+.recent-list { list-style: none; margin: 0; padding: 0; }
+.recent-list a { display: flex; flex-direction: column; gap: 1px; padding: 7px 8px; margin: 0 -8px; border-radius: 7px; min-width: 0; }
+.recent-list a:hover { background: var(--sunken); }
+.recent-list .pl-main { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-list .pl-sub { display: flex; gap: 8px; min-width: 0; }
+.rl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-time { flex: none; font-variant-numeric: tabular-nums; }
+
+.home .banner { margin: 0 0 16px; }
+
+.pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 14px; }
+.pcard { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); transition: border-color .12s, transform .12s; }
+.pcard:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+.pc-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.pc-name { font-size: 16px; font-weight: 700; }
+.pc-role { font-size: 13px; color: var(--muted); }
+.pc-bar { height: 5px; margin: 12px 0 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; }
+.pc-bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.pc-foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+
+/* 고정 핀: 카드 오른쪽 위. 고정한 것은 늘 보이고, 아니면 올렸을 때만 */
+.pc-top { gap: 6px; }
+.pin-btn { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -6px -4px 0; border: 0; border-radius: 7px; background: none; color: var(--muted); opacity: 0; transition: opacity .12s, background .12s; }
+.pin-btn:hover { background: var(--sunken); color: var(--text); }
+.pin-btn.on { opacity: 1; color: var(--accent); }
+.pcard:hover .pin-btn, .pin-btn:focus-visible { opacity: 1; }
+.pin-i { width: 15px; height: 15px; fill: currentColor; display: block; }
+.pcard.pinned { border-color: var(--accent-soft); }
+
+.hero-empty { text-align: center; padding: 56px 24px; background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius); margin-bottom: 32px; }
+.hero-empty h2 { font-size: 20px; margin-bottom: 8px; }
+.hero-empty p { color: var(--muted); max-width: 460px; margin: 0 auto 20px; }
+
+.spec-home-t { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+
+@media (min-width: 821px) {
+  .home .page-head { align-items: center; }
+  .home .page-head .btn { flex: none; }
+}
+
+@media (max-width: 1080px) {
+  .home-layout { grid-template-columns: minmax(0, 1fr); }
+  .home-recent { position: static; }
+}

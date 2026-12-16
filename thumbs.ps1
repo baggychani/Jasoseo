@@ -1,4 +1,4 @@
-# 자소서 작업실 — PDF 첫 페이지를 JPG 미리보기로 (Windows에 들어 있는 PDF 렌더러 Windows.Data.Pdf 사용, 설치할 것 없음)
+# 자소설 — PDF 첫 페이지를 JPG 미리보기로 (Windows에 들어 있는 PDF 렌더러 Windows.Data.Pdf 사용, 설치할 것 없음)
 # 사용: powershell -File thumbs.ps1 <jobs.json>   jobs.json = [{ "src": "원본.pdf", "dst": "미리보기.jpg" }, ...]
 # server.js가 창 없이(windowsHide) 부름. 한 번에 여러 개를 처리해서 PowerShell을 매번 새로 띄우지 않음
 param([string]$jobs, [int]$width = 520)
@@ -21,18 +21,36 @@ foreach ($j in @($list)) {
   try {
     $file = Wait-Op ([Windows.Storage.StorageFile]::GetFileFromPathAsync($j.src)) ([Windows.Storage.StorageFile])
     $doc = Wait-Op ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
-    $page = $doc.GetPage(0)
-    $opt = New-Object Windows.Data.Pdf.PdfPageRenderOptions
-    $opt.DestinationWidth = [uint32]$width
-    $opt.BitmapEncoderId = [Windows.Graphics.Imaging.BitmapEncoder]::JpegEncoderId
-    $mem = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
-    Wait-Act ($page.RenderToStreamAsync($mem, $opt))
-    $page.Dispose()
+    $number = if ($j.page) { [int]$j.page } else { 1 }
+    if ($number -lt 1 -or $number -gt $doc.PageCount) { throw 'Invalid page number' }
+    $page = $doc.GetPage([uint32]($number - 1))
     $tmp = "$($j.dst).tmp"
-    $in = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($mem.GetInputStreamAt(0))
-    $out = [System.IO.File]::Create($tmp)
-    try { $in.CopyTo($out) } finally { $out.Close(); $in.Close(); $mem.Dispose() }
+    $mem = $inputStream = $outputStream = $null
+    try {
+      $opt = New-Object Windows.Data.Pdf.PdfPageRenderOptions
+      if ($j.page) {
+        # A full page is limited on its longer edge, including landscape scans.
+        $size = $page.Size
+        $scale = 2400.0 / [Math]::Max([double]$size.Width, [double]$size.Height)
+        $opt.DestinationWidth = [uint32][Math]::Max(1.0, [Math]::Round($size.Width * $scale))
+        $opt.DestinationHeight = [uint32][Math]::Max(1.0, [Math]::Round($size.Height * $scale))
+      } else {
+        $opt.DestinationWidth = [uint32]$width
+      }
+      $opt.BitmapEncoderId = [Windows.Graphics.Imaging.BitmapEncoder]::JpegEncoderId
+      $mem = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+      Wait-Act ($page.RenderToStreamAsync($mem, $opt))
+      $inputStream = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($mem.GetInputStreamAt(0))
+      $outputStream = [System.IO.File]::Create($tmp)
+      $inputStream.CopyTo($outputStream)
+    } finally {
+      if ($outputStream) { $outputStream.Dispose() }
+      if ($inputStream) { $inputStream.Dispose() }
+      if ($mem) { $mem.Dispose() }
+      $page.Dispose()
+    }
     Move-Item -LiteralPath $tmp -Destination $j.dst -Force
+    if ($j.page) { Write-Output "pages`t$([System.IO.Path]::GetFileName($j.dst))`t$($doc.PageCount)" }
     Write-Output "ok`t$($j.dst)"
   } catch {
     Write-Output "fail`t$($j.src)`t$($_.Exception.Message)"

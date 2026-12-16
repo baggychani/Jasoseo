@@ -1,0 +1,243 @@
+'use strict';
+
+// 동기화 대상 확인과 사본 교체. 현재 서버가 쓰는 전역 경로와 독립적으로 동작한다.
+const fs = require('node:fs');
+const fsp = fs.promises;
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const FOLDER = '자소서데이터';
+const MARKER = 'jasoseol.storage.json';
+const LOCK = 'jasoseol.lock';
+const DIRS = ['projects', 'history', 'files', 'backups', 'trash'];
+const LISTS = ['materials.json', 'specs.json'];
+const ROOT_FILES = [...LISTS, 'settings.json'];
+const fail = message => Object.assign(new Error(message), { status: 409 });
+const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const under = (parent, item) => {
+  const rel = path.relative(parent, item);
+  return !rel || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep));
+};
+const stat = async file => {
+  try { return await fsp.lstat(file); }
+  catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+};
+
+// 일반 폴더의 projects/는 자소설과 무관할 수 있다. 이름이 다른 기존 전용 폴더는
+// 앱 식별 파일이나 이 앱의 잠금 파일이 있는 경우에만 직접 선택할 수 있다.
+function targetPath(dir) {
+  return path.basename(dir) === FOLDER || fs.existsSync(path.join(dir, MARKER)) || fs.existsSync(path.join(dir, LOCK))
+    ? dir : path.join(dir, FOLDER);
+}
+
+async function resolveTarget(selected, protectedDirs) {
+  if (typeof selected !== 'string' || !path.isAbsolute(selected) || !(await stat(selected))?.isDirectory()) {
+    throw fail('연결할 폴더를 찾을 수 없습니다.');
+  }
+  const target = targetPath(await fsp.realpath(selected));
+  const info = await stat(target);
+  if (info && !info.isDirectory()) throw fail('연결 대상이 폴더가 아니거나 바로가기입니다.');
+  for (const dir of protectedDirs) {
+    const base = (await stat(dir)) ? await fsp.realpath(dir) : path.resolve(dir);
+    if (under(base, target) || under(target, base)) throw fail('현재 데이터나 백업 폴더와 겹치지 않는 경로를 선택해 주세요.');
+  }
+  return target;
+}
+
+function json(bytes, file) {
+  try { return JSON.parse(bytes.toString('utf8')); }
+  catch { throw fail(`${file} 파일을 읽을 수 없어 원본을 유지했습니다.`); }
+}
+
+// 폴더를 찾지 못한 경우와 도중에 목록을 읽지 못한 경우를 구분한다.
+// 잠금의 갱신 시각은 데이터 변경이 아니므로 미리보기 지문에서는 제외한다.
+async function inspect(root, { allowMissing = false, destination = false } = {}) {
+  const summary = { projects: 0, questions: 0, chars: 0, materials: 0, specs: 0, files: 0, last: 0, hasData: false };
+  const info = await stat(root);
+  if (!info && allowMissing) return { root, summary, entries: [], revision: 'missing' };
+  if (!info?.isDirectory()) throw fail('데이터 폴더를 확인할 수 없습니다.');
+  let marker, hasLock = false;
+  const entries = [];
+  async function walk(rel) {
+    const dir = path.join(root, rel);
+    const names = (await fsp.readdir(dir)).sort();
+    for (const name of names) {
+      const key = rel ? rel + '/' + name : name;
+      const file = path.join(dir, name);
+      const s = await fsp.lstat(file);
+      if (!s.isDirectory() && !s.isFile()) throw fail(`연결된 경로나 특수 파일이 있어 복사를 중단했습니다. ${key}`);
+      if (s.isFile() && (/^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name) || name.endsWith('.tmp'))) continue;
+      if (!rel && name === LOCK && s.isFile()) { hasLock = true; continue; }
+      if (!rel && name === MARKER && s.isFile()) {
+        marker = json(await fsp.readFile(file), key);
+        if (marker?.app !== 'Jasoseol' || marker.version !== 1 || !marker.id) throw fail('자소설 데이터 폴더 식별 정보가 올바르지 않습니다.');
+        continue;
+      }
+      if (!rel && !(s.isDirectory() ? DIRS : ROOT_FILES).includes(name)) {
+        throw fail(`자소설에서 관리하지 않는 항목이 있어 중단했습니다. ${name}`);
+      }
+      if (rel === 'projects' && (!s.isFile() || !/^[A-Za-z0-9_-]{1,64}\.json$/.test(name))) {
+        throw fail(`지원서 폴더에 확인할 수 없는 항목이 있습니다. ${name}`);
+      }
+      if (s.isDirectory()) {
+        entries.push({ key, dir: true });
+        await walk(key);
+        continue;
+      }
+      const entry = { key, size: s.size, modified: s.mtimeMs };
+      if (rel === 'projects' || !rel) {
+        const bytes = await fsp.readFile(file);
+        entry.digest = hash(bytes);
+        const data = json(bytes, key);
+        if (rel === 'projects') {
+          if (data?.id !== name.slice(0, -5) || !Array.isArray(data.questions) || data.questions.some(q => !q || typeof q.id !== 'string')) {
+            throw fail(`지원서 형식을 확인할 수 없습니다. ${name}`);
+          }
+          summary.projects++;
+          summary.questions += data.questions.length;
+          summary.chars += data.questions.reduce((n, q) => n + String(q.content || '').length, 0);
+          summary.last = Math.max(summary.last, Number(data.updatedAt) || 0);
+        } else if (LISTS.includes(name)) {
+          if (!Array.isArray(data) || data.some(x => !x || typeof x.id !== 'string')) throw fail(`목록 형식을 확인할 수 없습니다. ${name}`);
+          summary[name.slice(0, -5)] = data.length;
+        }
+      }
+      if (key.startsWith('files/')) summary.files++;
+      entries.push(entry);
+    }
+  }
+  await walk('');
+  const has = name => entries.some(e => e.key === name);
+  // 구 버전 폴더는 앱 잠금 또는 실제 지원서와 앱 폴더 구조를 함께 확인한다.
+  const legacy = has('projects') && (hasLock || (summary.projects > 0 && has('history') && has('backups')));
+  if (destination && !marker && !legacy && (entries.length || hasLock)) {
+    throw fail('기존 자소설 폴더임을 확인할 수 없습니다. 다른 빈 폴더를 골라 주세요.');
+  }
+  if (destination && marker && (!has('projects') || !has('files'))) throw fail('지원서 또는 첨부 폴더가 아직 동기화되지 않았습니다.');
+  summary.hasData = Boolean(marker || legacy || entries.some(e => !e.dir));
+  return { root, summary, marker, entries, revision: hash(JSON.stringify([marker, entries])) };
+}
+
+// Drive가 본문보다 늦게 내려보내는 첨부가 있는지 경로와 크기로 확인한다.
+async function attachmentHash(root) {
+  const entries = [];
+  async function walk(rel) {
+    const names = (await fsp.readdir(path.join(root, rel))).sort();
+    for (const name of names) {
+      const key = rel + '/' + name;
+      const s = await fsp.lstat(path.join(root, key));
+      if (s.isDirectory()) await walk(key);
+      else if (!s.isFile()) throw fail('첨부 폴더에 특수 파일이 있습니다.');
+      else if (!name.endsWith('.tmp') && !/^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name)) entries.push([key, s.size]);
+    }
+  }
+  await walk('files');
+  return hash(JSON.stringify(entries));
+}
+
+async function mark(root) {
+  await fsp.writeFile(path.join(root, MARKER), JSON.stringify({
+    app: 'Jasoseol', version: 1, id: crypto.randomUUID(),
+  }), { flag: 'wx' });
+}
+
+async function verify(source) {
+  if ((await inspect(source.root)).revision !== source.revision) throw fail('복사 중 원본이 변경되었습니다. 다시 확인해 주세요.');
+}
+
+// 조회한 항목만 비어 있는 새 위치에 복사한다. 열거·복사·검증 실패 시 기존 사본은 손대지 않는다.
+async function copySnapshot(source, to, filter = () => true) {
+  await fsp.mkdir(to, { recursive: true });
+  for (const entry of source.entries) {
+    if (!filter(entry)) continue;
+    const dest = path.join(to, entry.key);
+    if (entry.dir) { await fsp.mkdir(dest, { recursive: true }); continue; }
+    const from = path.join(source.root, entry.key);
+    const s = await fsp.lstat(from);
+    if (!s.isFile() || s.size !== entry.size || s.mtimeMs !== entry.modified) throw fail('복사 중 원본이 변경되었습니다.');
+    await fsp.copyFile(from, dest, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+    if ((await fsp.stat(dest)).size !== entry.size || (entry.digest && hash(await fsp.readFile(dest)) !== entry.digest)) {
+      throw fail(`파일 사본 검증에 실패했습니다. ${entry.key}`);
+    }
+    await fsp.utimes(dest, s.atime, s.mtime);
+  }
+  await verify(source);
+}
+
+async function mirror(source, local, checkOwner, { switching = false, commit = () => {} } = {}) {
+  const prev = await stat(local);
+  if (prev && !prev.isDirectory()) throw fail('로컬 사본 경로를 확인할 수 없습니다.');
+  if (!source.entries.some(e => e.key === 'projects') || !source.entries.some(e => e.key === 'files')) {
+    throw fail('지원서 또는 첨부 폴더를 확인할 수 없어 기존 사본을 유지했습니다.');
+  }
+  if (!switching && prev && !source.summary.projects && (await inspect(local)).summary.projects) {
+    throw fail('동기화 폴더에 지원서가 없어 기존 사본을 유지했습니다.');
+  }
+  const stage = await fsp.mkdtemp(local + '.mirror-');
+  const old = stage + '-old';
+  try {
+    await copySnapshot(source, stage);
+    checkOwner();
+    if (prev) await fsp.rename(local, old);
+    let promoted = false;
+    try {
+      await fsp.rename(stage, local);
+      promoted = true;
+      checkOwner();
+      commit();
+    } catch (e) {
+      if (promoted) await fsp.rename(local, stage);
+      if (prev) await fsp.rename(old, local);
+      throw e;
+    }
+  } finally {
+    await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});
+  }
+  if (prev) await fsp.rm(old, { recursive: true, force: true }).catch(() => {});
+}
+
+// 대상의 잠금 파일은 그 자리에 두고, 완성된 항목만 교체한다.
+// 이전 폴더에만 있는 이력·날짜별 백업·첨부·휴지통도 보존한다.
+async function publish(source, target, checkOwner, commit) {
+  const work = await fsp.mkdtemp(target.root + '.swap-');
+  const stage = path.join(work, 'next');
+  const old = path.join(work, 'old');
+  let keep = false;
+  try {
+    await copySnapshot(source, stage);
+    const keys = new Set(source.entries.map(e => e.key));
+    await copySnapshot(target, stage, e =>
+      !keys.has(e.key) && ['history', 'backups', 'files', 'trash'].includes(e.key.split('/')[0]));
+    await fsp.mkdir(old);
+    await verify(source);
+    const undo = [];
+    try {
+      for (const name of [...DIRS, ...ROOT_FILES]) {
+        checkOwner();
+        const live = path.join(target.root, name);
+        for (const [a, b] of [[live, path.join(old, name)], [path.join(stage, name), live]]) {
+          if (!await stat(a)) continue;
+          await fsp.rename(a, b);
+          undo.push([b, a]);
+        }
+      }
+      checkOwner();
+      if (!target.marker) {
+        await mark(target.root);
+        undo.push([path.join(target.root, MARKER), path.join(work, MARKER)]);
+      }
+      checkOwner();
+      commit();
+    } catch (err) {
+      for (const [a, b] of undo.reverse()) {
+        try { await fsp.rename(a, b); } catch { keep = true; }
+      }
+      if (keep) throw fail(`연결을 되돌리던 중 중단했습니다. 이전 자료가 보관된 폴더는 ${work}입니다.`);
+      throw err;
+    }
+  } finally {
+    if (!keep) await fsp.rm(work, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+module.exports = { LOCK, MARKER, targetPath, resolveTarget, inspect, attachmentHash, mark, copySnapshot, mirror, publish, hash };

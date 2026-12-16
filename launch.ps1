@@ -1,4 +1,4 @@
-﻿# 자소서 작업실 실행기 (DailyHindi의 launch.ps1 방식)
+﻿# 자소설 실행기 (DailyHindi의 launch.ps1 방식)
 # 서버가 떠 있는지 확인 → 없으면 감시자(keep-alive.ps1)를 숨겨서 띄움 → 응답하면 앱 창 열기
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $port = 4321
@@ -15,12 +15,12 @@ function Test-Up {
 
 function Show-LaunchError($message) {
   Add-Type -AssemblyName PresentationFramework
-  [System.Windows.MessageBox]::Show($message, '자소서 작업실') | Out-Null
+  [System.Windows.MessageBox]::Show($message, '자소설') | Out-Null
 }
 
 if (-not (Test-Up)) {
   if (-not (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue)) {
-    Show-LaunchError '자소서 작업실을 시작하려면 Node.js가 필요합니다. https://nodejs.org 에서 설치해 주세요.'
+    Show-LaunchError '자소설을 시작하려면 Node.js가 필요합니다. https://nodejs.org 에서 설치해 주세요.'
     exit 1
   }
   # 감시자를 띄움 (이미 돌고 있으면 스스로 빠짐). 감시자가 서버를 켜고, 꺼지면 다시 켬.

@@ -214,7 +214,9 @@ function createChatGPT({ dir, appName, log = () => {} }) {
   /** OpenAI API 호출. 401이면 토큰을 한 번 새로 받아 다시 */
   async function apiFetch(pathname, init = {}, signal) {
     for (let tryNo = 0; ; tryNo++) {
+      signal?.throwIfAborted();
       const token = await accessToken(tryNo > 0);
+      signal?.throwIfAborted();
       let r;
       try {
         r = await fetch(API + pathname, { ...init, headers: { ...init.headers, authorization: `Bearer ${token}` }, signal });
@@ -230,9 +232,10 @@ function createChatGPT({ dir, appName, log = () => {} }) {
 
   // ── 모델 목록 (계정마다 다름, 서버가 준 순서 그대로)
   let modelCache = null;
-  async function models() {
+  async function models(signal) {
     if (modelCache && Date.now() - modelCache.at < 10 * 60 * 1000) return modelCache.list;
-    const r = await apiFetch('/models', { headers: { accept: 'application/json' } }, AbortSignal.timeout(20000));
+    const timeout = AbortSignal.timeout(20000);
+    const r = await apiFetch('/models', { headers: { accept: 'application/json' } }, signal ? AbortSignal.any([signal, timeout]) : timeout);
     const j = await r.json().catch(() => ({}));
     const list = (j.models || j.data || [])
       .filter((m) => (m.visibility ?? 'list') === 'list')
@@ -241,19 +244,33 @@ function createChatGPT({ dir, appName, log = () => {} }) {
     modelCache = { at: Date.now(), list };
     return list;
   }
-  async function pickModel() {
-    const list = await models();
+  async function pickModel(signal) {
+    const list = await models(signal);
     if (!list.length) throw new AiError('eligible', '이 ChatGPT 계정으로 쓸 수 있는 모델이 없어요.', 403);
     return list.some((m) => m.id === S.model) ? S.model : list[0].id;
   }
 
   // ── 질문 → 답 (조각마다 onDelta). input: [{ role: 'user'|'assistant', text }]
   async function chat({ instructions, input }, onDelta, signal) {
-    const model = await pickModel();
+    const messages = input.map((m) => ({ role: m.role, content: m.text }));
+    return streamResponse(instructions, messages, onDelta, signal);
+  }
+
+  // 증빙 판독은 별도의 한 번짜리 요청으로만 보낸다. 대화나 지원서 문맥을 합치지 않는다.
+  async function readSpecImages({ instructions, images }, signal) {
+    const content = [
+      { type: 'input_text', text: '첨부 문서에서 확인되는 항목만 JSON으로 추출하세요.' },
+      ...images.map(image_url => ({ type: 'input_image', image_url, detail: 'auto' })),
+    ];
+    return streamResponse(instructions, [{ role: 'user', content }], null, signal, 4096);
+  }
+
+  async function streamResponse(instructions, input, onDelta, signal, maxChars = Infinity) {
+    const model = await pickModel(signal);
     const body = {
       model,
       instructions,
-      input: input.map((m) => ({ role: m.role, content: m.text })),
+      input,
       store: false, // 요금제 사용: 대화를 OpenAI에 저장하지 않고 매번 전체를 보냄
       stream: true,
     };
@@ -269,7 +286,11 @@ function createChatGPT({ dir, appName, log = () => {} }) {
       if (!data || data === '[DONE]') return;
       let ev;
       try { ev = JSON.parse(data); } catch { return; }
-      if (ev.type === 'response.output_text.delta' && typeof ev.delta === 'string') { text += ev.delta; onDelta(ev.delta); }
+      if (ev.type === 'response.output_text.delta' && typeof ev.delta === 'string') {
+        if (text.length + ev.delta.length > maxChars) throw new AiError('other', '판독 결과가 너무 깁니다.', 422);
+        text += ev.delta;
+        onDelta?.(ev.delta);
+      }
       else if (ev.type === 'response.completed') done = true;
       else if (ev.type === 'response.failed' || ev.type === 'error') throw mapError(0, ev.type === 'error' ? { error: ev.error || ev } : ev);
       else if (ev.type === 'response.incomplete') throw new AiError('other', `답이 끝까지 오지 않았어요${ev.response?.incomplete_details?.reason ? ` (${ev.response.incomplete_details.reason})` : ''}.`, 502);
@@ -279,6 +300,7 @@ function createChatGPT({ dir, appName, log = () => {} }) {
         const { value, done: end } = await reader.read();
         if (end) break;
         buf += dec.decode(value, { stream: true });
+        if (Number.isFinite(maxChars) && buf.length > 512 * 1024) throw new AiError('other', '판독 응답이 너무 큽니다.', 422);
         let k;
         while ((k = buf.search(/\r?\n\r?\n/)) >= 0) {
           const raw = buf.slice(0, k);
@@ -326,7 +348,7 @@ function createChatGPT({ dir, appName, log = () => {} }) {
   }
   function welcomed() { S.welcomed = true; save(); return status(); }
 
-  return { status, loginStart, callback, logout, models, setModel, welcomed, chat, pickModel };
+  return { status, loginStart, callback, logout, models, setModel, welcomed, chat, readSpecImages, pickModel };
 }
 
 module.exports = { createChatGPT, AiError, CALLBACK_PATH, USAGE_URL };

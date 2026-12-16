@@ -1,0 +1,215 @@
+'use strict';
+
+// 홈과 왼쪽 내비게이션이 같은 지원서 순서와 상태 표시를 사용한다.
+const { renderHome, renderNav } = (() => {
+  // 고정한 지원서가 맨 위, 그다음 작성 중(마감 순) → 끝난 것(최근 순)
+  function sortProjects(list) {
+    const active = (p) => p.status === 'writing' || p.status === 'hold';
+    return [...list].sort((a, b) => {
+      if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+      if (active(a) !== active(b)) return active(a) ? -1 : 1;
+      if (active(a)) {
+        const da = a.deadline ? new Date(a.deadline).getTime() : Infinity;
+        const db = b.deadline ? new Date(b.deadline).getTime() : Infinity;
+        if (da !== db) return da - db;
+      }
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+  }
+
+  // 두 메뉴는 순서와 현재 화면을 공유하고, 접었을 때만 축약 이름을 쓴다.
+  const navItems = [
+    { view: 'home', label: '홈', icon: NAV_I.home },
+    { view: 'specs', label: '자격·스펙', short: '스펙', icon: NAV_I.spec, count: true },
+    { view: 'materials', label: '소재 창고', short: '소재', icon: NAV_I.mat, count: true },
+    { view: 'search', label: '답변 검색', short: '검색', icon: NAV_I.search },
+    { view: 'trash', label: '휴지통', icon: NAV_I.trash },
+  ];
+
+  function navLinks(compact) {
+    return navItems.map(({ view, label, short, icon, count }) => {
+      const href = view === 'home' ? '#/' : '#/' + view;
+      const active = S.route.view === view ? 'active' : '';
+      const amount = count && !compact ? `<span class="count">${liveItems(view).length}</span>` : '';
+      return `<a href="${href}" class="${compact ? 'rail-tab ' : ''}${active}" title="${label}">${icon}<span>${compact && short ? short : label}</span>${amount}</a>`;
+    }).join('');
+  }
+
+  function renderNav() {
+    if (S.prefs.navHidden) {
+      $('#nav').innerHTML = `
+      <div class="nav-rail">
+        <div class="rail-head"><button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 펼치기 (Ctrl+B)" aria-label="메뉴 펼치기">${ICON_PANEL_L}</button></div>
+        ${navLinks(true)}
+        <span class="save-ind"></span>
+      </div>`;
+      return;
+    }
+    const ps = sortProjects(S.projects);
+    $('#nav').innerHTML = `
+      <div class="brand-row">
+        <a class="brand" href="#/"><span class="logo">${LOGO_SVG}</span><span class="bn">자소설</span></a>
+        <button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 접기 (Ctrl+B)" aria-label="메뉴 접기">${toolIcon('foldLeft')}</button>
+      </div>
+      <nav class="nav-links">${navLinks(false)}</nav>
+      <div class="nav-sec"><span>지원서</span><button class="icon-btn" data-act="new-project" title="새 지원서" aria-label="새 지원서">+</button></div>
+      <div class="nav-projects">
+        ${ps.map((p) => {
+          const dd = p.status === 'writing' ? dday(p.deadline) : null;
+          return `<a href="#/p/${p.id}" class="navproj ${S.route.pid === p.id ? 'active' : ''} ${p.status !== 'writing' ? 'inactive' : ''} ${p.pinned ? 'pinned' : ''}">
+            <span class="np-name">${p.pinned ? PIN_SVG : ''}${esc(p.name)}</span>
+            ${dd ? `<span class="dd ${dd.cls}">${dd.label}</span>` : p.status !== 'writing' ? statusPill(p.status, 'np-st') : ''}
+            ${pinBtn(p)}
+          </a>`;
+        }).join('') || '<p class="nav-empty">아직 지원서가 없습니다.</p>'}
+      </div>
+      <div class="nav-foot">
+        ${syncCardHTML()}
+        <div class="foot-acts">
+          <button class="foot-btn" data-act="export-all" title="전체 백업 또는 현재 내용 내보내기">${NAV_I.download}<span>백업</span></button>
+          <button class="foot-btn" data-act="show-info" title="데이터가 저장되는 폴더">${NAV_I.folder}<span>데이터</span></button>
+          <button class="foot-btn" data-act="theme-toggle" title="${S.prefs.theme === 'dark' ? '밝은 화면으로' : '어두운 화면으로'}">${S.prefs.theme === 'dark' ? NAV_I.sun : NAV_I.moon}<span>${S.prefs.theme === 'dark' ? '라이트' : '다크'}</span></button>
+        </div>
+        <div class="nav-credit">© 2026 배기찬 · v${APP_VERSION}</div>
+      </div>`;
+  }
+
+  // 로고: 만년필 촉 (public/icon.svg와 같은 그림)
+  const LOGO_SVG = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2b2a27"/><g transform="translate(32 33) rotate(35) scale(1.14) translate(-32 -30)"><rect x="24.5" y="9" width="15" height="7" rx="2" fill="#e0703a"/><path d="M22.5 18.5h19c0 6-1 11.5-3.6 17L32 51l-5.9-15.5c-2.6-5.5-3.6-11-3.6-17z" fill="#f5efe6"/><path d="M32 50.5V35.8" stroke="#2b2a27" stroke-width="2" stroke-linecap="round"/><circle cx="32" cy="33" r="2.9" fill="#2b2a27"/></g></svg>';
+
+  // ---------- 홈 ----------
+  function questionDone(q) {
+    return q.status === 'done' && !qEmpty(q);
+  }
+
+  // 기기 시각으로 고른다. 홈에서 고정 순서 등을 바꿀 때는 같은 문구를 유지한다.
+  const homeGreetings = [
+    [5, ['고요한 새벽이에요. 반가워요.', '새벽까지 애쓰셨어요.', '지금 떠오른 생각은 한 줄만 남겨도 충분해요.', '잠깐 눈을 붙이고 아침에 다시 읽어 봐도 좋아요.']],
+    [11, ['좋은 아침이에요!', '잘 주무셨어요? 오늘도 반가워요.', '오늘 아침의 한 줄이 멋진 첫 문장이 될지도 몰라요.', '새로운 하루, 가장 쓰고 싶은 이야기부터 시작해 봐요.']],
+    [14, ['어느새 점심시간이네요. 식사는 하셨어요?', '반가워요. 오전은 잘 보내셨나요?', '오전에 떠오른 생각이 있다면 지금 적어 두세요.', '잠깐 쉬었다 읽으면 더 잘 보이는 문장도 있어요.']],
+    [18, ['안녕하세요! 오후도 잘 보내고 계신가요?', '반가워요. 벌써 오후네요.', '오늘 한 문장만 더 다듬어도 어제보다 나아진 글이에요.', '가장 생생하게 기억나는 장면부터 써 볼까요?']],
+    [22, ['좋은 저녁이에요!', '오늘 하루도 수고 많으셨어요.', '오늘의 노력이 내일의 좋은 소식으로 돌아오길 바라요.', '오늘 쓴 글에서 가장 마음에 드는 문장은 무엇인가요?']],
+    [24, ['늦은 밤이네요. 오늘도 반가워요.', '오늘 하루, 잘 마무리하고 계신가요?', '오늘 적어 둔 한 줄 덕분에 내일은 시작이 조금 더 쉬울 거예요.', '여기까지 써 온 것만으로도 꽤 멀리 오셨어요.']],
+  ];
+  let greetingTimer, greetingUntil, greetingText;
+  function updateHomeGreeting() {
+    clearTimeout(greetingTimer);
+    const el = $('.home-greeting');
+    if (!el) return;
+    const now = new Date();
+    const [end, lines] = homeGreetings.find(([hour]) => now.getHours() < hour);
+    const next = new Date(now);
+    next.setHours(end, 0, 0, 0);
+    if (greetingUntil !== next.getTime()) {
+      greetingUntil = next.getTime();
+      greetingText = lines[Math.floor(Math.random() * lines.length)];
+    }
+    el.textContent = greetingText;
+    greetingTimer = setTimeout(updateHomeGreeting, next - now);
+  }
+
+  function renderHome() {
+    const ps = sortProjects(S.projects);
+    const recent = S.projects
+      .flatMap((p) => p.questions.map((q, i) => ({ p, q, i })))
+      .filter((x) => x.q.updatedAt && x.q.content) // updatedAt은 본문을 실제로 고쳤을 때만 바뀜 (열어 보기만 하면 그대로)
+      .sort((a, b) => b.q.updatedAt - a.q.updatedAt)
+      .slice(0, 8);
+
+    $('#main').innerHTML = `
+    <div class="page home">
+      <header class="page-head">
+        <h1 class="home-greeting"></h1>
+        <button class="btn primary" data-act="new-project">+ 새 지원서</button>
+      </header>
+      ${S.broken?.length ? `
+      <div class="banner warn">
+        <span>읽을 수 없는 지원서 파일이 있어 목록에서 뺐습니다: <code>${S.broken.map(esc).join(', ')}</code><br>
+        데이터 폴더의 <code>backups/날짜/</code>에 날짜별 사본이 있고, 문항별 수정 기록(<code>history/</code>)도 남아 있습니다.</span>
+        <span><button class="btn small" data-act="show-info">데이터 폴더</button></span>
+      </div>` : ''}
+
+      ${ps.length ? `
+      <div class="home-layout">
+        <section>
+          <h3 class="sec-title">지원서</h3>
+          <div class="pcards">${ps.map(projectCard).join('')}</div>
+        </section>
+        <aside class="home-recent">
+          <h3 class="sec-title">최근 작성</h3>
+          <div class="recent-card">
+          ${recent.length ? `<ul class="recent-list">${recent.map(({ p, q, i }) => `
+            <li><a href="#/p/${p.id}/${q.id}">
+              <span class="pl-main">${i + 1}. ${esc(q.title || '제목 없음')}</span>
+              <span class="pl-sub"><span class="rl-name">${esc(p.name)}</span><span class="rl-time">${fmtTime(q.updatedAt)}</span></span>
+            </a></li>`).join('')}</ul>` : '<p class="muted small">본문을 고치면 여기에 나옵니다.</p>'}
+          ${typeof specExpiringHTML === 'function' ? specExpiringHTML() : ''}
+          </div>
+        </aside>
+      </div>` : `
+      <section class="hero-empty">
+        <h2>첫 지원서를 만들어 보세요</h2>
+        <p>기관 이름과 문항을 붙여넣으면 문항이 자동으로 나뉘고, 분량 기준(바이트/글자)도 문항마다 맞출 수 있습니다.</p>
+        <button class="btn primary" data-act="new-project">+ 새 지원서</button>
+      </section>`}
+    </div>`;
+    updateHomeGreeting();
+  }
+
+  // 똑바로 선 압정 (머리 · 몸통 · 바늘)
+  const PIN_SVG = '<svg class="pin-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 1.2h6v1.4l-1.1.8v3.2l2.4 2.3v1.4H3.7V8.9l2.4-2.3V3.4L5 2.6z"/><path d="M7.35 10.3h1.3v4.1L8 15.4l-.65-1z"/></svg>';
+  // 상태 배지: 색을 못 가려도 알 수 있게 모양(아이콘)과 채움 정도를 다르게
+  const ST_ICON = {
+    writing: '<path d="M10.8 2.6l2.6 2.6-7.6 7.6-3.3.7.7-3.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+    submitted: '<path d="M2.5 8 13.5 2.8 10.6 13.4 7.6 9.2zM7.6 9.2l5.9-6.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+    passed: '<path d="M3 8.4l3.2 3.2L13 4.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    failed: '<path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    hold: '<path d="M5.5 3.5v9M10.5 3.5v9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  };
+  // 왼쪽 목록(np-st)은 아이콘만, 이름은 마우스를 올리면
+  function statusPill(status, cls = 'pstatus') {
+    const icon = `<svg class="ps-i" viewBox="0 0 16 16" aria-hidden="true">${ST_ICON[status] || ''}</svg>`;
+    if (cls === 'np-st') return `<span class="np-st ps-${status}" title="${P_STATUS[status]}" role="img" aria-label="${P_STATUS[status]}">${icon}</span>`;
+    return `<span class="${cls} ps-${status}">${icon}${P_STATUS[status]}</span>`;
+  }
+  function pinBtn(p) {
+    return `<button class="pin-btn ${p.pinned ? 'on' : ''}" data-act="pin" data-pid="${p.id}" title="${p.pinned ? '고정 풀기' : '맨 위에 고정'}" aria-label="${p.pinned ? '고정 풀기' : '맨 위에 고정'}" aria-pressed="${p.pinned}">${PIN_SVG}</button>`;
+  }
+
+  function projectCard(p) {
+    const dd = p.status === 'writing' ? dday(p.deadline) : null;
+    const done = p.questions.filter(questionDone).length;
+    return `<a class="pcard ${p.pinned ? 'pinned' : ''}" href="#/p/${p.id}">
+      <div class="pc-top">
+        ${statusPill(p.status)}
+        ${dd ? `<span class="dd ${dd.cls}">${dd.label}</span>` : ''}
+        <span class="grow"></span>
+        ${pinBtn(p)}
+      </div>
+      <div class="pc-name">${esc(p.name)}</div>
+      <div class="pc-role">${esc(p.role) || '&nbsp;'}</div>
+      <div class="pc-bar" aria-hidden="true"><i style="width:${p.questions.length ? done / p.questions.length * 100 : 0}%"></i></div>
+      <div class="pc-foot">
+        <span>문항 ${done}/${p.questions.length} 완료</span>
+        <span>${p.deadline ? fmtDeadline(p.deadline) + ' 마감' : fmtTime(p.updatedAt)}</span>
+      </div>
+    </a>`;
+  }
+
+
+  Object.assign(ACTIONS, {
+    pin: (el, e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const p = findProject(el.dataset.pid);
+      if (!p) return;
+      p.pinned = !p.pinned;
+      markDirty(p);
+      renderNav();
+      if (S.route.view === 'home') renderHome();
+    },
+    'toggle-nav': () => togglePanel('nav'),
+  });
+
+  return { renderHome, renderNav };
+})();

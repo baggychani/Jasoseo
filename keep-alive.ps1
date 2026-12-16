@@ -1,11 +1,11 @@
-﻿# 자소서 작업실 — 서버 감시자
+﻿# 자소설 — 서버 감시자
 # 서버(node server.js)를 띄우고, 어떤 이유로든 꺼지면 몇 초 뒤 자동으로 다시 켠다.
 # 창 없이 백그라운드에서 돈다. 한 번에 하나만 실행됨.
 # 끄려면: stop.bat
 
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $root
+Set-Location -LiteralPath $root
 
 # 중복 실행 방지
 $created = $false
@@ -16,7 +16,7 @@ $logDir = Join-Path $root 'logs'
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $log = Join-Path $logDir 'server.log'
 $errLog = Join-Path $logDir 'server.err.log'
-Set-Content -Path (Join-Path $logDir 'keep-alive.pid') -Value $PID -Encoding ascii
+Set-Content -LiteralPath (Join-Path $logDir 'keep-alive.pid') -Value $PID -Encoding ascii
 
 function Write-Log($msg) {
   Add-Content -Path $log -Value ("{0} [keep-alive] {1}" -f (Get-Date -Format 's'), $msg) -Encoding utf8
@@ -33,8 +33,9 @@ function Merge-RunLogs {
   }
 }
 
-$node = (Get-Command node -ErrorAction SilentlyContinue).Source
+$node = (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 if (-not $node) { $node = 'C:\Program Files\nodejs\node.exe' }
+$serverScript = '"' + (Join-Path $root 'server.js') + '"'
 
 $fails = 0
 while ($true) {
@@ -47,7 +48,7 @@ while ($true) {
   Merge-RunLogs
   Write-Log "서버 시작"
   $started = Get-Date
-  $p = Start-Process -FilePath $node -ArgumentList 'server.js' -WorkingDirectory $root `
+  $p = Start-Process -FilePath $node -ArgumentList $serverScript -WorkingDirectory $root `
         -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput "$log.out" -RedirectStandardError "$errLog.cur"
   $null = $p.Handle   # 핸들을 잡아둬야 종료 코드를 읽을 수 있음 (PS 5.1)

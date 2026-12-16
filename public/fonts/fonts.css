@@ -6,3 +6,20 @@
   font-display: swap;
   src: url(PretendardVariable.woff2) format('woff2-variations');
 }
+
+/* 인사말과 로고용 히조이체. Copyright 2026 HEEJOY, SIL OFL 1.1 (HEEJOY-OFL.txt) */
+@font-face {
+  font-family: 'Heejoy';
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url('HEEJOY-SemiBold.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Heejoy';
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+  src: url('HEEJOY-ExtraBold.woff2') format('woff2');
+}

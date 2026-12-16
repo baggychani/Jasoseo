@@ -1,0 +1,69 @@
+/* 삭제는 휴지통 그림과 글자로도 구분된다. */
+:root {
+  --delete-ink: #a5233b;
+  --delete-edge: #eabcc5;
+  --delete-surface: #fff4f5;
+  --delete-water: #b22140;
+}
+:root[data-theme="dark"] {
+  --delete-ink: #ffb1bc;
+  --delete-edge: #7e424f;
+  --delete-surface: #3c222c;
+  --delete-water: #af2142;
+}
+button.hold-delete, .tool-more > div button.hold-delete {
+  --level: 0%;
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr;
+  align-items: stretch;
+  isolation: isolate;
+  overflow: hidden;
+  flex: none;
+  padding: 0;
+  height: 31px;
+  background: var(--delete-surface);
+  color: var(--delete-ink);
+  border: 1px solid var(--delete-edge);
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  font-size: 13px; font-weight: 600; line-height: 1;
+  transition: box-shadow .15s, border-color .15s;
+}
+button.hold-delete:hover, .tool-more > div button.hold-delete:hover {
+  background: var(--delete-surface);
+  border-color: var(--delete-ink);
+}
+button.hold-delete:disabled { opacity: .5; cursor: default; }
+button.hold-delete:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button.hold-delete.holding { border-color: var(--delete-water); box-shadow: 0 0 0 3px color-mix(in srgb, var(--delete-ink) 12%, transparent); }
+.hold-delete > * { grid-area: 1 / 1; pointer-events: none; }
+.hd-label { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 10px; white-space: nowrap; }
+.hold-delete.compact { width: 30px; height: 29px; border-radius: 7px; }
+.hold-delete.compact .hd-label { padding: 0; }
+.hd-water, .hd-lit { visibility: hidden; }
+.holding .hd-water, .holding .hd-lit { visibility: visible; }
+.hd-water {
+  position: relative;
+  width: var(--level);
+  background: var(--delete-water);
+}
+.hd-lit { color: white; clip-path: inset(0 calc(100% - var(--level)) 0 0); }
+@media (prefers-reduced-motion: no-preference) {
+  .hd-lit { clip-path: inset(0 calc(100% - var(--level) - 4px) 0 0); }
+  /* 두 물결을 서로 다른 속도와 방향으로 움직인다. */
+  .holding .hd-water::before, .holding .hd-water::after {
+    content: '';
+    position: absolute;
+    inset: 0 -8px 0 auto;
+    width: 9px;
+    background: currentColor;
+    color: var(--delete-water);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='32' viewBox='0 0 9 32'%3E%3Cpath d='M0 0H5Q13 8 5 16T5 32H0Z'/%3E%3C/svg%3E") repeat-y;
+    animation: delete-swell .57s linear infinite;
+  }
+  .holding .hd-water::before { right: -11px; animation: delete-swell .82s linear infinite reverse; opacity: .38; }
+}
+@keyframes delete-swell { to { mask-position: 0 32px; } }

@@ -49,10 +49,10 @@ function syncCardHTML() {
       <span class="sc-text"><span class="sc-name">기기 연동<span class="sc-off">연결 안 됨</span></span><span class="save-ind"></span></span>
     </button>`;
   }
-  const warn = s.state === 'missing' || s.conflicts?.length;
+  const warn = s.state === 'missing' || s.conflicts?.length || s.mirrorError;
   return `<button class="sync-card on ${warn ? 'warn' : ''}" data-act="sync" title="${esc(s.dir)}">
     <span class="sc-ic">${SY_I.cloud}</span>
-    <span class="sc-text"><span class="sc-name">${esc(s.provider)}<i class="sc-dot"></i></span><span class="save-ind"></span></span>
+    <span class="sc-text"><span class="sc-name">${esc(s.provider)}${s.mirrorError ? ' · 사본 확인 필요' : ''}<i class="sc-dot"></i></span><span class="save-ind"></span></span>
   </button>`;
 }
 
@@ -69,13 +69,22 @@ async function openSyncModal() {
   mo.observe($('#modal-root'), { childList: true });
 
   const showErr = (e) => { const el = $('.sy-err', box); if (el) { el.textContent = e.message; el.hidden = false; } };
-  const busy = (b, text) => { box.querySelectorAll('button').forEach((x) => (x.disabled = true)); if (b && text) b.textContent = text; };
+  const busy = (b, text) => {
+    box.querySelectorAll('button').forEach(x => { x.disabled = true; });
+    if (b && text) { b.dataset.idle = b.textContent; b.textContent = text; }
+  };
   const switchTo = async (task) => {
     try {
-      await saveAll();
+      await requireSaved();
       await task();
       location.reload();
-    } catch (e) { showErr(e); box.querySelectorAll('button').forEach((x) => (x.disabled = false)); }
+    } catch (e) {
+      showErr(e);
+      box.querySelectorAll('button').forEach(x => {
+        x.disabled = false;
+        if (x.dataset.idle) x.textContent = x.dataset.idle;
+      });
+    }
   };
   const head = (title, sub) => `
     <div class="modal-head"><div><h3>${title}</h3>${sub ? `<p class="sy-sub">${sub}</p>` : ''}</div>
@@ -121,16 +130,16 @@ async function openSyncModal() {
 
   const sumRow = (label, x) => `
     <div class="sy-kv"><span class="sy-k">${label}</span>
-      <span class="sy-v">${x?.projects
-        ? `<b>${fmt(x.projects)}</b>개 지원서 · 문항 ${fmt(x.questions)} · 소재 ${fmt(x.materials)}${x.specs ? ` · 자격·스펙 ${fmt(x.specs)}` : ''}<br><small>본문 ${fmt(x.chars)}자${x.last ? ` · 마지막 수정 ${esc(fmtTime(x.last))}` : ''}</small>`
+      <span class="sy-v">${x?.hasData
+        ? `<b>${fmt(x.projects)}</b>개 지원서 · 문항 ${fmt(x.questions)} · 소재 ${fmt(x.materials)} · 자격·스펙 ${fmt(x.specs)} · 파일 ${fmt(x.files)}<br><small>본문 ${fmt(x.chars)}자${x.last ? ` · 마지막 수정 ${esc(fmtTime(x.last))}` : ''}</small>`
         : '<span class="muted">데이터 없음</span>'}</span></div>`;
 
   // 2) 고른 폴더: 폴더의 데이터와 이 컴퓨터 데이터를 나란히 보고 고름
   const viewPreview = async (c) => {
     stop();
     let pv;
-    try { pv = await syncJ('POST', '/preview', { path: c.path }); } catch (e) { showErr(e); return; }
-    const there = pv.there?.projects > 0;
+    try { await requireSaved(); pv = await syncJ('POST', '/preview', { path: c.path }); } catch (e) { showErr(e); return; }
+    const there = pv.there.hasData;
     box.innerHTML = `${head(`${esc(c.label || providerOfPath(c.path))}에 연결`, `<code class="sy-path">${esc(pv.target)}</code>`)}
       ${sumRow('폴더', pv.there)}
       ${sumRow('이 컴퓨터', pv.here)}
@@ -146,7 +155,7 @@ async function openSyncModal() {
       // 폴더에 데이터가 있는데 덮어쓰기: 한 번 더 확인
       if (b.dataset.use === 'here' && there && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '정말 덮어쓰기'; b.classList.replace('ghost', 'danger-fill'); return; }
       busy(b, '연결하는 중…');
-      switchTo(() => syncJ('POST', '/connect', { path: c.path, use: b.dataset.use }));
+      switchTo(() => syncJ('POST', '/connect', { path: c.path, use: b.dataset.use, preview: pv.preview, overwrite: b.dataset.sure === '1' }));
     }));
   };
 
@@ -157,7 +166,8 @@ async function openSyncModal() {
     box.innerHTML = `${head(`<i class="sy-dot ${missing ? 'warn' : ''}"></i>${missing ? '동기화 폴더를 찾을 수 없어요' : `${esc(s.provider)} 연동됨`}`, `<code class="sy-path">${esc(s.dir)}</code>`)}
       <div class="sy-kv"><span class="sy-k">이 컴퓨터</span><span class="sy-v">${esc(s.me)}${s.held ? ' <span class="sy-tag ok">지금 쓰는 중</span>' : ''}</span></div>
       <div class="sy-kv"><span class="sy-k">쓰는 방식</span><span class="sy-v">한 번에 한 컴퓨터에서 써요.<br><small>앱 창을 닫거나 10분 동안 쓰지 않으면 다른 컴퓨터에서 바로 열려요.</small></span></div>
-      <div class="sy-kv"><span class="sy-k">이 컴퓨터 사본</span><span class="sy-v"><code class="sy-path">${esc(s.local)}</code><br><small>동기화 폴더가 망가져도 남도록 최신 사본을 둬요.</small></span></div>
+      <div class="sy-kv"><span class="sy-k">이 컴퓨터 사본</span><span class="sy-v"><code class="sy-path">${esc(s.local)}</code><br><small>${s.mirrorAt ? '마지막 사본 확인 · ' + esc(fmtTime(s.mirrorAt)) : '첨부파일까지 복사한 다음 사본을 교체해요.'}</small></span></div>
+      ${s.mirrorError ? `<p class="sy-warn"><b>이 컴퓨터의 사본을 갱신하지 못했어요.</b><br>${esc(s.mirrorError)}</p>` : ''}
       ${s.conflicts?.length ? `<p class="sy-warn"><b>충돌 사본이 있어요</b> · ${s.conflicts.map(esc).join(', ')}<br>두 컴퓨터에서 동시에 고쳤을 수 있어요. 폴더를 열어 확인해 주세요.</p>` : ''}
       ${missing ? '<p class="sy-warn">Google Drive 앱이 켜져 있고 로그인돼 있는지 확인해 주세요.</p>' : ''}
       <p class="sy-err" hidden></p>
@@ -168,9 +178,9 @@ async function openSyncModal() {
     $('[data-open]', box)?.addEventListener('click', () => syncJ('POST', '/open-folder', {}).catch(showErr));
     $('[data-off]', box).addEventListener('click', (e) => {
       const b = e.currentTarget;
-      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '연결 끊기 · 확인'; b.classList.replace('ghost', 'danger-fill'); return; }
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = missing ? '마지막 로컬 사본으로 열기' : '연결 끊기 · 확인'; b.classList.replace('ghost', 'danger-fill'); return; }
       busy(b, '끊는 중…');
-      switchTo(() => syncJ('POST', '/disconnect', {}));
+      switchTo(() => syncJ('POST', '/disconnect', { useLocal: missing }));
     });
   };
 
@@ -214,11 +224,20 @@ let syReloading = false;
 async function reloadAfterSave() {
   if (syReloading) return;
   syReloading = true;
-  if (S.dirty.size || anyListDirty()) {
+  const note = $('#note-dialog');
+  if (note) {
+    hideSyncWall();
+    note.addEventListener('note-closed', () => {
+      syReloading = false;
+      reloadAfterSave();
+    }, { once: true });
+    return;
+  }
+  if (hasPendingWrites()) {
     hideSyncWall();
     try { await saveAll(); } catch { /* 아래에서 판단 */ }
   }
-  if (S.conflict || S.dirty.size || anyListDirty()) { syReloading = false; return; } // 충돌 창 · 저장 실패 → 새로고침 안 함
+  if (S.conflict || hasPendingWrites()) { syReloading = false; return; } // 충돌 창 · 저장 실패 → 새로고침 안 함
   location.reload();
 }
 
@@ -274,11 +293,11 @@ async function onWallClick(e) {
   b.disabled = true;
   try {
     const off = b.hasAttribute('data-off');
-    await syncJ('POST', off ? '/disconnect' : '/takeover', {});
+    await syncJ('POST', off ? '/disconnect' : '/takeover', { useLocal: off });
     clearInterval(syWallTimer);
     if (off) location.reload(); // 데이터 폴더가 바뀜 → 그대로 다시 엶
     else reloadAfterSave();
-  } catch { b.disabled = false; }
+  } catch (e) { b.disabled = false; toast(e.message, 'error'); }
 }
 
 // ---------- 쓰는 중 알리기 · 닫을 때 내려놓기 ----------

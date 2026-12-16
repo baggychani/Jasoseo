@@ -1,0 +1,316 @@
+'use strict';
+
+// 소재 창고와 문항의 소재 탭. 자격·스펙도 같은 메모 편집기를 쓴다.
+const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote } = (() => {
+  function materialCount() {
+    const q = curQuestion();
+    return q ? q.materialIds.filter(id => S.materials.some(m => m.id === id)).length : 0;
+  }
+
+  // --- 소재 탭
+  function materialUsage(mid) {
+    const uses = [];
+    for (const p of S.projects) p.questions.forEach((q, i) => { if (q.materialIds.includes(mid)) uses.push({ p, q, i }); });
+    return uses;
+  }
+
+  function matMatches(m, query) {
+    if (!query) return true;
+    const hay = [m.title, m.period, m.role, (m.tags || []).join(' '), m.situation, m.action, m.result, m.lesson, m.notes].join(' ').toLowerCase();
+    return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+  }
+
+  function renderMatTab(body) {
+    body.innerHTML = `
+      <div class="side-search">
+        <input id="side-mat-search" type="search" placeholder="소재 검색" value="${esc(S.sideMatQuery)}">
+        <button class="btn small" data-act="new-material" data-link="1">+ 추가</button>
+      </div>
+      <div id="side-mat-list"></div>`;
+    $('#side-mat-search', body).addEventListener('input', e => {
+      S.sideMatQuery = e.target.value;
+      renderSideMatList();
+    });
+    renderSideMatList();
+  }
+
+  function renderSideMatList() {
+    const body = $('#side-mat-list');
+    if (!body) return;
+    const p = curProject(), q = curQuestion();
+    const linked = S.materials.filter((m) => q.materialIds.includes(m.id));
+    const others = S.materials.filter((m) => !q.materialIds.includes(m.id) && matMatches(m, S.sideMatQuery));
+    const card = (m, on) => {
+      const uses = materialUsage(m.id).filter((u) => u.q.id !== q.id);
+      const sameProj = uses.filter((u) => u.p.id === p.id);
+      const otherProj = uses.filter((u) => u.p.id !== p.id);
+      return `<div class="smat ${on ? 'on' : ''}">
+        <div class="smat-head">
+          <button class="smat-toggle" data-act="toggle-mat" data-mid="${m.id}" aria-pressed="${on}" title="${on ? '이 문항에서 빼기' : '이 문항에 사용'}">${on ? '✓' : '+'}</button>
+          <div class="smat-t">
+            <div class="smat-title">${esc(m.title || '제목 없는 소재')}</div>
+            <div class="smat-meta">${esc([m.period, (m.tags || []).map((t) => '#' + t).join(' ')].filter(Boolean).join(' · '))}</div>
+            ${sameProj.length ? `<div class="smat-warn">이 지원서 ${sameProj.map((u) => u.i + 1 + '번').join(', ')}에서도 사용 중</div>` : ''}
+            ${otherProj.length ? `<div class="smat-info">다른 지원서 ${otherProj.length}곳에서 사용</div>` : ''}
+          </div>
+        </div>
+        <details class="smat-detail">
+          <summary>내용 보기</summary>
+          ${matFieldsView(m)}
+          <a class="small" href="#/materials/${m.id}">소재 창고에서 편집 →</a>
+        </details>
+      </div>`;
+    };
+    body.innerHTML = `
+      ${linked.length ? `<h4 class="side-h">이 문항에 쓰는 소재</h4>${linked.map((m) => card(m, true)).join('')}` : `<p class="muted small">이 문항에 쓸 소재를 골라 <b>+</b>로 연결하세요. 같은 지원서 안에서 소재가 겹치면 알려 줍니다.</p>`}
+      ${linked.length && others.length ? '<h4 class="side-h">다른 소재</h4>' : ''}
+      ${others.map((m) => card(m, false)).join('') || (
+        !S.materials.length ? '<p class="muted small">소재 창고가 비어 있습니다. <b>+ 새 소재</b>로 경험을 정리해 보세요.</p>'
+        : S.sideMatQuery ? '<p class="muted small">검색 결과가 없습니다.</p>' : '')}`;
+  }
+
+  const MAT_FIELDS = [
+    ['situation', '상황 · 배경', '언제, 어디서, 어떤 문제/과제가 있었나'],
+    ['action', '내가 한 일', '내 역할과 구체적인 행동'],
+    ['result', '결과 · 수치', '변화, 성과, 숫자로 보여줄 수 있는 것'],
+    ['lesson', '배운 점 · 연결 가치관', '이 경험이 나를 어떻게 바꿨나, 어떤 문항에 어울리나'],
+  ];
+
+  // 편집 화면 옆 패널용: 자유 메모를 맨 위에 크게
+  function matFieldsView(m) {
+    const rows = [['notes', '자유 메모'], ...MAT_FIELDS].filter(([k]) => m[k])
+      .map(([k, label]) => `<div class="mf ${k === 'notes' ? 'mf-notes' : ''}"><div class="mf-l">${label}</div><div class="mf-v">${NoteEditor.html(m[k], m[k + 'Rich'])}</div></div>`);
+    return rows.join('') || '<p class="muted small">내용이 비어 있습니다.</p>';
+  }
+
+
+  // ---------- 소재 창고 화면 ----------
+  function renderMaterials() {
+    const mid = S.route.mid;
+    const tags = [...new Set(S.materials.flatMap((m) => m.tags || []))].sort((a, b) => a.localeCompare(b, 'ko'));
+    if (S.matFilter.tag && !tags.includes(S.matFilter.tag)) S.matFilter.tag = '';
+    $('#main').innerHTML = `
+    <div class="mats">
+      <div class="mats-list">
+        <div class="mats-head">
+          <h1>소재 창고</h1>
+          <button class="btn primary small add-btn" data-act="new-material">${PLUS_I}추가</button>
+        </div>
+        <input id="mat-search" type="search" placeholder="제목, 내용, 태그 검색" value="${esc(S.matFilter.q)}">
+        ${tags.length ? `<div class="chips tag-row">
+          <button class="chip ${!S.matFilter.tag ? 'active' : ''}" data-act="mat-tag" data-tag="">전체</button>
+          ${tags.map((t) => `<button class="chip ${S.matFilter.tag === t ? 'active' : ''}" data-act="mat-tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}
+        </div>` : ''}
+        <div id="mat-cards"></div>
+      </div>
+      <div class="mats-detail" id="mat-detail"></div>
+    </div>`;
+    $('#mat-search').addEventListener('input', e => {
+      S.matFilter.q = e.target.value;
+      renderMatCards();
+    });
+    $('#mat-detail').addEventListener('input', editMaterialField);
+    renderMatCards();
+    renderMatDetail(mid);
+    if (mid && mid === createdId) {
+      $('#mat-cards .mcard.active')?.classList.add('new-item');
+      $('#mat-detail .mat-form')?.classList.add('new-record');
+    }
+    createdId = null;
+  }
+
+  function renderMatCards() {
+    const el = $('#mat-cards');
+    if (!el) return;
+    const list = S.materials
+      .filter((m) => (!S.matFilter.tag || (m.tags || []).includes(S.matFilter.tag)) && matMatches(m, S.matFilter.q))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    el.innerHTML = list.map((m) => matCardHtml(m)).join('') || `<p class="muted small pad">${S.materials.length ? '조건에 맞는 소재가 없습니다.' : '아직 소재가 없습니다.'}</p>`;
+  }
+
+  function matCardHtml(m) {
+    const n = materialUsage(m.id).length;
+    return `<a class="mcard ${S.route.mid === m.id ? 'active' : ''}" href="#/materials/${m.id}" data-mid="${m.id}">
+      <span class="mc-title">${esc(m.title || '제목 없는 소재')}</span>
+      <span class="mc-meta">${esc([m.period, m.role].filter(Boolean).join(' · ')) || '&nbsp;'}</span>
+      ${m.notes ? `<span class="mc-snip">${esc(m.notes.slice(0, 120))}</span>` : ''}
+      <span class="mc-foot"><span class="mc-tags">${(m.tags || []).map((t) => '#' + esc(t)).join(' ')}</span>${n ? `<span class="mc-use">${n}곳 사용</span>` : ''}</span>
+    </a>`;
+  }
+
+  // 소재·스펙에 같은 메모 편집기를 쓴다. 기존 키의 평문은 검색·AI·CSV에서 그대로 읽는다.
+  function mountListNote(host, item, key, commit) {
+    const label = host.parentElement.querySelector('.f-label');
+    const richKey = key + 'Rich';
+    const editor = NoteEditor.mount(host, {
+      text: item[key], rich: item[richKey], label: label.textContent, placeholder: host.dataset.placeholder,
+      onChange({ text, rich }) {
+        if (!host.isConnected) return;
+        item[key] = text;
+        if (text) item[richKey] = rich;
+        else delete item[richKey];
+        commit(item);
+      },
+    });
+    label.addEventListener('click', () => editor.focus());
+  }
+
+  function editMaterialField(e) {
+    const el = e.target;
+    const key = el.dataset.mbind;
+    if (!key || el.tagName !== 'INPUT') return;
+    const item = S.materials.find(x => x.id === S.route.mid);
+    if (!item) return;
+    if (key === 'tags') item.tags = el.value.split(/[,，#]/).map(s => s.trim()).filter(Boolean);
+    else item[key] = el.value;
+    commitMaterialEdit(item);
+  }
+
+  function commitMaterialEdit(m) {
+    m.updatedAt = Date.now();
+    const card = $(`.mcard[data-mid="${m.id}"]`);
+    if (card) { const tmp = document.createElement('div'); tmp.innerHTML = matCardHtml(m); card.replaceWith(tmp.firstElementChild); }
+    if (m.draft) {
+      if (!matHasContent(m)) return;
+      delete m.draft;
+      renderNav();
+    }
+    markMatDirty();
+  }
+
+  function renderMatDetail(mid) {
+    const el = $('#mat-detail');
+    const m = S.materials.find((x) => x.id === mid);
+    if (!m) {
+      el.innerHTML = matOverviewHtml();
+      return;
+    }
+    const uses = materialUsage(m.id);
+    el.innerHTML = `
+      <div class="mat-form">
+        <input class="mat-title" data-mbind="title" aria-label="소재 제목" placeholder="소재 제목" value="${esc(m.title)}">
+        <div class="mat-meta-row">
+          <label class="field"><span class="f-label">시기</span><input data-mbind="period" placeholder="예) 2023.03 – 2023.12" value="${esc(m.period)}"></label>
+          <label class="field"><span class="f-label">소속 · 역할</span><input data-mbind="role" placeholder="예) ○○ 봉사단 팀장" value="${esc(m.role)}"></label>
+          <label class="field"><span class="f-label">태그</span><input data-mbind="tags" placeholder="쉼표로 구분 — 봉사, 해외" value="${esc((m.tags || []).join(', '))}"></label>
+        </div>
+        <div class="field mat-notes">
+          <span class="f-label">자유 메모</span>
+          <div class="library-note" data-mbind="notes"></div>
+        </div>
+        <div class="mat-struct-head">
+          <h4>정리</h4>
+          <span class="f-hint">선택 — 문항에 옮겨 쓰기 좋게 핵심만 뽑아 두기</span>
+        </div>
+        <div class="mat-struct">
+          ${MAT_FIELDS.map(([k, label, ph]) => `
+            <div class="field"><span class="f-label">${label}</span><div class="library-note" data-mbind="${k}" data-placeholder="${esc(ph)}"></div></div>`).join('')}
+        </div>
+        <div class="mat-uses">
+          <h4>사용한 곳</h4>
+          ${uses.length ? `<ul class="plain-list">${uses.map((u) => `<li><a href="#/p/${u.p.id}/${u.q.id}"><span class="pl-main">${u.i + 1}. ${esc(u.q.title)}</span><span class="pl-sub">${esc(u.p.name)}</span></a></li>`).join('')}</ul>` : '<p class="muted small">아직 어떤 문항에도 연결되지 않았습니다.</p>'}
+        </div>
+        <div class="mat-foot">
+          <span class="muted small">최근 수정 ${fmtTime(m.updatedAt)}</span>
+          ${deleteButton('delete-material', '소재 삭제', { data: { mid: m.id }, hint: uses.length ? `${uses.length}개 문항의 연결도 해제합니다` : '휴지통으로 이동합니다' })}
+        </div>
+      </div>`;
+    for (const host of $$('.library-note[data-mbind]', el)) mountListNote(host, m, host.dataset.mbind, commitMaterialEdit);
+  }
+
+  // 숫자 카드 (소재 창고 · 자격·스펙 한눈에 보기)
+  const OV_I = {
+    stack: '<path d="M2.5 5.6 8 2.8l5.5 2.8L8 8.4z"/><path d="m2.5 8.3 5.5 2.8 5.5-2.8M2.5 11 8 13.8 13.5 11"/>',
+    check: '<circle cx="8" cy="8" r="5.6"/><path d="m5.6 8.1 1.7 1.7 3.2-3.4"/>',
+    clock: '<circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.3"/>',
+    clip: '<path d="M12.6 7.6 8 12.2a3 3 0 0 1-4.2-4.2l4.9-4.9a2 2 0 0 1 2.8 2.8L6.7 10.7a1 1 0 0 1-1.4-1.4l4.3-4.3"/>',
+    bell: '<path d="M4.3 10.8V7.2a3.7 3.7 0 0 1 7.4 0v3.6l1 1.2H3.3zM6.6 13.6a1.5 1.5 0 0 0 2.8 0"/>',
+  };
+  // href가 있으면 눌러서 그 화면으로 가는 카드 (오른쪽에 › 표시)
+  const ovStat = (n, label, icon, kind, hot, href) => {
+    const inner = `<span class="kind-ic lg"><svg viewBox="0 0 16 16" aria-hidden="true">${OV_I[icon]}</svg></span><div><b>${n}</b><small>${label}</small></div>`;
+    return href ? `<a class="ov-stat link k-${kind} ${hot ? 'hot' : ''}" href="${href}">${inner}<span class="ov-go" aria-hidden="true">›</span></a>`
+      : `<div class="ov-stat k-${kind} ${hot ? 'hot' : ''}">${inner}</div>`;
+  };
+
+  function matOverviewHtml() {
+    if (!S.materials.length) return `<div class="es">
+      <div class="es-art" aria-hidden="true">
+        <div class="ma-card ma-b2"></div>
+        <div class="ma-card ma-b1"></div>
+        <div class="ma-card ma-front">
+          <i class="sk sk-title"></i>
+          <i class="sk sk-meta"></i>
+          ${['상황', '한 일', '결과', '배운 점'].map((t, i) => `<div class="ma-row s${i + 1}"><span>${t}</span><i class="sk"></i></div>`).join('')}
+          <div class="ma-tags"><span>#봉사</span><span>#리더십</span></div>
+        </div>
+      </div>
+      <h2 class="es-h">경험을 한 장씩 모아 두세요</h2>
+      <p class="es-p">활동, 프로젝트, 아르바이트처럼 자소서에 쓸 만한 경험을 적어 두면<br>문항을 쓸 때 골라서 꺼내 쓸 수 있어요.</p>
+      <button class="cta" data-act="new-material">${PLUS_I}첫 소재 만들기</button>
+    </div>`;
+    const used = new Set(S.projects.flatMap((p) => p.questions.flatMap((q) => q.materialIds)));
+    const byNew = (x, y) => (y.updatedAt || 0) - (x.updatedAt || 0);
+    const unused = S.materials.filter((x) => !used.has(x.id)).sort(byNew);
+    const shown = unused.length ? unused : [...S.materials].sort(byNew);
+    const tagCount = new Map();
+    for (const x of S.materials) for (const t of x.tags || []) tagCount.set(t, (tagCount.get(t) || 0) + 1);
+    const tags = [...tagCount].sort((a, b) => b[1] - a[1]).slice(0, 16);
+    return `<div class="ov">
+      <div class="ov-stats">
+        ${ovStat(S.materials.length, '모은 소재', 'stack', 'cert')}
+        ${ovStat(S.materials.length - unused.length, '문항에 쓴 소재', 'check', 'edu')}
+        ${ovStat(unused.length, '아직 안 쓴 소재', 'clock', 'award', unused.length > 0)}
+      </div>
+      ${tags.length ? `<section class="ov-sec"><h3 class="ov-h">태그 <span>${tagCount.size}</span></h3>
+        <div class="ov-tags">${tags.map(([t, n]) => `<button class="chip" data-act="mat-tag" data-tag="${esc(t)}">#${esc(t)}<b>${n}</b></button>`).join('')}</div></section>` : ''}
+      <section class="ov-sec"><h3 class="ov-h">${unused.length ? '아직 안 쓴 소재' : '최근 소재'} <span>${shown.length}</span></h3>
+        <div class="mat-unused">${shown.slice(0, 8).map(matCardHtml).join('')}</div></section>
+    </div>`;
+  }
+
+  const matHasContent = (m) => ['title', 'period', 'role', 'notes', ...MAT_FIELDS.map(([k]) => k)].some((k) => String(m[k] || '').trim()) || (m.tags || []).length > 0;
+
+  let createdId;
+  function newMaterial(linkToCurrent) {
+    const m = { id: uid(), title: '', period: '', role: '', tags: [], situation: '', action: '', result: '', lesson: '', notes: '', createdAt: Date.now(), updatedAt: Date.now() };
+    S.materials.unshift(m);
+    createdId = m.id;
+    S.matFilter.q = '';
+    S.matFilter.tag = '';
+    const p = linkToCurrent && curProject(), q = linkToCurrent && curQuestion();
+    if (q) { q.materialIds.push(m.id); markDirty(p); markMatDirty(); } // 문항에 바로 붙이는 경우는 바로 저장
+    else m.draft = true;
+    location.hash = `#/materials/${m.id}`;
+    setTimeout(() => $('.mat-title')?.focus(), 30);
+  }
+
+
+  Object.assign(ACTIONS, {
+    'toggle-mat': (el) => {
+      const p = curProject(), q = curQuestion();
+      const mid = el.dataset.mid;
+      q.materialIds = q.materialIds.includes(mid) ? q.materialIds.filter((x) => x !== mid) : [...q.materialIds, mid];
+      markDirty(p);
+      renderSideMatList();
+      const badge = $('.tab[data-tab="mat"] .tab-count');
+      const count = materialCount();
+      if (badge) badge.textContent = count ? fmt(count) : '';
+    },
+    'new-material': (el) => newMaterial(el.dataset.link === '1'),
+
+    'mat-tag': (el) => { S.matFilter.tag = el.dataset.tag; renderMaterials(); },
+    'delete-material': (el) => {
+      const m = S.materials.find((x) => x.id === el.dataset.mid);
+      if (!m) return;
+      if (m.draft) { S.materials = S.materials.filter((x) => x !== m); location.hash = '#/materials'; return; }
+      const uses = materialUsage(m.id);
+      S.materials = S.materials.filter((x) => x.id !== m.id);
+      for (const u of uses) { u.q.materialIds = u.q.materialIds.filter((x) => x !== m.id); markDirty(u.p); }
+      markMatDirty();
+      location.hash = '#/materials';
+    },
+  });
+
+  return { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote };
+})();

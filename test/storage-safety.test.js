@@ -1,0 +1,164 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { startServer } = require('../test-support/server');
+const storage = require('../sync-storage');
+
+async function fixture(t) {
+  const { api, dataDir } = await startServer(t);
+  const drive = path.join(path.dirname(dataDir), 'Drive');
+  await fs.mkdir(drive);
+  const target = path.join(drive, '자소서데이터');
+  const preview = () => api('POST', '/sync/preview', { path: drive });
+  const connect = (pv, use = 'here', overwrite = false) =>
+    api('POST', '/sync/connect', { path: drive, preview: pv.preview, use, overwrite });
+  const disconnect = () => api('POST', '/sync/disconnect', {});
+  return { api, dataDir, drive, target, preview, connect, disconnect };
+}
+
+test('일반 projects는 보존하고 전용 폴더만 연결한다. 낯선 파일·변경된 미리보기·잘못된 방향은 거부한다', async t => {
+  const { api, drive, target, preview, connect, disconnect } = await fixture(t);
+  const ordinary = path.join(drive, 'projects');
+  await fs.mkdir(ordinary);
+  await fs.writeFile(path.join(ordinary, 'work.txt'), '외부 작업');
+  const pv = await preview();
+  assert.equal(path.relative(pv.target, target), '');
+  await assert.rejects(connect(pv, 'there'), { status: 409 });
+  await fs.mkdir(path.join(target, 'projects'), { recursive: true });
+  const unrelated = path.join(target, 'projects', 'README.txt');
+  await fs.writeFile(unrelated, '외부 자료');
+  await assert.rejects(connect(pv), { status: 409 });
+  assert.equal(await fs.readFile(unrelated, 'utf8'), '외부 자료');
+  await fs.rename(target, path.join(drive, 'other'));
+  await api('POST', '/projects', { name: '지원서', questions: [{ content: '초안' }] });
+  await assert.rejects(connect(pv), { status: 409 });
+  await connect(await preview());
+  assert.equal(await fs.readFile(path.join(ordinary, 'work.txt'), 'utf8'), '외부 작업');
+  assert.equal(JSON.parse(await fs.readFile(path.join(target, storage.MARKER))).app, 'Jasoseol');
+  await disconnect();
+  const existing = await preview();
+  await assert.rejects(connect(existing), { status: 409 });
+  await fs.rename(path.join(target, 'projects'), path.join(drive, 'moved'));
+  await assert.rejects(connect(existing, 'there'), { status: 409 });
+  assert.equal((await api('GET', '/projects')).length, 1);
+});
+
+test('기존 폴더의 소재만 있어도 보호하며, 사용 중·동기화 중·손상된 잠금은 연결과 해제에서 우회하지 않는다', async t => {
+  const { api, target, preview, connect, disconnect } = await fixture(t);
+  await api('PUT', '/materials', { list: [{ id: 'm' }], base: '' });
+  await connect(await preview());
+  await disconnect();
+  const pv = await preview();
+  assert.equal(pv.there.projects, 0);
+  assert.equal(pv.there.materials, 1);
+  assert.equal(pv.there.hasData, true);
+  const file = path.join(target, storage.LOCK);
+  const foreign = JSON.stringify({ id: 'other', name: '동료', held: true, at: Date.now() });
+  const previous = await fs.readFile(file);
+  const delayed = JSON.stringify({ ...JSON.parse(previous), id: 'other', filesHash: 'still-downloading' });
+  for (const lock of [foreign, delayed, JSON.stringify({ id: 'other', at: Date.now(), held: false, hash: 'not-ready' }), '{']) {
+    await fs.writeFile(file, lock);
+    for (const use of ['here', 'there']) {
+      await assert.rejects(connect(pv, use, true), e => e.status === (lock === '{' ? 409 : 423));
+      assert.equal(await fs.readFile(file, 'utf8'), lock);
+    }
+  }
+  await fs.writeFile(file, previous);
+  await connect(pv, 'there');
+  await fs.writeFile(file, foreign);
+  await assert.rejects(disconnect(), { status: 423 });
+  assert.equal(await fs.readFile(file, 'utf8'), foreign);
+  assert.equal((await api('GET', '/info')).sync.on, true);
+});
+
+test('첨부 열거·복사 실패 시 이전 본문과 첨부를 보존하고 불완전한 사본으로 연결 해제하지 않는다', async t => {
+  const { api, dataDir, target, preview, connect, disconnect } = await fixture(t);
+  const project = await api('POST', '/projects', { name: '첫 버전', questions: [] });
+  const folder = path.join(dataDir, 'files', project.id);
+  const attachment = path.join(folder, 'a.txt');
+  await fs.mkdir(folder);
+  await fs.writeFile(attachment, '기존 첨부');
+  await connect(await preview());
+  await api('PUT', '/projects/' + project.id, { ...project, name: '다음 버전' });
+  const oldName = async () => JSON.parse(await fs.readFile(path.join(dataDir, 'projects', project.id + '.json'))).name;
+  const source = await storage.inspect(target);
+  const fail = () => { throw Object.assign(new Error('읽기 실패'), { code: 'EIO' }); };
+  for (const method of ['readdir', 'copyFile']) {
+    const original = fs[method];
+    const mocked = t.mock.method(fs, method, (p, ...args) => String(p).includes(path.join(target, 'files')) ? fail() : original(p, ...args));
+    try { await assert.rejects(storage.mirror(source, dataDir, () => {}), /읽기 실패/); }
+    finally { mocked.mock.restore(); }
+    assert.equal(await oldName(), '첫 버전');
+    assert.equal(await fs.readFile(attachment, 'utf8'), '기존 첨부');
+  }
+  const files = path.join(target, 'files');
+  const moved = path.join(path.dirname(target), 'moved');
+  await fs.rename(files, moved);
+  await assert.rejects(disconnect(), { status: 409 });
+  assert.equal((await api('GET', '/info')).sync.on, true);
+  assert.equal(await oldName(), '첫 버전');
+  await fs.rename(moved, files);
+  await disconnect();
+  assert.equal(await oldName(), '다음 버전');
+  assert.equal(await fs.readFile(attachment, 'utf8'), '기존 첨부');
+});
+
+test('연결 설정 저장 실패 시 로컬과 전용 폴더 양쪽을 복구하고 명시한 덮어쓰기만 진행한다', async t => {
+  const { api, dataDir, target, preview, connect, disconnect } = await fixture(t);
+  const p = await api('POST', '/projects', { name: '드라이브 저장본', questions: [] });
+  await connect(await preview());
+  await disconnect();
+  await api('PUT', '/projects/' + p.id, { ...p, name: '수정된 로컬본' });
+  const name = async root => JSON.parse(await fs.readFile(path.join(root, 'projects', p.id + '.json'))).name;
+  const obstacle = path.join(path.dirname(dataDir), 'config.json.tmp');
+  await fs.mkdir(obstacle);
+  for (const use of ['here', 'there']) {
+    await assert.rejects(connect(await preview(), use, true));
+    assert.equal(await name(dataDir), '수정된 로컬본');
+    assert.equal(await name(target), '드라이브 저장본');
+    assert.equal((await api('GET', '/info')).sync.on, false);
+  }
+  await fs.rmdir(obstacle);
+  await connect(await preview(), 'here', true);
+  assert.equal(await name(target), '수정된 로컬본');
+});
+
+test('목록은 파일과 같은 버전을 반환하고 이전 버전과 잘못된 배열을 거부한다', async t => {
+  const { api, dataDir } = await startServer(t);
+  for (const kind of ['materials', 'specs']) {
+    const route = '/' + kind;
+    const list = [{ id: 'a', name: '새 자료' }];
+    const saved = await api('PUT', route, { list, base: '' });
+    const state = await api('GET', route + '/state');
+    assert.equal(saved.version, state.version);
+    assert.deepEqual(state.list, list);
+    await assert.rejects(api('PUT', route, []), { status: 409 });
+    await assert.rejects(api('PUT', route, { list: [], base: '' }), e =>
+      e.status === 409 && e.data.version === saved.version && e.data.server[0].name === '새 자료');
+    const file = path.join(dataDir, kind + '.json');
+    await fs.writeFile(file, '{}');
+    await assert.rejects(api('PUT', route, { list: [], base: saved.version }), { status: 409 });
+    assert.equal(await fs.readFile(file, 'utf8'), '{}');
+  }
+});
+
+test('손상된 지원서는 원본 보관과 대조에 성공한 경우에만 교체한다', async t => {
+  const { api, dataDir } = await startServer(t);
+  const p = await api('POST', '/projects', { name: '수정', questions: [] });
+  const file = path.join(dataDir, 'projects', p.id + '.json');
+  const trash = path.join(dataDir, 'trash');
+  const broken = Buffer.from([123, 34, 88, 255]);
+  await fs.writeFile(file, broken);
+  await fs.rename(trash, trash + '-original');
+  await fs.writeFile(trash, '대체 파일');
+  await assert.rejects(api('PUT', '/projects/' + p.id, p), { status: 409 });
+  assert.deepEqual(await fs.readFile(file), broken);
+  await fs.unlink(trash);
+  await fs.rename(trash + '-original', trash);
+  await api('PUT', '/projects/' + p.id, p);
+  const [backup] = (await fs.readdir(trash)).filter(x => x.startsWith('broken-project-'));
+  assert.deepEqual(await fs.readFile(path.join(trash, backup)), broken);
+  assert.equal(JSON.parse(await fs.readFile(file)).id, p.id);
+});

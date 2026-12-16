@@ -1,0 +1,71 @@
+/* 조작부를 누르거나 빠르게 두 번 눌러도 Edge의 텍스트 선택 메뉴가 뜨지 않게 한다. */
+:is(button, summary, [role="button"], [role="tab"], .spec-views, .nav-links, .nav-rail,
+    .brand-row, .nav-sec, .nav-projects, .nav-foot, .side-head, .side-rail, .spec-add,
+    .note-editor-toolbar, .qlist, .st-head, .mats-head, .spec-group > summary, .btn, .icon-btn),
+:is(button, summary, [role="button"], [role="tab"], .btn, .icon-btn) * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+input, textarea, [contenteditable="true"], .review-text, .read-answer, .note-copy {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* 테마를 바꾸는 동안만 전체 화면에 두 가닥의 파문을 만든다. */
+@property --theme-reach {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+.changing-theme::view-transition-old(root),
+.changing-theme::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+.changing-theme::view-transition-new(root) {
+  mask-image: radial-gradient(circle at var(--theme-origin),
+    #000 calc(var(--theme-reach) - 39px),
+    rgb(0 0 0 / 15%) calc(var(--theme-reach) - 38px) calc(var(--theme-reach) - 33px),
+    rgb(0 0 0 / 86%) calc(var(--theme-reach) - 32px) calc(var(--theme-reach) - 21px),
+    transparent calc(var(--theme-reach) - 20px) calc(var(--theme-reach) - 4px),
+    rgb(0 0 0 / 70%) calc(var(--theme-reach) - 3px) var(--theme-reach),
+    transparent calc(var(--theme-reach) + 1px));
+  animation: theme-reveal .66s cubic-bezier(.37,.02,.19,1) both;
+}
+@keyframes theme-reveal {
+  from { --theme-reach: 0px; }
+  to { --theme-reach: var(--theme-radius); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spec-add[open] .spec-add-menu, .tool-more[open] > div {
+    transform-origin: right top;
+    animation: menu-open .25s cubic-bezier(.22,1.34,.38,1);
+  }
+  .note-actions .tool-more[open] > div { transform-origin: bottom right; }
+  .spec-add[open] .add-btn svg { transform: rotate(45deg); }
+  .spec-add .add-btn svg { transition: transform .24s ease; }
+  :where(.spec-add[open]) .spec-add-btn { animation: menu-item .22s ease-out backwards; }
+  .spec-add-btn:nth-child(2) { animation-delay: 25ms; }
+  .spec-add-btn:nth-child(3) { animation-delay: 45ms; }
+  .spec-add-btn:nth-child(4) { animation-delay: 65ms; }
+  .spec-add-btn:nth-child(5) { animation-delay: 85ms; }
+  .spec-add-btn:nth-child(6) { animation-delay: 105ms; }
+  .new-record { transform-origin: 12% 0; animation: record-open .34s cubic-bezier(.22,1.12,.39,1); }
+  .mcard.new-item { transform-origin: top left; animation: card-unfold .3s cubic-bezier(.22,1.2,.4,1); }
+  .new-record > :is(.spec-grid, .mat-meta-row, .mat-notes, .spec-files-sec, .mat-struct) {
+    animation: field-open .36s cubic-bezier(.18,.78,.22,1) backwards;
+  }
+  .new-record > :is(.mat-notes, .spec-files-sec) { animation-delay: 55ms; }
+  .new-record > .mat-struct { animation-delay: 105ms; }
+  .spec-form .fc-add { animation: field-open .35s ease-out; }
+  .modal:has(form[data-form]), .modal:has(.fmodal), .modal:has(.extract-panel) {
+    animation: record-open .23s cubic-bezier(.2,1.09,.32,1);
+  }
+}
+@keyframes menu-open { from { transform: translateY(-5px) scale(.87,.68); } }
+@keyframes menu-item { from { transform: translateX(9px); } }
+@keyframes card-unfold { from { clip-path: inset(0 0 90% 0 round 9px); transform: translateY(-5px) scale(.95); } to { clip-path: inset(0 round 9px); transform: none; } }
+@keyframes record-open { from { transform: translateY(15px) scale(.972); } }
+@keyframes field-open { from { transform: translateY(14px); clip-path: inset(0 0 24% 0 round 9px); } to { clip-path: inset(0 round 9px); } }

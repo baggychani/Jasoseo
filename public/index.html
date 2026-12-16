@@ -3,12 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>자소서 작업실</title>
+  <title>자소설</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/fonts/fonts.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700&display=swap">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/styles/home.css">
+  <link rel="stylesheet" href="/styles/editor.css">
+  <link rel="stylesheet" href="/styles/dialogs.css">
+  <link rel="stylesheet" href="/styles/materials.css">
+  <link rel="stylesheet" href="/styles/specs.css">
+  <link rel="stylesheet" href="/styles/spec-file-browser.css">
+  <link rel="stylesheet" href="/notes.css">
+  <link rel="stylesheet" href="/note-editor.css">
+  <link rel="stylesheet" href="/compare-view.css">
+  <link rel="stylesheet" href="/styles/motion.css">
+  <link rel="stylesheet" href="/styles/hold-delete.css">
+  <link rel="stylesheet" href="/styles/spec-extract.css">
 </head>
 <body>
   <div id="app">
@@ -18,9 +30,33 @@
   </div>
   <div id="modal-root"></div>
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js"></script>
-  <script src="/sync.js"></script>
-  <script src="/ai.js"></script>
-  <script src="/specs.js"></script>
+  <!-- 공통 기능과 앱 상태를 먼저 준비하고 도구 모음은 각 탭이 준비된 뒤 등록한다. -->
+  <script defer src="/writing.js"></script>
+  <script defer src="/note-editor.js"></script>
+  <script defer src="/draft-store.js"></script>
+  <script defer src="/icons.js"></script>
+  <script defer src="/app.js"></script>
+  <script defer src="/hold-delete.js"></script>
+  <script defer src="/motion.js"></script>
+  <script defer src="/editor-save.js"></script>
+  <script defer src="/project-forms.js"></script>
+  <script defer src="/home.js"></script>
+  <script defer src="/materials.js"></script>
+  <script defer src="/trash.js"></script>
+  <script defer src="/search.js"></script>
+  <script defer src="/project-files.js"></script>
+  <script defer src="/notes.js"></script>
+  <script defer src="/compare.js"></script>
+  <script defer src="/compare-view.js"></script>
+  <script defer src="/review.js"></script>
+  <script defer src="/sync.js"></script>
+  <script defer src="/ai.js"></script>
+  <script defer src="/spec-expiry.js"></script>
+  <script defer src="/specs.js"></script>
+  <script defer src="/pdf-viewer.js"></script>
+  <script defer src="/spec-files.js"></script>
+  <script defer src="/spec-extract.js"></script>
+  <script defer src="/spec-file-browser.js"></script>
+  <script defer src="/editor-tools.js"></script>
 </body>
 </html>

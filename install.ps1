@@ -1,4 +1,4 @@
-﻿# 자소서 작업실 — 이 컴퓨터에 설치 (노트북 등 새 컴퓨터에서 한 번만 실행)
+﻿# 자소설 — 이 컴퓨터에 설치 (노트북 등 새 컴퓨터에서 한 번만 실행)
 #  1) Node.js 확인
 #  2) 로그인 때 서버 자동 시작(시작프로그램) + 바탕화면 바로가기 만들기
 #  3) 서버 켜고 앱 창 열기
@@ -7,13 +7,21 @@
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $root
+Set-Location -LiteralPath $root
 Add-Type -AssemblyName PresentationFramework
-function Show-Msg($m) { [System.Windows.MessageBox]::Show($m, '자소서 작업실 설치') | Out-Null }
+function Show-Msg($m) { [System.Windows.MessageBox]::Show($m, '자소설 설치') | Out-Null }
 
 # --- Node.js ---
 if (-not (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue)) {
   Show-Msg "Node.js가 없습니다.`nhttps://nodejs.org 에서 LTS를 설치한 뒤 install.bat을 다시 실행해 주세요.`n(또는 PowerShell에서: winget install OpenJS.NodeJS.LTS)"
+  exit 1
+}
+
+# 이 설치본이 실행한 서버만 재시작한다. 다른 앱이 포트를 쓰면 설치를 중단한다.
+try {
+  & (Join-Path $root 'stop.ps1') -ForInstall
+} catch {
+  Show-Msg $_.Exception.Message
   exit 1
 }
 
@@ -31,13 +39,12 @@ function New-Shortcut($path, $script) {
   $l.WindowStyle = 7
   $l.Save()
 }
-New-Shortcut (Join-Path ([Environment]::GetFolderPath('Startup')) '자소서 작업실 서버.lnk') 'keep-alive.ps1'
-New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) '자소서 작업실.lnk') 'launch.ps1'
-
-# --- 이미 돌고 있는 서버가 있으면 새 설정으로 다시 켜지게 node만 끔(감시자가 2초 뒤 다시 켬) ---
-Get-NetTCPConnection -LocalPort 4321 -State Listen -ErrorAction SilentlyContinue |
-  ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
-Start-Sleep -Seconds 1
+# 이미 설치된 자동 실행 항목은 같은 파일을 갱신해 중복 실행을 막는다.
+$startupDir = [Environment]::GetFolderPath('Startup')
+$startupLink = Join-Path $startupDir '자소서 작업실 서버.lnk'
+if (-not (Test-Path -LiteralPath $startupLink)) { $startupLink = Join-Path $startupDir '자소설 서버.lnk' }
+New-Shortcut $startupLink 'keep-alive.ps1'
+New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) '자소설.lnk') 'launch.ps1'
 
 & (Join-Path $root 'launch.ps1')
-Show-Msg "설치 완료!`n`n바탕화면의 '자소서 작업실'로 여세요. 로그인하면 서버가 자동으로 켜집니다.`n`n데스크톱과 같은 자소서를 쓰려면: 앱 왼쪽 아래 '기기 연동' → Google Drive → 연결 → 폴더 데이터 쓰기"
+Show-Msg "설치 완료!`n`n바탕화면의 '자소설'로 여세요. 로그인하면 서버가 자동으로 켜집니다.`n`n데스크톱과 같은 자소서를 쓰려면: 앱 왼쪽 아래 '기기 연동' → Google Drive → 연결 → 폴더 데이터 쓰기"

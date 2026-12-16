@@ -1,0 +1,61 @@
+'use strict';
+
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+async function readJSON(file, fallback) {
+  try {
+    return JSON.parse(await fsp.readFile(file, 'utf8'));
+  } catch (e) {
+    if (e.code === 'ENOENT') return fallback;
+    throw e;
+  }
+}
+
+async function writeJSONAtomic(file, data) {
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  const json = JSON.stringify(data, null, 2);
+  const tmp = `${file}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  await fsp.writeFile(tmp, json, 'utf8');
+  // Windows에서 백신·구글 드라이브가 파일을 잠깐 잡고 있으면 rename이 실패함 → 조금 기다렸다 다시
+  for (let i = 0; ; i++) {
+    try {
+      await fsp.rename(tmp, file);
+      return json;
+    } catch (e) {
+      if (i < 6 && ['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) { await new Promise((r) => setTimeout(r, 60 * (i + 1))); continue; }
+      // 원본에 직접 덮어쓰다 중단되면 최신 정상본까지 잃는다. 브라우저 임시본으로 재시도.
+      await fsp.unlink(tmp).catch(() => {});
+      throw e;
+    }
+  }
+}
+
+function today() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function stamp() {
+  return new Date().toISOString().replace(/[:.]/g, '-');
+}
+
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+function safeId(id) {
+  if (!ID_RE.test(String(id || ''))) throw httpError(400, '잘못된 ID');
+  return id;
+}
+
+function newId() {
+  return crypto.randomBytes(6).toString('hex');
+}
+
+function httpError(status, message) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}
+
+module.exports = { readJSON, writeJSONAtomic, today, stamp, ID_RE, safeId, newId, httpError };

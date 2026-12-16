@@ -5,7 +5,7 @@
 'use strict';
 
 const AI = { connected: false, name: null, email: null, model: null, usageUrl: 'https://chatgpt.com/settings/usage' };
-const AI_P = { key: null, msgs: [], busy: null, sel: null, draft: '', models: null, modelErr: '' };
+const aiSessions = new Map();
 const GPT_MARK = '<svg class="gpt-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 1.8l1.1 3.1 3.1 1.1-3.1 1.1-1.1 3.1-1.1-3.1-3.1-1.1 3.1-1.1zM12 9.2l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6z" fill="currentColor"/></svg>';
 const AI_MAX_KEEP = 80, AI_MAX_SEND = 40;
 
@@ -17,7 +17,8 @@ async function loadAI() {
     const r = await fetch('/api/ai');
     if (r.ok) Object.assign(AI, await r.json());
   } catch { /* noop */ }
-  if (!AI.connected) AI_P.models = null;
+  if (!AI.connected) AI.models = null;
+  window.dispatchEvent(new Event('ai-connection'));
   aiRedraw();
 }
 
@@ -49,29 +50,29 @@ window.addEventListener('focus', () => { if (aiLoggingIn) loadAI(); });
 async function aiLogout() {
   if (!confirm('ChatGPT 연결을 끊을까요? 다시 쓰려면 로그인해야 해요.')) return;
   try { Object.assign(AI, await api('POST', '/ai/logout', {})); } catch { /* noop */ }
-  AI_P.models = null;
+  AI.models = null;
   aiRedraw();
 }
 
 async function aiLoadModels() {
-  if (AI_P.models || AI_P.modelErr === 'loading') return;
-  AI_P.modelErr = 'loading';
+  if (AI.models || AI.modelErr === 'loading') return;
+  AI.modelErr = 'loading';
   try {
     const r = await fetch('/api/ai/models');
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || '모델 목록을 못 불러왔어요');
     const j = await r.json();
-    AI_P.models = j.models;
+    AI.models = j.models;
     AI.model = j.model;
-    AI_P.modelErr = '';
+    AI.modelErr = '';
   } catch (e) {
-    AI_P.modelErr = e.message;
+    AI.modelErr = e.message;
   }
   const sel = $('#tab-body .ai-model');
   if (sel) sel.outerHTML = aiModelSelect();
 }
 function aiModelSelect() {
-  if (!AI_P.models) return `<select class="ai-model" disabled title="${esc(AI_P.modelErr && AI_P.modelErr !== 'loading' ? AI_P.modelErr : '')}"><option>${AI_P.modelErr && AI_P.modelErr !== 'loading' ? '모델 목록 없음' : '불러오는 중…'}</option></select>`;
-  return `<select class="ai-model" data-ai-change="model" title="모델">${AI_P.models.map((m) => `<option value="${esc(m.id)}"${m.id === AI.model ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
+  if (!AI.models) return `<select class="ai-model" disabled title="${esc(AI.modelErr && AI.modelErr !== 'loading' ? AI.modelErr : '')}"><option>${AI.modelErr && AI.modelErr !== 'loading' ? '모델 목록 없음' : '불러오는 중…'}</option></select>`;
+  return `<select class="ai-model" data-ai-change="model" title="모델">${AI.models.map((m) => `<option value="${esc(m.id)}"${m.id === AI.model ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`;
 }
 
 // ── 질문 보내기: 답이 오는 대로 onText(지금까지 받은 글자 전체)
@@ -153,7 +154,7 @@ function aiInstructions(p, q) {
 본문:
 ${x.content.trim() ? x.content : '(아직 비어 있음)'}`;
   };
-  return `너는 한국어 자기소개서 첨삭 코치야. 사용자는 '자소서 작업실' 앱에서 지원서 하나를 쓰고 있고, 아래는 그 지원서 전체(모든 문항·본문·메모·소재)와 지원자의 자격·스펙 목록이야.
+  return `너는 한국어 자기소개서 첨삭 코치야. 사용자는 '자소설' 앱에서 지원서 하나를 쓰고 있고, 아래는 그 지원서 전체(모든 문항·본문·메모·소재)와 지원자의 자격·스펙 목록이야.
 - 한국어로 답해. 핵심부터, 짧고 구체적으로. 필요하면 목록으로.
 - 사용자의 경험·숫자·사실을 지어내지 마. 근거가 모자라면 무엇을 채워야 하는지 물어봐.
 - 상투적인 표현, 과장된 수식, 기계적으로 다듬은 티가 나는 문장은 피하고 사람이 쓴 자연스러운 문장으로.
@@ -186,6 +187,25 @@ function aiSpecsText() {
 // ── 지원서별 대화 (이 브라우저에 보관). 문항을 옮겨 다녀도 같은 대화가 이어짐
 const aiKey = (pid) => `ai-chat:${pid}`;
 function aiLoadChat(key) { const v = store.get(key, []); return Array.isArray(v) ? v : []; }
+// 지원서마다 입력 초안·진행 중인 요청을 유지한다. 전송하지 않은 내용은 메모리에만 둔다.
+function aiSession(p = curProject()) {
+  if (!p) return null;
+  const key = aiKey(p.id);
+  if (!aiSessions.has(key)) {
+    aiSessions.set(key, { key, msgs: aiLoadChat(key), draft: '', busy: null, selections: new Map() });
+  }
+  return aiSessions.get(key);
+}
+function aiVisible(session) {
+  return session && session.key === aiKey(curProject()?.id) && $('#tab-body .ai-wrap')?.dataset.aiKey === session.key;
+}
+function aiUpdateBusy(session) {
+  if (!aiVisible(session)) return;
+  $('#tab-body .ai-wrap').classList.toggle('busy', !!session.busy);
+  const button = $('#tab-body .ai-send');
+  button.title = session.busy ? '멈추기' : '보내기';
+  button.setAttribute('aria-label', button.title);
+}
 function aiSaveChat(key, msgs) {
   const keep = msgs.filter((m) => m.role === 'user' || (m.role === 'assistant' && m.text));
   if (keep.length) store.set(key, keep.slice(-AI_MAX_KEEP));
@@ -250,10 +270,11 @@ function aiMd(src, block) {
   return out.join('');
 }
 // 답 속 문안 블록 ```draft → 카드 (분량 + 복사)
-function aiDraftCard(lines, n) {
+function aiDraftCard(lines, n, qid) {
   const text = lines.join('\n').trim();
   if (!text) return null;
-  const q = curQuestion();
+  // 다른 문항을 보는 중에 도착한 문안도 질문 당시 문항의 분량 기준을 쓴다.
+  const q = qid ? curProject()?.questions.find(x => x.id === qid) : curQuestion();
   let count = '';
   if (q) {
     const L = q.limit, v = measure(text, L), max = L.unit === 'none' ? 0 : Number(L.max) || 0;
@@ -262,7 +283,7 @@ function aiDraftCard(lines, n) {
   return `<div class="ai-draft"><div class="ai-dtext">${esc(text).replace(/\n/g, '<br>')}</div>
     <div class="ai-dfoot">${count}<span class="grow"></span><button class="btn small" data-ai="copy-draft" data-b="${n}">복사</button></div></div>`;
 }
-const aiBotHTML = (m) => aiMd(m.text, (lang, lines, n) => (lang === 'draft' ? aiDraftCard(lines, n) : null));
+const aiBotHTML = (m) => aiMd(m.text, (lang, lines, n) => (lang === 'draft' ? aiDraftCard(lines, n, m.qid) : null));
 function aiDrafts(text) {
   const out = [], lines = String(text).replace(/\r/g, '').split('\n');
   for (let i = 0; i < lines.length; i++) {
@@ -275,14 +296,13 @@ function aiDrafts(text) {
   return out;
 }
 
-function aiMsgHTML(m, k) {
+function aiMsgHTML(m, k, typing) {
   if (m.role === 'user') return `<div class="ai-m me" data-k="${k}"><div class="ai-bub">${esc(m.text).replace(/\n/g, '<br>')}</div>${m.sel ? `<div class="ai-msel">선택: ${esc(m.sel.length > 80 ? m.sel.slice(0, 80) + '…' : m.sel)}</div>` : ''}${m.q ? `<div class="ai-msel">${esc(m.q)}</div>` : ''}</div>`;
   if (m.role === 'error') {
     const act = m.code === 'login' ? '<button class="btn small" data-ai="login">다시 로그인</button>'
       : m.code === 'limit' ? `<a class="btn small" href="${esc(AI.usageUrl)}" target="_blank" rel="noopener">사용량 관리</a>` : '';
     return `<div class="ai-m err" data-k="${k}"><p>${esc(m.text)}</p>${act}</div>`;
   }
-  const typing = AI_P.busy && k === AI_P.msgs.length - 1;
   return `<div class="ai-m bot ${typing ? 'typing' : ''}" data-k="${k}"><div class="md">${aiBotHTML(m)}</div><div class="ai-acts"><button class="ai-a" data-ai="copy">복사</button></div></div>`;
 }
 
@@ -290,11 +310,13 @@ const AI_SUG_EMPTY = ['이 문항이 묻는 걸 정리해 줘', '다른 문항�
 const AI_SUG_BODY = ['이 문항 첨삭해 줘', '문항 의도에 맞게 썼는지 봐 줘', '어색한 문장만 짚어 줘', '분량에 맞게 다듬어 줘'];
 const AI_SUG_ALL = ['문항끼리 겹치는 경험·문장 찾아 줘', '지원서 전체를 읽고 약한 문항부터 짚어 줘'];
 
-function aiDrawLog() {
+function aiDrawLog(session) {
+  if (!aiVisible(session)) return;
   const log = $('#tab-body .ai-log');
   if (!log) return;
   const q = curQuestion();
-  if (AI_P.msgs.length) log.innerHTML = AI_P.msgs.map(aiMsgHTML).join('');
+  const { msgs, busy } = session;
+  if (msgs.length) log.innerHTML = msgs.map((m, k) => aiMsgHTML(m, k, busy && k === msgs.length - 1)).join('');
   else {
     const p = curProject();
     const filled = p ? p.questions.filter((x) => x.content.trim()).length : 0;
@@ -304,25 +326,38 @@ function aiDrawLog() {
   }
   log.scrollTop = log.scrollHeight;
 }
-function aiDrawSel() {
+function aiSelected(session, q) {
+  const sel = q && session.selections.get(q.id);
+  if (!sel) return '';
+  if (q.content.slice(sel.start, sel.end).trim().slice(0, 4000) === sel.text) return sel.text;
+  session.selections.delete(q.id);
+  return '';
+}
+function aiDrawSel(session) {
+  if (!aiVisible(session)) return;
   const el = $('#tab-body .ai-sel');
   if (!el) return;
-  el.hidden = !AI_P.sel;
-  el.querySelector('span').textContent = AI_P.sel ? `선택: ${AI_P.sel.length > 60 ? AI_P.sel.slice(0, 60) + '…' : AI_P.sel}` : '';
+  const text = aiSelected(session, curQuestion());
+  el.hidden = !text;
+  el.querySelector('span').textContent = text ? `선택: ${text.length > 60 ? text.slice(0, 60) + '…' : text}` : '';
 }
 // 본문에서 고른 부분 → 질문에 붙임 (본문 칸에서 고를 때만 바뀜. 채팅 칸을 눌러도 유지)
-function aiReadSel() {
-  const ed = $('#ed');
-  if (!ed) return;
-  const t = ed.value.slice(ed.selectionStart, ed.selectionEnd).trim();
-  AI_P.sel = t ? t.slice(0, 4000) : null;
-  aiDrawSel();
+function aiReadSel(ed) {
+  const q = curQuestion();
+  if (!q || ed !== $('#ed')) return;
+  const start = ed.selectionStart, end = ed.selectionEnd;
+  const text = ed.value.slice(start, end).trim().slice(0, 4000);
+  if (!text && !aiSessions.has(aiKey(curProject().id))) return;
+  const session = aiSession();
+  if (text) session.selections.set(q.id, { start, end, text });
+  else session.selections.delete(q.id);
+  aiDrawSel(session);
 }
-for (const ev of ['mouseup', 'keyup', 'select']) document.addEventListener(ev, (e) => { if (e.target?.id === 'ed') aiReadSel(); }, true);
+for (const ev of ['mouseup', 'keyup', 'select']) document.addEventListener(ev, (e) => { if (e.target?.id === 'ed') aiReadSel(e.target); }, true);
 
 /** renderTabBody에서 부름 */
 function renderAiTab(body) {
-  const p = curProject(), q = curQuestion();
+  const p = curProject();
   if (!AI.connected) {
     body.innerHTML = `<div class="ai-wrap"><div class="ai-log"><div class="ai-empty ai-login">
       <p><b>ChatGPT 요금제로 바로 묻기</b></p>
@@ -333,34 +368,29 @@ function renderAiTab(body) {
     return;
   }
   if (!p) { body.innerHTML = ''; return; }
-  const key = aiKey(p.id);
-  if (AI_P.key !== key) {
-    if (AI_P.busy && AI_P.key) { /* 받는 중인 답은 원래 문항 대화에 계속 저장됨 */ }
-    AI_P.key = key;
-    AI_P.msgs = aiLoadChat(key);
-    AI_P.sel = null;
-  }
-  body.innerHTML = `<div class="ai-wrap ${AI_P.busy ? 'busy' : ''}">
+  const session = aiSession(p);
+  body.innerHTML = `<div class="ai-wrap" data-ai-key="${esc(session.key)}">
     <div class="ai-h">
       <span class="ai-who" title="${esc(AI.email || '')}">${GPT_MARK}<b>${esc(AI.name || 'ChatGPT')}</b></span>
       ${aiModelSelect()}
       <span class="grow"></span>
-      <button class="icon-btn" data-ai="new" title="새 대화" aria-label="새 대화"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+      ${deleteButton('delete-chat', '대화 삭제', { iconOnly: true, hint: '이 지원서의 대화만 지웁니다' })}
       <button class="icon-btn" data-ai="logout" title="연결 끊기" aria-label="연결 끊기"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2.5M10 5l3 3-3 3M13 8H6.5"/></svg></button>
     </div>
     <div class="ai-log" aria-live="polite"></div>
     <div class="ai-foot">
       <div class="ai-sel" hidden><span></span><button class="icon-btn" data-ai="unsel" title="선택 빼기" aria-label="선택 빼기">✕</button></div>
       <div class="ai-box"><textarea class="ai-ta" rows="1" placeholder="질문하기 · Enter 보내기, Shift+Enter 줄바꿈" spellcheck="false"></textarea>
-        <button class="ai-send" data-ai="send" title="${AI_P.busy ? '멈추기' : '보내기'}" aria-label="보내기"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 13V3M3.8 7.2 8 3l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+        <button class="ai-send" data-ai="send"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 13V3M3.8 7.2 8 3l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
       <div class="ai-plan">ChatGPT 요금제 사용 중 · <a href="${esc(AI.usageUrl)}" target="_blank" rel="noopener">사용량 관리</a></div>
     </div>
   </div>`;
   const ta = $('.ai-ta', body);
-  ta.value = AI_P.draft;
+  ta.value = session.draft;
   aiGrow(ta);
-  aiDrawSel();
-  aiDrawLog();
+  aiUpdateBusy(session);
+  aiDrawSel(session);
+  aiDrawLog(session);
   aiLoadModels();
 }
 function aiGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 180) + 'px'; }
@@ -368,31 +398,34 @@ function aiGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.sc
 async function aiSend(raw) {
   const text = String(raw || '').trim();
   const p = curProject(), q = curQuestion();
-  if (!text || AI_P.busy || !p || !AI.connected) return;
-  AI_P.draft = '';
+  const session = aiSession(p);
+  if (!text || !AI.connected || !aiVisible(session) || session.busy) return;
+  session.draft = '';
   const ta = $('#tab-body .ai-ta');
   if (ta) { ta.value = ''; aiGrow(ta); }
-  const key = AI_P.key, msgs = AI_P.msgs; // 답을 받는 동안 다른 문항으로 가도 이 문항 대화에 저장
-  msgs.push({ role: 'user', text, ...(q ? { q: `${p.questions.indexOf(q) + 1}번 ${q.title || ''}`.trim() } : {}), ...(AI_P.sel ? { sel: AI_P.sel } : {}) });
-  AI_P.sel = null;
-  aiDrawSel();
+  const { key, msgs } = session;
+  const sel = aiSelected(session, q);
+  msgs.push({ role: 'user', text, ...(q ? { qid: q.id, q: `${p.questions.indexOf(q) + 1}번 ${q.title || ''}`.trim() } : {}), ...(sel ? { sel } : {}) });
+  if (q) session.selections.delete(q.id);
+  aiDrawSel(session);
   const history = msgs.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-AI_MAX_SEND);
   if (history[0]?.role === 'assistant') history.shift();
-  const bot = { role: 'assistant', text: '' };
+  const bot = { role: 'assistant', text: '', qid: q?.id };
   msgs.push(bot);
   aiSaveChat(key, msgs);
   const ac = new AbortController();
-  AI_P.busy = ac;
-  $('#tab-body .ai-wrap')?.classList.add('busy');
-  aiDrawLog();
+  session.busy = ac;
+  aiUpdateBusy(session);
+  aiDrawLog(session);
   let frame = 0;
   try {
     await aiStream({ instructions: aiInstructions(p, q), input: history.map(aiInput) }, (t) => {
+      if (ac.signal.aborted || session.busy !== ac) return;
       bot.text = t;
-      if (frame) return;
+      if (frame || !aiVisible(session)) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        if (AI_P.msgs !== msgs) return;
+        if (ac.signal.aborted || session.busy !== ac || !aiVisible(session)) return;
         const log = $('#tab-body .ai-log'), el = log?.lastElementChild?.querySelector('.md');
         if (!el) return;
         const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
@@ -401,39 +434,44 @@ async function aiSend(raw) {
       });
     }, ac.signal);
   } catch (e) {
-    const i = msgs.indexOf(bot);
-    if (e.code === 'abort') { if (!bot.text) msgs.splice(i, 1); }
-    else msgs.splice(i, 1, ...(bot.text ? [bot] : []), { role: 'error', code: e.code, text: e.message });
+    if (!ac.signal.aborted && e.code !== 'abort') msgs.push({ role: 'error', code: e.code, text: e.message });
   } finally {
     cancelAnimationFrame(frame);
-    if (AI_P.busy === ac) AI_P.busy = null;
-    $('#tab-body .ai-wrap')?.classList.remove('busy');
+    if (session.busy === ac) {
+      if (!bot.text) msgs.splice(msgs.indexOf(bot), 1);
+      session.busy = null;
+      aiSaveChat(key, msgs);
+      aiUpdateBusy(session);
+      aiDrawLog(session);
+    }
   }
-  aiSaveChat(key, msgs);
-  if (AI_P.msgs === msgs) aiDrawLog();
 }
 
 async function aiCopy(text) {
   try { await navigator.clipboard.writeText(text); toast('복사했어요'); } catch { toast('복사하지 못했어요', 'error'); }
 }
 
+ACTIONS['delete-chat'] = () => {
+  const session = aiSession();
+  if (!aiVisible(session) || !session.msgs.length) return;
+  if (session.busy) return toast('답변을 중지한 뒤 삭제할 수 있어요.');
+  session.msgs = [];
+  store.del(session.key);
+  aiDrawLog(session);
+};
+
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-ai]');
-  if (!b || !b.closest('#tab-body')) return;
+  if (!b || !$('#tab-body')?.contains(b)) return;
   const act = b.dataset.ai;
   if (act === 'login') return aiLogin();
   if (act === 'logout') return aiLogout();
-  if (act === 'send') return AI_P.busy ? AI_P.busy.abort() : aiSend($('#tab-body .ai-ta')?.value);
+  const session = aiSession();
+  if (!aiVisible(session)) return;
+  if (act === 'send') return session.busy ? session.busy.abort() : aiSend($('#tab-body .ai-ta')?.value);
   if (act === 'ask') return aiSend(b.textContent);
-  if (act === 'unsel') { AI_P.sel = null; aiDrawSel(); return; }
-  if (act === 'new') {
-    if (AI_P.busy || !AI_P.msgs.length || !confirm('이 지원서의 대화를 지울까요?')) return;
-    AI_P.msgs = [];
-    store.del(AI_P.key);
-    aiDrawLog();
-    return;
-  }
-  const m = AI_P.msgs[Number(b.closest('[data-k]')?.dataset.k)];
+  if (act === 'unsel') { session.selections.delete(curQuestion()?.id); aiDrawSel(session); return; }
+  const m = session.msgs[Number(b.closest('[data-k]')?.dataset.k)];
   if (!m) return;
   if (act === 'copy') return aiCopy(m.text);
   if (act === 'copy-draft') {
@@ -442,12 +480,14 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (!e.target.classList?.contains('ai-ta')) return;
+  if (!e.target.classList?.contains('ai-ta') || e.target !== $('#tab-body .ai-ta')) return;
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); aiSend(e.target.value); }
 });
 document.addEventListener('input', (e) => {
-  if (!e.target.classList?.contains('ai-ta')) return;
-  AI_P.draft = e.target.value;
+  if (!e.target.classList?.contains('ai-ta') || e.target !== $('#tab-body .ai-ta')) return;
+  const session = aiSession();
+  if (!aiVisible(session)) return;
+  session.draft = e.target.value;
   aiGrow(e.target);
 });
 document.addEventListener('change', async (e) => {

@@ -1,0 +1,145 @@
+/* 서식 편집면과 읽기 전용 메모가 같은 글머리 간격을 쓴다. */
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  color: var(--text);
+  background: var(--surface);
+}
+.note-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.note-toolbar button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-2);
+  font: 500 15px/1 var(--sans);
+  text-underline-offset: 3px;
+}
+.note-toolbar button i { font: italic 600 17px/1 Georgia, serif; }
+.note-toolbar button b { font-weight: 750; }
+.note-toolbar button svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.note-toolbar button:hover { background: var(--surface-2); color: var(--text); }
+.note-toolbar button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.note-toolbar button:focus-visible { outline-offset: -2px; }
+.note-divider { flex: none; width: 1px; height: 16px; margin: 0 6px; background: var(--border-strong); }
+.note-editor-body {
+  --note-pad: 18px;
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px var(--note-pad) 36px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  outline: none;
+  font-family: var(--writing-font, var(--sans));
+  font-size: var(--memo-size, 16px);
+  line-height: var(--writing-leading, 1.9);
+  letter-spacing: -.005em;
+  cursor: text;
+  caret-color: var(--text);
+}
+.note-editor-body:focus-visible { outline: none; }
+.note-editor-body.is-empty::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  inset-inline: var(--note-pad);
+  color: var(--muted);
+  pointer-events: none;
+}
+.note-editor-body.is-empty:not(:has(.note-line > br))::before { display: none; }
+.note-line {
+  --note-depth: 0;
+  --note-step: 1.45em;
+  position: relative;
+  min-height: 1lh;
+  padding-left: calc(var(--note-depth) * var(--note-step));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-underline-offset: .16em;
+}
+.note-line[data-level="1"] { --note-depth: 1; }
+.note-line[data-level="2"] { --note-depth: 2; }
+.note-line[data-level="3"] { --note-depth: 3; }
+.note-line[data-level="4"] { --note-depth: 4; }
+.note-line[data-level="5"] { --note-depth: 5; }
+.note-line[data-level="6"] { --note-depth: 6; }
+.note-line:not([data-level="0"]):not([data-soft])::before {
+  content: "•";
+  position: absolute;
+  margin-left: calc(-1 * var(--note-step));
+  width: var(--note-step);
+  color: var(--text-2);
+  text-align: center;
+  pointer-events: none;
+}
+.note-line:is([data-level="2"], [data-level="5"]):not([data-soft])::before { content: "◦"; }
+.note-line:is([data-level="3"], [data-level="6"]):not([data-soft])::before { content: "▪"; }
+
+/* 소재·스펙 입력칸은 기존 짧은 메모 높이에서 시작해 쓴 만큼 늘어난다. */
+.library-note {
+  min-width: 0;
+  container: note-field / inline-size;
+}
+.library-note .note-editor {
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.library-note .note-editor:focus-within { border-color: var(--accent); }
+.library-note .note-editor-body {
+  --note-pad: 14px;
+  flex: none;
+  min-height: 150px;
+  max-height: max(210px, 52vh);
+  padding-block: 12px 20px;
+  overscroll-behavior: auto;
+}
+.mat-notes .library-note .note-editor-body { min-height: clamp(210px, 36vh, 340px); }
+.mat-struct .library-note .note-editor-body { min-height: calc(3lh + 32px); }
+.mat-form:not(.spec-form) { container: material-form / inline-size; }
+@container material-form (max-width: 540px) {
+  .mat-struct { grid-template-columns: minmax(0, 1fr); }
+}
+@container note-field (max-width: 440px) {
+  .library-note .note-toolbar { padding: 3px 6px; gap: 0; }
+  .library-note .note-toolbar button { width: 27px; height: 28px; }
+  .library-note .note-divider { margin: 0 4px; }
+  .library-note .note-editor-body { --note-pad: 11px; }
+}
+
+@media (max-width: 600px) {
+  .note-toolbar { padding-inline: 5px; gap: 0; }
+  .note-divider { margin: 0 4px; }
+  .note-editor-body { --note-pad: 12px; padding-block: 12px 28px; }
+  .note-line { --note-step: 1.2em; }
+}
