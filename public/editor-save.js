@@ -206,12 +206,7 @@ const EditorSave = (() => {
   };
   const listTimers = {}, listChains = {};
   const anyListDirty = () => Object.values(LISTS).some((d) => S[d.dirty]);
-  // draft: 막 만들고 아직 아무것도 안 쓴 항목. 저장하지 않고, 다른 곳으로 가면 버림 (뭐든 쓰거나 파일을 넣는 순간 진짜 항목이 됨)
-  const liveItems = (k) => S[LISTS[k].items].filter((x) => !x.draft);
-  function dropDrafts() {
-    const keep = S.route.view === 'specs' ? S.route.sid : S.route.view === 'materials' ? S.route.mid : null;
-    for (const d of Object.values(LISTS)) S[d.items] = S[d.items].filter((x) => !x.draft || x.id === keep);
-  }
+  const liveItems = (k) => S[LISTS[k].items].slice();
 
   function markListDirty(k) {
     editRevision++;
@@ -226,6 +221,30 @@ const EditorSave = (() => {
     const run = () => saveListNow(k);
     listChains[k] = (listChains[k] || Promise.resolve()).then(run, run);
     return listChains[k];
+  }
+
+  // 새 항목은 기존 수정과 같은 대기열을 거치되, 서버가 받기 전에는 목록에 넣지 않는다.
+  function insertListItem(k, item) {
+    const d = LISTS[k];
+    const run = async () => {
+      if (S[d.dirty] || S.conflict) throw new Error('기존 변경 사항을 먼저 저장해 주세요.');
+      if (S[k].some(x => x.id === item.id)) throw new Error('이미 저장된 항목입니다.');
+      editRevision++;
+      savingLists.add(k);
+      setSaveState('saving');
+      try {
+        const r = await api('PUT', d.url, { base: S[d.ver], list: [item, ...S[k]] });
+        S[d.ver] = r.version;
+        S[k].unshift(item);
+        lastSaved = Date.now();
+      } finally {
+        savingLists.delete(k);
+        setSaveState(S.conflict ? 'conflict' : S.dirty.size || anyListDirty() ? 'dirty' : 'saved');
+      }
+    };
+    const result = saveList(k).then(run);
+    listChains[k] = result.catch(() => {}); // 실패는 호출한 양식에서 처리한다.
+    return result;
   }
 
   async function saveListNow(k) {
@@ -565,9 +584,8 @@ const EditorSave = (() => {
       const before = S.projects.length;
       S.projects = S.projects.filter((p) => projects.some((sp) => sp.id === p.id));
       if (S.projects.length !== before) changed = true;
-      // 쓰는 중인 새 항목(draft)은 서버에 없으니 그대로 둠
-      if (mats.version !== S.matVersion) { S.materials = [...S.materials.filter((x) => x.draft), ...mats.list]; S.matVersion = mats.version; changed = true; }
-      if (specs.version !== S.specVersion) { S.specs = [...S.specs.filter((x) => x.draft), ...specs.list]; S.specVersion = specs.version; changed = true; }
+      if (mats.version !== S.matVersion) { S.materials = mats.list; S.matVersion = mats.version; changed = true; }
+      if (specs.version !== S.specVersion) { S.specs = specs.list; S.specVersion = specs.version; changed = true; }
       if (SpecFiles.setCounts(specs.files) && S.route.view === 'specs' && !curSpec()) changed = true;
       if (changed) {
         const ed = $('#ed');
@@ -633,7 +651,7 @@ const EditorSave = (() => {
 
   return Object.freeze({
     markDirty, saveNow, saveAll, hasPendingWrites, requireSaved, setSaveState,
-    liveItems, dropDrafts, markListDirty, markMatDirty, saveList,
+    liveItems, insertListItem, markListDirty, markMatDirty, saveList,
     loadRecoveryDrafts, recoveryBanner, clearDraft: drafts.clear,
     leaveCurrent, rememberPaste, renderHistTab, refreshHistory, checkpoint, submitCheckpoint,
   });

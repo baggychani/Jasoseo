@@ -78,8 +78,8 @@ const SpecFiles = (() => {
     if (!list.length) {
       el.innerHTML = `<button class="drop big" data-act="spec-file-pick">
         <span class="drop-ic">${UPLOAD_I}</span>
-        <b>원본 파일 올리기</b>
-        <span>PDF · 이미지 · 한글 · 워드 — 끌어다 놓아도 돼요</span>
+        <b>${curSpec().draft ? '저장 후 파일 올리기' : '원본 파일 올리기'}</b>
+        <span>PDF · 이미지 · 한글 · 워드</span>
       </button>`;
       return;
     }
@@ -96,7 +96,7 @@ const SpecFiles = (() => {
         <div class="fc-foot">
           <span class="fc-t"><span class="fc-name" title="${esc(f.name)}">${esc(f.name)}</span><span class="fc-meta">${fmtSize(f.size)} · ${fmtTime(f.t)}</span></span>
           <button class="icon-btn" data-act="spec-file-download" data-name="${esc(f.name)}" title="다운로드" aria-label="다운로드">${DL_I}</button>
-          ${deleteButton('spec-file-delete', '파일 삭제', { iconOnly: true, data: { name: f.name }, hint: f.name })}
+          ${AttachmentControls.remove('spec-file-delete', f.name)}
         </div>
       </div>`;
     }).join('')}
@@ -107,7 +107,7 @@ const SpecFiles = (() => {
   }
 
   async function loadSpecFiles(id, fresh = false) {
-    const x = S.specs.find(item => item.id === id);
+    const x = S.specs.find(item => item.id === id) || LibraryDrafts.get(id);
     if (x?.draft) { renderSpecFiles(id, []); return; }
     renderSpecFiles(id, lists.get(id) || (S.specFiles[id] ? null : []));
     try {
@@ -124,7 +124,7 @@ const SpecFiles = (() => {
 
   // 미리보기가 다 뜬 뒤에 보이게 (빈 흰 칸이 번쩍이지 않게)
   document.addEventListener('load', (e) => {
-    if (e.target.matches?.('.fc-prev iframe, .fc-prev img, .fbv-stage iframe')) e.target.classList.add('ready');
+    if (e.target.matches?.('.fc-prev img')) e.target.classList.add('ready');
   }, true);
   // 미리보기 그림을 못 만들었으면 확장자 배지로
   document.addEventListener('error', (e) => {
@@ -162,31 +162,45 @@ const SpecFiles = (() => {
     a.remove();
   }
 
-  // 앱 안에서 크게 보기 (PDF · 그림 · 텍스트 · 소리 · 영상)
-  function specViewerHtml(id, name) {
-    const f = (lists.get(id) || []).find((y) => y.name === name);
-    const url = f ? specFileSrc(id, f) : specFileUrl(id, name);
-    const body = /\.pdf$/i.test(name) ? `<jasoseol-pdf data-src="${esc(url)}" data-name="${esc(name)}"></jasoseol-pdf>`
+  // 휴지통과 증빙 파일에 같은 읽기 전용 뷰어를 사용한다.
+  function viewerBody(url, name) {
+    return /\.pdf$/i.test(name) ? `<jasoseol-pdf data-src="${esc(url)}" data-name="${esc(name)}"></jasoseol-pdf>`
       : IMG_EXT.test(name) ? `<div class="fm-media"><img src="${url}" alt="${esc(name)}"></div>`
       : /\.(mp3|m4a)$/i.test(name) ? `<div class="fm-media"><audio src="${url}" controls></audio></div>`
       : /\.mp4$/i.test(name) ? `<div class="fm-media"><video src="${url}" controls></video></div>`
       : `<iframe src="${url}" title="${esc(name)}"></iframe>`;
+  }
+
+  function specViewerHtml(id, name) {
+    const f = (lists.get(id) || []).find((y) => y.name === name);
+    const url = f ? specFileSrc(id, f) : specFileUrl(id, name);
     return `<div class="fmodal">
       <div class="fm-head">
         <span class="fm-name" title="${esc(name)}">${esc(name)}</span>
         <button class="btn small fm-dl" data-act="spec-file-download" data-id="${esc(id)}" data-name="${esc(name)}">${DL_I}다운로드</button>
         <button class="icon-btn" data-act="modal-close" title="닫기" aria-label="닫기">✕</button>
       </div>
-      <div class="fm-body">${body}</div>
+      <div class="fm-body">${viewerBody(url, name)}</div>
     </div>`;
   }
 
   async function specUpload(fileList) {
-    const x = curSpec();
+    let x = curSpec();
     const files = [...(fileList || [])].filter((f) => f.size > 0 || f.type);
     if (!x || !files.length) return;
-    // 새로 만든 항목이면 서버에 먼저 저장돼 있어야 파일을 받음 (파일을 넣는 것도 쓴 것으로 봄)
-    if (x.draft) promoteSpec(x);
+    if (x.draft) {
+      const first = files.find(f => f.size <= 200 * 1024 * 1024);
+      if (!first) return toast('200MB 이하의 파일을 선택해 주세요.', 'error');
+      const name = x.name.trim() || first.name.replace(/\.[^.]+$/, '') || first.name;
+      if (!confirm(`‘${name}’ 항목을 저장하고 파일을 올릴까요?`)) return;
+      if (!x.name.trim()) {
+        x.name = name;
+        $('.spec-form .mat-title').value = name;
+        commitSpecEdit(x);
+      }
+      x = await LibraryDrafts.save();
+      if (!x) return;
+    }
     await saveList('specs');
     if (S.specDirty) { toast('항목이 아직 저장되지 않아 파일을 넣지 못했습니다. 잠시 뒤 다시 해 주세요.', 'error'); return; }
     const added = [];
@@ -226,27 +240,26 @@ const SpecFiles = (() => {
     },
     'spec-files-folder': async () => {
       const x = curSpec();
-      if (!x) return;
-      if (x.draft) promoteSpec(x);
+      if (!x || x.draft) return;
       await saveList('specs');
       api('POST', `/specs/${encodeURIComponent(x.id)}/files-folder`, {}).catch((err) => toast(err.message, 'error'));
     },
-    'spec-file-delete': async (el) => {
-      const x = curSpec(), name = el.dataset.name;
+    'spec-file-delete': el => {
+      const x = curSpec();
       if (!x) return;
-      try {
-        await api('DELETE', `/specs/${encodeURIComponent(x.id)}/files/${encodeURIComponent(name)}`);
-        toast('파일을 지웠습니다');
-      } catch (err) {
-        toast('지우지 못했습니다: ' + err.message, 'error');
-      }
-      loadSpecFiles(x.id, true);
+      AttachmentControls.confirmRemoval(el, async name => {
+        try {
+          await api('DELETE', `/specs/${encodeURIComponent(x.id)}/files/${encodeURIComponent(name)}`);
+        } finally {
+          loadSpecFiles(x.id, true);
+        }
+      });
     },
   });
 
   return {
     setCounts, prefetch, missing, readList, cached: id => lists.get(id),
     load: loadSpecFiles, upload: specUpload,
-    specFileUrl, specFileSrc, specThumbSrc, specViewerHtml, saveSpecFile, DL_I,
+    specFileUrl, specFileSrc, specThumbSrc, specViewerHtml, viewerBody, saveSpecFile, DL_I,
   };
 })();

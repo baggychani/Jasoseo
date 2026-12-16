@@ -2,6 +2,57 @@
 
 // 브라우저와 node --test에서 같은 분량 인식·첨삭 위치 계산을 쓴다.
 const JasoWriting = (() => {
+  // 편집기와 사이트별 계산법 확인에 같은 바이트 계산을 사용한다.
+  function byteLen(text, enc = 'utf8', nl = 1) {
+    let b = 0;
+    for (const ch of String(text || '').replace(/\r\n?/g, '\n')) {
+      if (ch === '\n') { b += Number(nl) || 1; continue; }
+      const c = ch.codePointAt(0);
+      if (enc === 'euckr') b += c < 0x80 ? 1 : 2;
+      else b += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    }
+    return b;
+  }
+
+  const byteSamples = ['고양이가 식빵을 구워요.', '따끈따끈!\n한 조각 드릴까요?'];
+  function detectByteRule(counts) {
+    if (counts.length !== byteSamples.length || counts.some(n => !Number.isInteger(n) || n <= 0)) return null;
+    const matches = [];
+    for (const enc of ['utf8', 'euckr']) {
+      for (const nl of [1, 2]) {
+        if (byteSamples.every((s, i) => byteLen(s, enc, nl) === counts[i])) matches.push({ enc, nl });
+      }
+    }
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  function parseQuestions(text) {
+    const lines = String(text || '').split(/\r\n?|\n/).map(l => l.trim()).filter(Boolean);
+    const heading = /^\[?\s*(?:Q\.?|문항|질문)?\s*\d{1,2}\s*(?:번\s*[.)\]:：]?|[.)\]:：])\s*(.*)$/i;
+    const qs = [];
+    let cur;
+    for (const line of lines) {
+      const match = line.match(heading) || line.match(/^(?:Q\.?|문항|질문)\s*\d{1,2}(?:\s+|$)(.*)$/i)
+        || line.match(/^[①-⑳]\s*(.*)$/);
+      if (match) {
+        cur = { title: match[1].trim(), prompt: '' };
+        qs.push(cur);
+      } else if (cur) {
+        if (!cur.title) cur.title = line;
+        else cur.prompt += (cur.prompt ? '\n' : '') + line;
+      }
+    }
+    if (!qs.length) {
+      for (const line of lines) {
+        if (qs.length && /^[([]?\s*(?:(?:최소|최대)\s*:?\s*\d|공백\s*(?:포함|제외)|\d[\d,]*\s*(?:글?자|바이트|bytes?))/i.test(line)) {
+          const last = qs.at(-1);
+          last.prompt += (last.prompt ? '\n' : '') + line;
+        } else qs.push({ title: line, prompt: '' });
+      }
+    }
+    return qs.filter(q => q.title);
+  }
+
   function parseLimit(text, defaults) {
     const limit = { ...defaults };
     const s = text.normalize('NFKC').replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/\s+/g, ' ')
@@ -111,7 +162,7 @@ const JasoWriting = (() => {
         after.lastIndexOf(c.quote) === found ? found : -1;
     }
   }
-  return { parseLimit, moveComments };
+  return { parseLimit, parseQuestions, byteLen, byteSamples, detectByteRule, moveComments };
 })();
 
 if (typeof module !== 'undefined') module.exports = JasoWriting;

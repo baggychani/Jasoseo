@@ -5,7 +5,7 @@ const { httpError } = require('./data-files');
 // 클라이언트가 올린 칸 목록이나 지시문은 사용하지 않는다. 허용한 칸만 묻고 같은 기준으로 응답을 걸러낸다.
 const KINDS = {
   cert: ['자격증', { name: '자격증명', grade: '등급', issuer: '발급 기관', number: '자격 번호', date: '취득일', expires: '만료일' }],
-  lang: ['어학 성적', { name: '시험명', score: '점수 또는 등급', issuer: '주관 기관', number: '수험 또는 등록 번호', date: '응시일', expires: '성적 만료일' }],
+  lang: ['어학 성적', { language: '응시 언어(성적표에 명시된 경우만, 한국어로 표기)', name: '시험명', score: '점수 또는 등급', issuer: '주관 기관', number: '수험 또는 등록 번호', date: '응시일', expires: '성적 만료일' }],
   award: ['수상', { name: '대회 또는 상 이름', grade: '상 등급', issuer: '수여 기관', date: '수상일' }],
   edu: ['교육·연수', { name: '과정명', issuer: '교육 기관', date: '시작일', end: '종료일', hours: '이수 시간' }],
   activity: ['경력·활동', { name: '기관 또는 활동명', grade: '역할 또는 직무', issuer: '활동 구분', date: '시작', end: '종료', hours: '시간 또는 횟수' }],

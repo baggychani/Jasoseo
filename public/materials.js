@@ -101,6 +101,7 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
           <button class="chip ${!S.matFilter.tag ? 'active' : ''}" data-act="mat-tag" data-tag="">전체</button>
           ${tags.map((t) => `<button class="chip ${S.matFilter.tag === t ? 'active' : ''}" data-act="mat-tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}
         </div>` : ''}
+        ${LibraryDrafts.menu('materials')}
         <div id="mat-cards"></div>
       </div>
       <div class="mats-detail" id="mat-detail"></div>
@@ -113,7 +114,6 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
     renderMatCards();
     renderMatDetail(mid);
     if (mid && mid === createdId) {
-      $('#mat-cards .mcard.active')?.classList.add('new-item');
       $('#mat-detail .mat-form')?.classList.add('new-record');
     }
     createdId = null;
@@ -159,7 +159,7 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
     const el = e.target;
     const key = el.dataset.mbind;
     if (!key || el.tagName !== 'INPUT') return;
-    const item = S.materials.find(x => x.id === S.route.mid);
+    const item = S.materials.find(x => x.id === S.route.mid) || LibraryDrafts.get(S.route.mid);
     if (!item) return;
     if (key === 'tags') item.tags = el.value.split(/[,，#]/).map(s => s.trim()).filter(Boolean);
     else item[key] = el.value;
@@ -168,19 +168,15 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
 
   function commitMaterialEdit(m) {
     m.updatedAt = Date.now();
+    if (m.draft) return LibraryDrafts.update(m, matHasContent(m));
     const card = $(`.mcard[data-mid="${m.id}"]`);
     if (card) { const tmp = document.createElement('div'); tmp.innerHTML = matCardHtml(m); card.replaceWith(tmp.firstElementChild); }
-    if (m.draft) {
-      if (!matHasContent(m)) return;
-      delete m.draft;
-      renderNav();
-    }
     markMatDirty();
   }
 
   function renderMatDetail(mid) {
     const el = $('#mat-detail');
-    const m = S.materials.find((x) => x.id === mid);
+    const m = S.materials.find((x) => x.id === mid) || LibraryDrafts.get(mid);
     if (!m) {
       el.innerHTML = matOverviewHtml();
       return;
@@ -188,6 +184,7 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
     const uses = materialUsage(m.id);
     el.innerHTML = `
       <div class="mat-form">
+        ${m.draft ? LibraryDrafts.controls(m) : ''}
         <input class="mat-title" data-mbind="title" aria-label="소재 제목" placeholder="소재 제목" value="${esc(m.title)}">
         <div class="mat-meta-row">
           <label class="field"><span class="f-label">시기</span><input data-mbind="period" placeholder="예) 2023.03 – 2023.12" value="${esc(m.period)}"></label>
@@ -206,14 +203,14 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
           ${MAT_FIELDS.map(([k, label, ph]) => `
             <div class="field"><span class="f-label">${label}</span><div class="library-note" data-mbind="${k}" data-placeholder="${esc(ph)}"></div></div>`).join('')}
         </div>
-        <div class="mat-uses">
+        ${m.draft ? '' : `<div class="mat-uses">
           <h4>사용한 곳</h4>
           ${uses.length ? `<ul class="plain-list">${uses.map((u) => `<li><a href="#/p/${u.p.id}/${u.q.id}"><span class="pl-main">${u.i + 1}. ${esc(u.q.title)}</span><span class="pl-sub">${esc(u.p.name)}</span></a></li>`).join('')}</ul>` : '<p class="muted small">아직 어떤 문항에도 연결되지 않았습니다.</p>'}
         </div>
         <div class="mat-foot">
           <span class="muted small">최근 수정 ${fmtTime(m.updatedAt)}</span>
           ${deleteButton('delete-material', '소재 삭제', { data: { mid: m.id }, hint: uses.length ? `${uses.length}개 문항의 연결도 해제합니다` : '휴지통으로 이동합니다' })}
-        </div>
+        </div>`}
       </div>`;
     for (const host of $$('.library-note[data-mbind]', el)) mountListNote(host, m, host.dataset.mbind, commitMaterialEdit);
   }
@@ -274,13 +271,11 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
   let createdId;
   function newMaterial(linkToCurrent) {
     const m = { id: uid(), title: '', period: '', role: '', tags: [], situation: '', action: '', result: '', lesson: '', notes: '', createdAt: Date.now(), updatedAt: Date.now() };
-    S.materials.unshift(m);
     createdId = m.id;
     S.matFilter.q = '';
     S.matFilter.tag = '';
     const p = linkToCurrent && curProject(), q = linkToCurrent && curQuestion();
-    if (q) { q.materialIds.push(m.id); markDirty(p); markMatDirty(); } // 문항에 바로 붙이는 경우는 바로 저장
-    else m.draft = true;
+    LibraryDrafts.start('materials', m, q ? { pid: p.id, qid: q.id } : undefined);
     location.hash = `#/materials/${m.id}`;
     setTimeout(() => $('.mat-title')?.focus(), 30);
   }
@@ -303,7 +298,6 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
     'delete-material': (el) => {
       const m = S.materials.find((x) => x.id === el.dataset.mid);
       if (!m) return;
-      if (m.draft) { S.materials = S.materials.filter((x) => x !== m); location.hash = '#/materials'; return; }
       const uses = materialUsage(m.id);
       S.materials = S.materials.filter((x) => x.id !== m.id);
       for (const u of uses) { u.q.materialIds = u.q.materialIds.filter((x) => x !== m.id); markDirty(u.p); }

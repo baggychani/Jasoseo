@@ -58,6 +58,30 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, log }) {
     return { projects: projects.sort(byTime), files: files.sort(byTime), materials: materials.sort(byTime), specs: specs.sort(byTime) };
   }
 
+  // 삭제 시점의 스냅샷을 읽는다. 복구하거나 원본 폴더를 만들지 않는다.
+  async function previewProject(key) {
+    if (!key || !TRASH_PROJECT_RE.test(key)) throw httpError(400, '잘못된 지원서');
+    const file = path.join(dirs.trash, key);
+    if (!(await fsp.lstat(file).catch(() => null))?.isFile()) throw httpError(404, '휴지통에 없는 지원서');
+    const p = await readJSON(file, null).catch(() => null);
+    if (!p) throw httpError(422, '지원서를 읽을 수 없습니다');
+    return {
+      deadline: p.deadline, memo: p.memo,
+      questions: (p.questions || []).map(({ title, prompt, content }) => ({ title, prompt, content })),
+    };
+  }
+
+  async function previewFile(key) {
+    const match = key.match(TRASH_FILE_RE);
+    if (!match || match[3] !== safeFileName(match[3]) || key !== path.basename(key)) {
+      throw httpError(400, '잘못된 파일 이름');
+    }
+    const file = path.join(dirs.trash, 'files', key);
+    const st = await fsp.lstat(file).catch(() => null);
+    if (!st?.isFile()) throw httpError(404, '휴지통에 없는 파일');
+    return { file, name: match[3], st };
+  }
+
   // 하나 완전히 지우기
   async function purgeItem(kind, key) {
     key = String(key || '');
@@ -123,6 +147,51 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, log }) {
     throw httpError(400, '잘못된 종류');
   }
 
+  // 여러 항목 한꺼번에 복구·완전 삭제 (중복 제거, 지원서·스펙을 파일보다 먼저 복구)
+  function normalizeBatch(items) {
+    if (!Array.isArray(items) || !items.length) throw httpError(400, '선택한 항목이 없습니다');
+    const seen = new Set();
+    const out = [];
+    for (const raw of items) {
+      const kind = String(raw?.kind || '');
+      const key = String(raw?.key || '');
+      const id = `${kind}\0${key}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ kind, key });
+    }
+    return out;
+  }
+
+  async function restoreItems(items) {
+    const order = { project: 0, spec: 1, material: 2, file: 3 };
+    const list = normalizeBatch(items).sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+    const restored = [], failed = [];
+    for (const { kind, key } of list) {
+      try {
+        restored.push({ kind, key, ...(await restoreItem(kind, key)) });
+      } catch (e) {
+        failed.push({ kind, key, error: e.message || '복구하지 못했습니다' });
+      }
+    }
+    return { restored, failed };
+  }
+
+  async function purgeItems(items) {
+    const list = normalizeBatch(items);
+    let removed = 0;
+    const failed = [];
+    for (const { kind, key } of list) {
+      try {
+        await purgeItem(kind, key);
+        removed++;
+      } catch (e) {
+        failed.push({ kind, key, error: e.message || '지우지 못했습니다' });
+      }
+    }
+    return { removed, failed };
+  }
+
   // 보관 기간이 지난 것 지우기 (all이면 전부 = 휴지통 비우기)
   async function purgeTrash(all = false) {
     const { trashDays } = await readSettings();
@@ -138,7 +207,7 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, log }) {
     return n;
   }
 
-  return { readSettings, setTrashDays, listTrash, purgeTrash, purgeItem, restoreItem };
+  return { readSettings, setTrashDays, listTrash, previewProject, previewFile, purgeTrash, purgeItem, purgeItems, restoreItem, restoreItems };
 }
 
 module.exports = { createTrashStore };

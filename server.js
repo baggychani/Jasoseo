@@ -16,7 +16,7 @@ const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
 const { safeId, httpError, today } = require('./data-files');
 
-const SERVER_REVISION = 6;
+const SERVER_REVISION = 8; // 휴지통의 지원서와 파일 읽기 지원
 const PORT = Number(process.env.PORT) || 4321;
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
@@ -295,6 +295,15 @@ async function api(req, res, pathname, query) {
   // 휴지통
   if (parts[0] === 'trash') {
     const r = parts[1] || '';
+    if (m === 'GET' && r === 'project' && parts.length === 2) {
+      return send(res, 200, await trash.previewProject(query.get('key')));
+    }
+    if (m === 'GET' && (r === 'files' || r === 'thumb') && parts.length === 3) {
+      let key;
+      try { key = decodeURIComponent(parts[2]); } catch { throw httpError(400, '잘못된 파일 이름'); }
+      const source = await trash.previewFile(key);
+      return attachments.serveTrashFile(res, source, req, r === 'thumb' ? query.get('page') || '1' : null);
+    }
     if (r === '' && m === 'GET') {
       await serial(() => trash.purgeTrash());
       return send(res, 200, { ...(await trash.listTrash()), days: (await trash.readSettings()).trashDays });
@@ -302,7 +311,9 @@ async function api(req, res, pathname, query) {
     if (m === 'POST' || m === 'PUT') {
       const body = await readBody(req);
       if (r === 'restore') return send(res, 200, await serial(() => trash.restoreItem(body.kind, body.key)));
+      if (r === 'restore-batch') return send(res, 200, await serial(() => trash.restoreItems(body.items)));
       if (r === 'purge') { await serial(() => trash.purgeItem(body.kind, body.key)); return send(res, 200, { ok: true }); }
+      if (r === 'purge-batch') return send(res, 200, await serial(() => trash.purgeItems(body.items)));
       if (r === 'empty') return send(res, 200, { removed: await serial(() => trash.purgeTrash(true)) });
       if (r === 'settings') {
         const days = Math.max(0, Math.min(3650, parseInt(body.days, 10) || 0));

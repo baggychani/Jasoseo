@@ -29,7 +29,7 @@ test('형식·실제 이미지 헤더·해상도·개수·용량을 외부 호�
 test('종류별 반환 필드를 제한하고 날짜와 만료일을 임의로 추정하지 않는다', async () => {
   const samples = {
     cert: { name: '한국어교원', grade: '2급', issuer: '가상기관', date: '2024-02-29', number: 'AB-2024-001' },
-    lang: { name: 'OPIc', score: 'IH', number: '001234', date: '2025-07-01', expires: '2027-06-30' },
+    lang: { language: '영어', name: 'OPIc', score: 'IH', number: '001234', date: '2025-07-01', expires: '2027-06-30' },
     award: { name: '말하기 대회', grade: '대상' },
     edu: { name: '글쓰기 연수', hours: '24시간', date: '2026-05-04', end: '2026-05-07' },
     activity: { name: '가상 봉사단', date: '2020-04', end: '2022-03', issuer: '봉사' },

@@ -43,9 +43,14 @@ if (-not (Test-Up)) {
   }
 }
 
-# Edge 앱 창으로 열기 (없으면 기본 브라우저)
+# Chrome 앱 창을 우선하고, 설치되지 않은 PC에서는 기존 실행 방식을 유지한다.
 $x86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-$edge = @("$x86\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") |
-  Where-Object { Test-Path $_ } | Select-Object -First 1
-if ($edge) { Start-Process -FilePath $edge -ArgumentList @("--app=$url", '--window-size=1360,920') }
-else { Start-Process $url }
+$browser = @(
+  "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+  "$x86\Google\Chrome\Application\chrome.exe"
+  "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
+  "$x86\Microsoft\Edge\Application\msedge.exe"
+  "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if ($browser) { Start-Process -FilePath $browser -ArgumentList @("--app=$url", '--window-size=1360,920') }
+else { Start-Process -FilePath $url }

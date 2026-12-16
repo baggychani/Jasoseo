@@ -1,7 +1,7 @@
 // 자격·스펙: 자격증 · 어학 · 수상 · 교육 · 경력·활동 · 학력을 정해진 칸으로 정리하고, 원본(사본) 파일을 같이 보관
 // - 소재 창고(경험을 글로 풀어 두는 곳)와 별개: 여기는 지원서 양식의 "자격·어학·수상" 칸에 그대로 옮겨 적을 사실 기록
 // - 칸마다 복사 · 한 줄 복사 · 엑셀(CSV) 내보내기 · 만료일 알림
-// - 데이터: specs.json [{ id, kind, name, grade, score, issuer, number, date, end, expires, hours, notes, notesRich, createdAt, updatedAt }]
+// - 데이터: specs.json [{ id, kind, name, language, grade, score, issuer, number, date, end, expires, hours, notes, notesRich, createdAt, updatedAt }]
 //   종류가 달라도 같은 칸 이름을 써서 한 표로 모을 수 있게 함 (CSV 열이 같음)
 // - 파일: files/spec_<id>/ (지원서 파일과 같은 방식. 지우면 휴지통)
 // 만료 기준은 spec-expiry.js, 첨부와 파일 모음은 spec-files.js와 spec-file-browser.js에서 처리한다.
@@ -13,9 +13,9 @@ const SPEC_KINDS = {
     label: '자격증', notes: '시험 과목, 취득 과정, 갱신 방법 등',
     fields: [
       ['name', '자격증명', '예) 정보처리기사'],
-      ['grade', '등급', '예) 1급'],
+      ['grade', '등급', ''],
       ['issuer', '발급 기관', '예) 한국산업인력공단'],
-      ['number', '자격 번호', '자격증에 적힌 번호'],
+      ['number', '자격 번호', ''],
       ['date', '취득일', '', 'date'],
       ['expires', '유효 기간 만료일', '', 'date'],
     ],
@@ -23,7 +23,8 @@ const SPEC_KINDS = {
   lang: {
     label: '어학', notes: '세부 점수(LC/RC 등), 응시 지역 등',
     fields: [
-      ['name', '시험', '예) TOEIC, OPIc, JLPT'],
+      ['name', '시험명', '예) TOEIC, OPIc, JLPT'],
+      ['language', '언어', '예) 영어'],
       ['score', '점수 · 등급', '예) 905 / IH / N2'],
       ['date', '응시일', '', 'date'],
       ['expires', '성적 만료일', '', 'date'],
@@ -75,13 +76,13 @@ const SPEC_KINDS = {
     ],
   },
 };
-const SPEC_KEYS = ['name', 'grade', 'major2', 'minor', 'score', 'issuer', 'number', 'date', 'end', 'expires', 'hours'];
+const SPEC_KEYS = ['name', 'language', 'grade', 'major2', 'minor', 'score', 'issuer', 'number', 'date', 'end', 'expires', 'hours'];
 // 응시일 + 2년이 성적 유효 기간인 어학 시험
 const LANG_2Y = /toeic|토익|toefl|토플|teps|텝스|opic|오픽|ielts|아이엘츠|g-?telp|지텔프|flex|플렉스|toeic\s*speaking|토스/i;
 
 const specKind = (x) => SPEC_KINDS[x?.kind] || SPEC_KINDS.cert;
 function specKindLabel(kind) { return SPEC_KINDS[kind]?.label || ''; }
-const curSpec = () => (S.route.view === 'specs' ? S.specs.find((x) => x.id === S.route.sid) || null : null);
+const curSpec = () => (S.route.view === 'specs' ? S.specs.find((x) => x.id === S.route.sid) || LibraryDrafts.get(S.route.sid) || null : null);
 S.specFilter = { q: '', collapsed: new Set() };
 
 // 분류 아이콘: 목록 카드 · 추가 메뉴 · 상세 머리 · 한눈에 보기 타일에서 같이 씀 (색은 .k-<분류>)
@@ -121,14 +122,14 @@ function expiryBadge(n, { alertOnly = false } = {}) {
 }
 
 function specSub(x) {
-  return [x.grade, x.score, x.issuer, specPeriod(x)].filter(Boolean).join(' · ');
+  return [x.language, x.grade, x.score, x.issuer, specPeriod(x)].filter(Boolean).join(' · ');
 }
 
 // 지원서 양식에 붙여 넣기 좋은 한 줄. noNumber: 번호는 빼고 (ChatGPT에 보낼 때)
 function specLine(x, { noNumber = false, withKind = false } = {}) {
   const k = specKind(x);
   const lab = (key) => k.fields.find((f) => f[0] === key)?.[1] || '';
-  const main = [x.name || '(이름 없음)', x.grade, x.major2 && `복수전공 ${x.major2}`, x.minor && `부전공 ${x.minor}`, x.score].filter(Boolean).join(' ');
+  const main = [x.language, x.name || '(이름 없음)', x.grade, x.major2 && `복수전공 ${x.major2}`, x.minor && `부전공 ${x.minor}`, x.score].filter(Boolean).join(' ');
   const when = x.kind === 'cert' && x.date ? `${specDate(x.date)} 취득`
     : x.kind === 'lang' && x.date ? `${specDate(x.date)} 응시`
     : x.kind === 'award' && x.date ? `${specDate(x.date)} 수상` : specPeriod(x);
@@ -162,10 +163,11 @@ function renderSpecs() {
         </details>
       </div>
       <nav class="spec-views" aria-label="자격·스펙 보기">
-        <a href="#/specs" data-spec-view="overview">${NAV_I.spec}보관함</a>
-        <a href="#/specs/${SPEC_FILES_SID}" data-spec-view="files">${CLIP_I}파일 모음</a>
+        <a href="#/specs" data-spec-view="overview">보관함</a>
+        <a href="#/specs/${SPEC_FILES_SID}" data-spec-view="files">파일 모음</a>
       </nav>
       <input id="spec-search" type="search" aria-label="자격·스펙 검색" placeholder="이름, 기관, 번호, 점수 검색" value="${esc(S.specFilter.q)}">
+      <div id="spec-drafts"></div>
       <div id="spec-cards"></div>
       <div class="spec-list-foot" hidden><button class="link-btn" data-act="spec-export" title="엑셀에서 열 수 있는 표(CSV)로 내려받기">엑셀(CSV)로 내보내기</button></div>
     </div>
@@ -179,10 +181,10 @@ function renderSpecs() {
 function softSpecs() {
   const x = curSpec();
   if (x) S.specFilter.collapsed.delete(specKindOf(x));
-  $('.spec-list-foot').hidden = !S.specs.some(item => !item.draft);
+  $('.spec-list-foot').hidden = !S.specs.length;
+  $('#spec-drafts').innerHTML = LibraryDrafts.menu('specs');
   renderSpecCards();
   renderSpecDetail(S.route.sid);
-  if (x?.draft) $('#spec-cards .scard.active')?.classList.add('new-item');
   $('#spec-detail').scrollTop = 0;
 }
 
@@ -260,38 +262,45 @@ function renderSpecDetail(sid) {
   const el = $('#spec-detail');
   if (!el) return;
   for (const link of $$('[data-spec-view]')) {
-    const current = link.dataset.specView === 'files' ? sid === SPEC_FILES_SID : !sid;
+    const current = link.dataset.specView === 'files' ? sid === SPEC_FILES_SID : sid !== SPEC_FILES_SID;
     if (current) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   if (sid === SPEC_FILES_SID) { renderSpecFilesView(el); return; }
-  const x = S.specs.find((y) => y.id === sid);
+  const x = curSpec();
   if (!x) {
     el.innerHTML = specOverviewHtml();
     return;
   }
   const k = specKind(x);
-  const [nameF, ...rest] = k.fields;
+  const [[titleKey, titleLabel, example], ...rest] = k.fields;
+  const placeholder = [titleLabel, example].filter(Boolean).join(' — ');
   el.innerHTML = `
     <div class="mat-form spec-form ${x.draft ? 'new-record' : ''}">
+      ${x.draft ? LibraryDrafts.controls(x) : ''}
       <div class="sf-title">
         ${kindIcon(specKindOf(x), 'lg')}
-        <input class="mat-title" data-sbind="name" placeholder="${esc(nameF[1])} — ${esc(nameF[2] || '')}" value="${esc(x.name || '')}" aria-label="${esc(nameF[1])}" autocomplete="off">
-        <button type="button" class="icon-btn sf-copy" data-act="spec-copy" data-k="name" title="복사" aria-label="${esc(nameF[1])} 복사">${COPY_I}</button>
+        <input class="mat-title" data-sbind="${titleKey}" placeholder="${esc(placeholder)}" value="${esc(x[titleKey] || '')}" aria-label="${esc(titleLabel)}" autocomplete="off">
+        <button type="button" class="icon-btn sf-copy" data-act="spec-copy" data-k="${titleKey}" title="복사" aria-label="${esc(titleLabel)} 복사">${COPY_I}</button>
       </div>
       <div class="spec-grid">${rest.map((f) => specFieldHtml(x, f)).join('')}</div>
       <section class="spec-files-sec">
-        <div class="sfs-head"><h4>파일</h4><span class="sfs-n" id="spec-fcount"></span><span class="grow"></span><button type="button" class="extract-start" data-act="spec-extract" hidden>${GPT_MARK} 증빙으로 채우기</button><button class="link-btn" data-act="spec-files-folder">폴더 열기</button></div>
+        <div class="sfs-head">
+          <h4>파일</h4><span class="sfs-n" id="spec-fcount"></span>
+          ${x.draft ? '' : AttachmentControls.folder('spec-files-folder')}
+          <span class="grow"></span>
+          <button type="button" class="extract-start" data-act="spec-extract" hidden>${GPT_MARK} 증빙으로 채우기</button>
+        </div>
         <div id="spec-files"></div>
       </section>
       <div class="field">
         <span class="f-label">메모</span>
         <div class="library-note" id="sf-notes" data-sbind="notes" data-placeholder="${esc(k.notes)}"></div>
       </div>
-      <div class="mat-foot">
+      ${x.draft ? '' : `<div class="mat-foot">
         <span class="muted small">최근 수정 ${fmtTime(x.updatedAt)}</span>
-        ${deleteButton('spec-delete', '삭제', { hint: '증빙 파일도 함께 휴지통으로 이동합니다' })}
-      </div>
+        ${shredButton('spec-delete', '항목 삭제', { data: { sid }, hint: '증빙 파일도 함께 휴지통으로 이동합니다' })}
+      </div>`}
     </div>`;
   mountListNote($('#sf-notes', el), x, 'notes', commitSpecEdit);
   SpecFiles.load(x.id);
@@ -350,12 +359,12 @@ function newSpec(kind) {
   const now = Date.now();
   const x = { id: uid(), kind: SPEC_KINDS[kind] ? kind : 'cert', createdAt: now, updatedAt: now, notes: '', draft: true };
   for (const k of SPEC_KEYS) x[k] = '';
-  S.specs.unshift(x); // 뭐든 쓰거나 파일을 넣기 전까지는 저장 안 함 (editor-save.js liveItems · dropDrafts)
+  LibraryDrafts.start('specs', x);
   S.specFilter.collapsed.delete(x.kind);
   S.specFilter.q = '';
   if ($('#spec-search')) $('#spec-search').value = '';
   location.hash = `#/specs/${x.id}`;
-  setTimeout(() => $('[data-sbind="name"]')?.focus(), 30);
+  setTimeout(() => $('.spec-form .mat-title')?.focus(), 30);
 }
 
 
@@ -363,29 +372,18 @@ function newSpec(kind) {
 const SPEC_FILES_SID = '_files'; // 항목 id(영숫자)와 겹치지 않음
 
 const specHasContent = (x) => SPEC_KEYS.some((k) => String(x[k] || '').trim()) || String(x.notes || '').trim() !== '';
-// 새 항목(draft)을 진짜 항목으로: 이때부터 저장됨
-function promoteSpec(x) {
-  delete x.draft;
-  const footer = $('.spec-list-foot');
-  if (footer) footer.hidden = false;
-  markListDirty('specs');
-  renderNav();
-}
 
 function commitSpecEdit(x) {
   x.updatedAt = Date.now();
+  if (x.draft) return LibraryDrafts.update(x, specHasContent(x) || !!x.noExpiry);
   updateSpecCard(x);
-  if (x.draft) {
-    if (specHasContent(x)) promoteSpec(x);
-    return;
-  }
   markListDirty('specs');
 }
 
 
 // ---------- 엑셀(CSV) ----------
 function exportSpecsCsv() {
-  const cols = [['분류', (x) => specKind(x).label], ['이름', (x) => x.name], ['등급·전공·역할', (x) => x.grade], ['복수전공', (x) => x.major2], ['부전공', (x) => x.minor],['점수·학점', (x) => x.score],
+  const cols = [['분류', (x) => specKind(x).label], ['언어', (x) => x.language], ['이름', (x) => x.name], ['등급·전공·역할', (x) => x.grade], ['복수전공', (x) => x.major2], ['부전공', (x) => x.minor],['점수·학점', (x) => x.score],
     ['기관', (x) => x.issuer], ['번호', (x) => x.number], ['날짜(취득·응시·시작)', (x) => specDate(x.date)], ['종료', (x) => specDate(x.end)],
     ['만료', (x) => (x.noExpiry ? '없음' : specDate(x.expires))], ['시간', (x) => x.hours], ['파일 수', (x) => S.specFiles[x.id] || 0], ['메모', (x) => x.notes]];
   const cell = (v) => {
@@ -434,14 +432,27 @@ Object.assign(ACTIONS, {
     if (!v) { toast('비어 있어요'); return; }
     copyText(v);
   },
-  'spec-delete': () => {
+  'spec-delete': async (el) => {
     const x = curSpec();
-    if (!x) return;
-    if (x.draft) { S.specs = S.specs.filter((y) => y !== x); location.hash = '#/specs'; return; }
-    S.specs = S.specs.filter((y) => y.id !== x.id);
+    if (!x || x.draft || el.dataset.sid !== x.id) return;
+    // 휴지통에는 서버에 마지막으로 저장된 값이 들어간다.
+    await saveList('specs');
+    if (!el.isConnected || curSpec() !== x) return;
+    if (S.specDirty || S.conflict) throw new Error('저장 상태를 확인해 주세요.');
+    const index = S.specs.indexOf(x);
+    S.specs.splice(index, 1);
     markListDirty('specs');
-    location.hash = '#/specs';
-    renderNav();
+    await saveList('specs');
+    if (S.specDirty || S.conflict) {
+      S.specs.splice(index, 0, x);
+      throw new Error('저장 상태를 확인해 주세요.');
+    }
+    if (!el.isConnected || S.route.sid !== x.id) return renderNav();
+    await AppMotion.liftSheet(async () => {
+      history.replaceState(null, '', '#/specs');
+      await route();
+    });
+    toast('항목과 증빙 파일을 휴지통으로 옮겼습니다');
   },
   'spec-export': () => exportSpecsCsv(),
 });
@@ -476,20 +487,17 @@ document.addEventListener('change', (e) => {
     const x = curSpec();
     if (!x) return;
     if (el.checked) x.noExpiry = true; else delete x.noExpiry;
-    x.updatedAt = Date.now();
-    if (!x.draft) markListDirty('specs');
+    commitSpecEdit(x);
     // 그 칸만 다시 그림 (화면 전체를 다시 그리면 파일 미리보기가 깜빡임)
     const f = specKind(x).fields.find((y) => y[0] === 'expires');
     const box = el.closest('.field.sf');
     if (f && box) box.outerHTML = specFieldHtml(x, f);
-    updateSpecCard(x);
     return;
   }
   if (el.dataset?.sbind !== 'kind') return;
   const x = curSpec();
   if (!x || !SPEC_KINDS[el.value]) return;
   x.kind = el.value;
-  x.updatedAt = Date.now();
-  if (!x.draft) markListDirty('specs');
+  commitSpecEdit(x);
   renderSpecs(); // 칸 구성이 바뀜 (다른 칸에 넣어 둔 값은 지우지 않음)
 });

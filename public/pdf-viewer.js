@@ -4,7 +4,7 @@
 // 원본 보기에서는 브라우저의 검색, 텍스트 선택, 인쇄 등을 그대로 쓸 수 있다.
 customElements.define('jasoseol-pdf', class extends HTMLElement {
   connectedCallback() {
-    const { src, name } = this.dataset;
+    const { src, name, poster } = this.dataset;
     this.innerHTML = `
       <div class="pdf-toolbar" role="group" aria-label="PDF 보기">
         <div class="pdf-paging">
@@ -28,6 +28,18 @@ customElements.define('jasoseol-pdf', class extends HTMLElement {
     const status = stage.querySelector('[role="status"]');
     const image = stage.querySelector('img');
     const pager = this.querySelector('.pdf-page');
+    // 파일 모음에서는 같은 크기의 이미지 영역 안에서만 해상도를 바꾼다.
+    const paging = this.querySelector('.pdf-paging');
+    if (poster) {
+      const thumb = new Image();
+      thumb.alt = name + ' · 1쪽';
+      thumb.src = poster;
+      status.replaceChildren(thumb);
+      thumb.onerror = () => { status.textContent = '크게 보기에서 원본을 확인하세요.'; };
+      paging.hidden = true;
+      this.querySelector('.pdf-scale').hidden = true;
+      button('original').hidden = true;
+    }
     const native = document.createElement('iframe');
     native.title = name;
     const previews = new Map();
@@ -58,12 +70,16 @@ customElements.define('jasoseol-pdf', class extends HTMLElement {
       const { signal } = request;
       native.remove();
       stage.hidden = false;
-      this.querySelector('.pdf-paging').hidden = false;
-      this.querySelector('.pdf-scale').hidden = false;
-      button('original').textContent = '원본 PDF';
+      if (!poster) {
+        paging.hidden = false;
+        this.querySelector('.pdf-scale').hidden = false;
+        button('original').textContent = '원본 PDF';
+      }
       button('prev').disabled = button('next').disabled = true;
-      image.hidden = true;
-      status.hidden = false;
+      if (!poster || page === 1 && number === 1) {
+        image.hidden = true;
+        status.hidden = false;
+      }
       page = number;
       pager.textContent = pages ? `${page} / ${pages}` : `${page}`;
       try {
@@ -92,10 +108,16 @@ customElements.define('jasoseol-pdf', class extends HTMLElement {
         image.hidden = false;
         stage.scrollTo(0, 0);
         pager.textContent = `${page} / ${pages}`;
+        if (poster) paging.hidden = pages === 1;
         button('prev').disabled = page === 1;
         button('next').disabled = page === pages;
       } catch {
-        if (!signal.aborted) showOriginal();
+        if (signal.aborted) return;
+        if (!poster) return showOriginal();
+        paging.hidden = true;
+        status.hidden = false;
+        image.hidden = true;
+        if (number !== 1) status.textContent = '크게 보기에서 원본을 확인하세요.';
       }
     };
 

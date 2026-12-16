@@ -105,7 +105,7 @@
 .f-open:hover .f-name { color: var(--accent); }
 .fempty { padding: 4px 2px; }
 .ffoot { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; }
-.ffoot .link-btn { flex: none; }
+.ffoot .attachment-folder { flex: none; margin-left: auto; }
 /* 파일 보기 (패널 안) */
 .tab-body.viewing { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .fview { flex: 1; min-height: 0; display: flex; flex-direction: column; }

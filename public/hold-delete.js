@@ -1,5 +1,27 @@
 'use strict';
 
+// 파쇄가 끝났을 때만 실행한다. 일반 클릭 라우터에서는 건너뛴다.
+function shredButton(action, label, { data = {}, hint, disabled = false, deferred = false } = {}) {
+  const attrs = Object.entries(data).map(([key, value]) => `data-${key}="${esc(value)}"`).join(' ');
+  return `<gc-delete-button variant="shred" duration="1500" strips="14" cancel="smooth"
+    data-act="${action}" data-hold-delete label="${esc(label)}" ${attrs}
+    title="1.5초 동안 누르세요 · ${esc(hint)}" ${disabled ? 'disabled' : ''} ${deferred ? 'defer-art' : ''}></gc-delete-button>`;
+}
+
+document.addEventListener('gc-confirm', async ({ target }) => {
+  const panel = target.closest('.trash, .specs');
+  if (!panel || panel.inert || target.disabled || !target.isConnected) return;
+  panel.inert = true;
+  try {
+    await ACTIONS[target.dataset.act](target);
+  } catch (e) {
+    toast('삭제하지 못했습니다. ' + e.message, 'error');
+  } finally {
+    panel.inert = false;
+    if (target.isConnected) target.reset();
+  }
+});
+
 // 삭제 명령은 일반 클릭 라우터를 거치지 않는다. 같은 버튼을 계속 누른 시간만 센다.
 const deleteButton = (() => {
   const duration = 1500;
@@ -36,7 +58,7 @@ const deleteButton = (() => {
     } catch (e) {
       toast('삭제하지 못했습니다. ' + e.message, 'error');
     } finally {
-      el.disabled = false;
+      el.disabled = el.dataset.holdDisabled === '1';
       el.removeAttribute('aria-busy');
     }
   }

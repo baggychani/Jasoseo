@@ -1,4 +1,5 @@
 :root {
+  --page-inset: clamp(48px, 7vh, 88px);
   --bg: #f6f5f1;
   --surface: #ffffff;
   --surface-2: #faf9f6;
@@ -295,7 +296,7 @@ textarea { resize: vertical; line-height: 1.65; }
 .banner.warn { background: var(--warn-soft); color: var(--warn); }
 
 /* ---------- 페이지 ---------- */
-.page { max-width: 1040px; margin: 0 auto; padding: 36px 32px 60px; }
+.page { max-width: 1040px; margin: 0 auto; padding: var(--page-inset) 32px max(60px, var(--page-inset)); }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
 .page-head h1 { font-size: 26px; font-weight: 700; margin-bottom: 4px; }
 .page-head p { margin: 0; }
@@ -349,7 +350,7 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 1px; border-radi
 #main, .modal { scrollbar-gutter: stable both-edges; }
 #main[data-view="project"], #main[data-view="materials"], #main[data-view="specs"] { scrollbar-gutter: auto; } /* 이 화면들은 #main이 아니라 안쪽 칸이 스크롤됨 */
 #nav, .qlist, .tab-body, .sim-body, .fview-img, .mats-list, .mats-detail, .mf-notes .mf-v,
-.parse-preview, .modal-back, textarea { scrollbar-gutter: stable; }
+.modal-back, textarea { scrollbar-gutter: stable; }
 .mat-form textarea { scrollbar-gutter: auto; } /* 저절로 늘어나는 칸은 막대가 안 생김 */
 .ed-tools { scrollbar-width: none; }
 @media (max-width: 1080px) {
@@ -368,7 +369,8 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 1px; border-radi
   .nav-rail .rail-tab { width: auto; flex-direction: row; gap: 5px; padding: 5px 9px; font-size: 12px; }
   #nav { border-right: 0; border-bottom: 1px solid var(--border); max-height: none; }
   .nav-projects { flex: none; }
-  .page { padding: 24px 16px 48px; }
+  :root { --page-inset: 32px; }
+  .page { padding: var(--page-inset) 16px 48px; }
   .page-head { flex-direction: column; align-items: flex-start; }
   #nav { min-width: 0; }
   .nav-rail { overflow-x: auto; justify-content: flex-start; }

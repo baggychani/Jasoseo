@@ -11,6 +11,17 @@
   --delete-surface: #3c222c;
   --delete-water: #af2142;
 }
+.attachment-remove {
+  display: grid; place-items: center; flex: none; width: 30px; height: 29px; padding: 0;
+  color: var(--delete-ink); background: var(--delete-surface);
+  border: 1px solid var(--delete-edge); border-radius: 7px;
+}
+.attachment-remove:hover { border-color: currentColor; }
+.attachment-remove .ni, .attachment-folder .ni { width: 16px; height: 16px; }
+.attachment-question { margin: 0; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
+.btn.attachment-confirm, .btn.attachment-confirm:hover { background: var(--delete-water); color: #fff; border-color: transparent; }
+.btn.attachment-confirm:hover { filter: brightness(.9); }
+.btn.attachment-confirm:disabled { opacity: .55; }
 button.hold-delete, .tool-more > div button.hold-delete {
   --level: 0%;
   position: relative;

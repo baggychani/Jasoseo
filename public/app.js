@@ -4,7 +4,7 @@
    자소설 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.4.0'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.4.1'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -104,16 +104,7 @@ const UNIT_NAME = { bytes: '바이트', chars: '글자 (공백 포함)', charsNo
 
 function normText(t) { return String(t || '').replace(/\r\n?/g, '\n'); }
 
-function byteLen(text, enc = 'utf8', nl = 1) {
-  let b = 0;
-  for (const ch of normText(text)) {
-    if (ch === '\n') { b += Number(nl) || 1; continue; }
-    const c = ch.codePointAt(0);
-    if (enc === 'euckr') b += c < 0x80 ? 1 : 2;
-    else b += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
-  }
-  return b;
-}
+const byteLen = JasoWriting.byteLen;
 
 function charLen(text) { return [...normText(text)].length; }
 function charLenNoSpace(text) { return [...normText(text).replace(/\s/g, '')].length; }
@@ -139,7 +130,7 @@ function limitText(L) {
   if (L.min) parts.push(`최소 ${fmt(L.min)}${u}`);
   if (L.max) parts.push(`최대 ${fmt(L.max)}${u}`);
   let s = parts.join(' · ') || '제한 없음';
-  if (L.unit === 'bytes') s += ` (한글 ${L.enc === 'euckr' ? 2 : 3}B)`;
+  if (L.unit === 'bytes') s += ` (한글 ${L.enc === 'euckr' ? 2 : 3} Byte)`;
   else if (L.unit === 'charsNoSpace') s += ' (공백 제외)';
   return s;
 }
@@ -352,22 +343,28 @@ function normalizeProject(p) {
 
 
 // ---------- 라우팅 ----------
-async function route() {
+async function route({ placeSheet = false } = {}) {
   await EditorSave.leaveCurrent();
   const prevView = S.route?.view;
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'p' && parts[1]) S.route = { view: 'project', pid: parts[1], qid: parts[2] };
+  else if (parts[0] === 'new') S.route = { view: 'new' };
   else if (parts[0] === 'materials') S.route = { view: 'materials', mid: parts[1] };
   else if (parts[0] === 'specs') S.route = { view: 'specs', sid: parts[1] };
   else if (parts[0] === 'search') S.route = { view: 'search' };
   else if (parts[0] === 'trash') S.route = { view: 'trash' };
   else S.route = { view: 'home' };
-  EditorSave.dropDrafts();
+  LibraryDrafts.leaveBlank();
   document.body.classList.remove('focus');
   // 자격·스펙 안에서 항목만 바꿀 때는 목록·검색칸은 두고 오른쪽만 바꿈 (깜빡임 없이)
   if (prevView === 'specs' && S.route.view === 'specs' && $('#spec-detail')) { softSpecs(); renderNav(); return; }
-  render();
-  $('#main').scrollTop = 0;
+  const show = () => {
+    render();
+    $('#main').scrollTop = 0;
+  };
+  if (placeSheet && S.route.view === 'new') return AppMotion.placeSheet(show);
+  if (prevView === 'new' && S.route.view !== 'project') return AppMotion.liftSheet(show);
+  show();
 }
 
 function render() {
@@ -376,6 +373,7 @@ function render() {
   $('#main').dataset.view = v; // 화면별 스크롤바 자리 (style.css 맨 아래)
   applyLayout();
   if (v === 'project') renderProject();
+  else if (v === 'new') renderNewProject();
   else if (v === 'materials') renderMaterials();
   else if (v === 'specs') renderSpecs();
   else if (v === 'search') renderSearch();
@@ -587,8 +585,8 @@ function updateCounter() {
   $('#m-sub').innerHTML = [
     `공백 포함 <b>${fmt(charLen(t))}</b>자`,
     `공백 제외 <b>${fmt(charLenNoSpace(t))}</b>자`,
-    `UTF-8 <b>${fmt(byteLen(t, 'utf8', L.nl))}</b>B`,
-    `EUC-KR <b>${fmt(byteLen(t, 'euckr', L.nl))}</b>B`,
+    `UTF-8 <b>${fmt(byteLen(t, 'utf8', L.nl))}</b> Byte`,
+    `EUC-KR <b>${fmt(byteLen(t, 'euckr', L.nl))}</b> Byte`,
   ].join('<span class="dot">·</span>');
 }
 
@@ -734,12 +732,15 @@ const ACTIONS = {
     await api('DELETE', '/projects/' + p.id);
     S.projects = S.projects.filter(x => x.id !== p.id);
     EditorSave.clearDraft(p.id);
-    if (el.isConnected) closeModal();
-    if (S.current?.pid === p.id) {
+    await AppMotion.liftSheet(async () => {
+      if (el.isConnected) closeModal();
+      if (S.current?.pid !== p.id) return renderNav();
       S.current = null;
       S.fileView = null;
-      location.hash = '#/';
-    } else renderNav();
+      // 삭제한 주소를 덮어쓰고 메인이 그려진 뒤에만 새 화면을 캡처한다.
+      history.replaceState(null, '', '#/');
+      await route();
+    });
     toast('지원서와 첨부파일을 휴지통으로 옮겼습니다');
   },
 
@@ -817,6 +818,13 @@ document.addEventListener('submit', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.defaultPrevented) return;
+  if (S.route?.view === 'new' && !$('#modal-root').children.length) {
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
+      e.preventDefault();
+      toast('마지막 단계에서 ‘지원서 만들기’를 누르면 저장돼요.');
+    }
+    return;
+  }
   if ($('.compare-modal') && (e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
     e.preventDefault();
     $('.compare-modal [data-cmp="save"]:not([hidden],[disabled])')?.click();
@@ -847,6 +855,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault();
     if (S.route.view === 'project' && curQuestion() && !$('#modal-root').children.length) EditorSave.checkpoint();
+    else if ($('[data-act="library-save"]') && !$('#modal-root').children.length) $('[data-act="library-save"]').click();
     else requireSaved().then(() => toast('저장했습니다'), err => toast(err.message, 'error'));
     return;
   }
@@ -884,6 +893,7 @@ async function init() {
     S.materials = mats.list;
     S.matVersion = mats.version;
     S.dataDir = info.dataDir;
+    LibraryDrafts.load();
     S.sync = info.sync;
     S.trashDays = info.trashDays ?? 30;
     S.broken = info.broken || [];

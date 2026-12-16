@@ -3,6 +3,32 @@
 const AppMotion = (() => {
   let switching = false;
 
+  async function transition(name, update) {
+    const root = document.documentElement;
+    root.classList.add(name);
+    switching = true;
+    let result;
+    const apply = () => result ??= Promise.resolve().then(update);
+    try {
+      const effect = document.startViewTransition(apply);
+      effect.ready.catch(() => {}); // 가려진 탭에서는 애니메이션만 건너뛴다.
+      await effect.finished;
+    } catch {
+      await apply();
+    } finally {
+      root.classList.remove(name);
+      switching = false;
+    }
+  }
+
+  function sheet(name, update) {
+    if (switching || !document.startViewTransition ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
+    return transition(name, update);
+  }
+  const liftSheet = update => sheet('lifting-sheet', update);
+  const placeSheet = update => sheet('placing-sheet', update);
+
   // 이전 화면은 고정하고 새 화면을 버튼의 중심에서 가장 먼 모서리까지 펼친다.
   async function switchTheme(button, update) {
     if (switching) return;
@@ -16,29 +42,17 @@ const AppMotion = (() => {
     const root = document.documentElement;
     root.style.setProperty('--theme-origin', `${x}px ${y}px`);
     root.style.setProperty('--theme-radius', `${Math.ceil(radius) + 55}px`);
-    root.classList.add('changing-theme');
-    switching = true;
     const focused = button === document.activeElement;
-    let applied = false;
-    function apply() {
-      if (applied) return;
-      applied = true;
-      update();
-      if (focused) $('[data-act="theme-toggle"]')?.focus({ preventScroll: true });
-    }
     try {
-      const transition = document.startViewTransition(apply);
-      transition.ready.catch(() => {}); // 가려진 탭에서는 애니메이션만 건너뛴다.
-      await transition.finished;
-    } catch {
-      apply();
+      await transition('changing-theme', () => {
+        update();
+        if (focused) $('[data-act="theme-toggle"]')?.focus({ preventScroll: true });
+      });
     } finally {
-      root.classList.remove('changing-theme');
       root.style.removeProperty('--theme-origin');
       root.style.removeProperty('--theme-radius');
-      switching = false;
     }
   }
 
-  return { switchTheme };
+  return { switchTheme, liftSheet, placeSheet };
 })();

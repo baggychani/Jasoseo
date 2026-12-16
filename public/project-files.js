@@ -156,12 +156,12 @@ function renderFilesTab(body) {
       <button class="drop" data-act="file-pick">
         <span class="drop-ic">${UPLOAD_I}</span>
         <b>파일 올리기</b>
-        <span>공고문, 지난 자소서, 증빙 서류 · 끌어다 놓아도 돼요</span>
+        <span>공고문, 지난 자소서, 증빙 서류</span>
       </button>
       <ul class="flist" id="flist"><li class="muted small">불러오는 중…</li></ul>
       <div class="ffoot">
         <span class="f-hint">PDF·그림·텍스트는 누르면 이 패널에서 바로 보면서 옆에서 쓸 수 있어요. 한글(hwp)·워드는 PC에 설치된 프로그램으로 열립니다.</span>
-        <button class="link-btn" data-act="files-folder">폴더 열기</button>
+        ${AttachmentControls.folder('files-folder')}
       </div>
     </div>`;
   const previous = ProjectFiles.list(p);
@@ -179,7 +179,7 @@ function showProjectFiles(el, pid, list) {
         <span class="f-t"><span class="f-name">${esc(f.name)}</span><span class="f-meta">${fmtSize(f.size)} · ${fmtTime(f.t)}</span></span>
       </a>
       <button class="icon-btn" data-act="file-reveal" data-name="${esc(f.name)}" title="폴더에서 보기" aria-label="폴더에서 보기">${NAV_I.folder}</button>
-      ${deleteButton('file-delete', '파일 삭제', { iconOnly: true, data: { name: f.name }, hint: f.name })}
+      ${AttachmentControls.remove('file-delete', f.name)}
     </li>`).join('') || '<li class="muted small fempty">아직 넣은 파일이 없습니다.</li>';
 }
 
@@ -259,15 +259,17 @@ Object.assign(ACTIONS, {
   },
   'file-reveal': (el) => api('POST', `/projects/${curProject().id}/files/${encodeURIComponent(el.dataset.name)}/reveal`, {}).catch((err) => toast(err.message, 'error')),
   'files-folder': () => api('POST', `/projects/${curProject().id}/files-folder`, {}).catch((err) => toast(err.message, 'error')),
-  'file-delete': async (el) => {
-    const p = curProject(), name = el.dataset.name;
-    try {
-      await api('DELETE', `/projects/${p.id}/files/${encodeURIComponent(name)}`);
-      ProjectFiles.changed(p.id);
-      toast('파일을 지웠습니다');
-    } catch (err) {
-      toast('지우지 못했습니다: ' + err.message, 'error');
-      ProjectFiles.load(p, true);
-    }
+  'file-delete': el => {
+    const p = curProject();
+    if (!p) return;
+    AttachmentControls.confirmRemoval(el, async name => {
+      try {
+        await api('DELETE', `/projects/${p.id}/files/${encodeURIComponent(name)}`);
+        ProjectFiles.changed(p.id);
+      } catch (error) {
+        ProjectFiles.load(p, true);
+        throw error;
+      }
+    });
   },
 });

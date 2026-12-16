@@ -1,23 +1,189 @@
 'use strict';
 
-// 휴지통 화면과 복원·삭제·보관 기간 처리
+async function requestTrashSelection(action, items) {
+  if (S.serverRevision >= 7) return api('POST', `/trash/${action}-batch`, { items });
+
+  // 화면만 갱신된 이전 서버에서는 처음부터 개별 API를 쓴다.
+  // 응답이 끊긴 일괄 삭제를 재시도하거나 휴지통 전체를 비우지 않는다.
+  const result = { removed: 0, restored: [], failed: [] };
+  if (action === 'restore') items.sort((a, b) => (a.kind === 'file') - (b.kind === 'file'));
+  for (const item of items) {
+    try {
+      const data = await api('POST', `/trash/${action}`, item);
+      if (action === 'restore') result.restored.push({ ...item, ...data });
+      else result.removed++;
+    } catch (e) {
+      result.failed.push({ ...item, error: e.message });
+    }
+  }
+  return result;
+}
+
+// 휴지통 화면과 복원·삭제·일괄 선택·보관 기간 처리
 const renderTrash = (() => {
+  const selected = new Set(); // `${kind}\0${key}`
+  let previewId = null;
+  let lastAnchor = null;
+  let shiftPressed = false;
+
+  const itemId = (kind, key) => `${kind}\0${key}`;
+  function parseId(id) {
+    const i = id.indexOf('\0');
+    return { kind: id.slice(0, i), key: id.slice(i + 1) };
+  }
   function renderTrash() {
+    selected.clear();
+    previewId = null;
+    lastAnchor = null;
     const days = [7, 30, 90, 365];
     if (S.trashDays > 0 && !days.includes(S.trashDays)) days.push(S.trashDays), days.sort((a, b) => a - b);
     $('#main').innerHTML = `
     <div class="page trash">
       <header class="page-head">
-        <div><h1>휴지통</h1></div>
-        ${deleteButton('trash-empty', '휴지통 비우기', { disabled: true, hint: '모든 항목이 영구 삭제되어 복구할 수 없습니다' })}
+        <h1>휴지통</h1>
+        <span class="grow"></span>
+        <label class="trash-set"><span>보관 기간</span>
+          <select data-change="trash-days">${days.map(d => opt(d, `${d}일`, S.trashDays)).join('')}${opt(0, '무기한', S.trashDays)}</select>
+        </label>
+        ${shredButton('trash-empty', '휴지통 비우기', { disabled: true, hint: '모든 항목이 영구 삭제되어 복구할 수 없습니다' })}
       </header>
-      <label class="trash-set"><span>보관 기간</span>
-        <select data-change="trash-days">${days.map(d => opt(d, `${d}일`, S.trashDays)).join('')}${opt(0, '무기한', S.trashDays)}</select>
-      </label>
-      <div id="trash-list"><p class="muted small">불러오는 중…</p></div>
+      <div class="trash-columns">
+      <div class="trash-items">
+      <div class="trash-bulk" id="trash-bulk" hidden>
+        <label class="trash-all">
+          <input type="checkbox" id="trash-select-all">
+          <span>전체 선택</span>
+        </label>
+        <span class="trash-sel-count muted small" id="trash-sel-count"></span>
+        <span class="grow"></span>
+        <button type="button" class="btn ghost small" data-act="trash-clear-sel" hidden>선택 해제</button>
+        <button type="button" class="btn small primary" data-act="trash-restore-selected" disabled>선택 복구</button>
+        ${shredButton('trash-purge-selected', '선택 삭제', { disabled: true, hint: '선택한 항목이 영구 삭제되어 복구할 수 없습니다' })}
+      </div>
+      <div id="trash-list"><div class="trash-loading" role="status" aria-label="불러오는 중"></div></div>
+      </div>
+      <aside id="trash-preview" aria-label="휴지통 미리보기">${TrashPreview.empty()}</aside>
+      </div>
     </div>`;
     $('[data-change="trash-days"]').addEventListener('change', changeRetention);
+    $('#trash-select-all').addEventListener('change', onSelectAll);
+    const listEl = $('#trash-list');
+    listEl.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.tr-check')) shiftPressed = e.shiftKey;
+    });
+    listEl.addEventListener('click', onListClick);
+    listEl.addEventListener('change', onListChange);
     loadTrash();
+  }
+
+  function onSelectAll(e) {
+    const boxes = $$('#trash-list .tr-check');
+    const checked = e.target.checked;
+    for (const box of boxes) {
+      box.checked = checked;
+      const id = itemId(box.dataset.kind, box.dataset.key);
+      if (checked) selected.add(id);
+      else selected.delete(id);
+    }
+    lastAnchor = null;
+    syncSelectionUI();
+  }
+
+  function onListChange(e) {
+    const secBox = e.target.closest('.tr-sec-all');
+    if (!secBox) return;
+    const sec = secBox.closest('.trash-sec');
+    const checked = secBox.checked;
+    for (const box of $$('.tr-check', sec)) {
+      box.checked = checked;
+      const id = itemId(box.dataset.kind, box.dataset.key);
+      if (checked) selected.add(id);
+      else selected.delete(id);
+    }
+    lastAnchor = null;
+    syncSelectionUI();
+  }
+
+  function onListClick(e) {
+    const box = e.target.closest('.tr-check');
+    if (!box) {
+      const row = e.target.closest('.trow');
+      if (!row || e.target.closest('[data-act]')) return;
+      const { kind, key } = $('.tr-check', row).dataset;
+      const item = S.trash[kind + 's'].find(x => x.key === key);
+      if (!item) return;
+      previewId = itemId(kind, key);
+      for (const btn of $$('#trash-list .tr-main')) btn.setAttribute('aria-pressed', String(row.contains(btn)));
+      const pane = $('#trash-preview');
+      TrashPreview.show(pane, kind, item);
+      if (pane.getBoundingClientRect().top >= row.closest('.trash-items').getBoundingClientRect().bottom) {
+        pane.scrollIntoView({ block: 'nearest' });
+      }
+      return;
+    }
+    const boxes = $$('#trash-list .tr-check');
+    const idx = boxes.indexOf(box);
+    if (idx < 0) return;
+    const checked = box.checked;
+    const useShift = e.shiftKey || shiftPressed;
+    shiftPressed = false;
+    if (useShift && lastAnchor !== null && lastAnchor >= 0 && lastAnchor < boxes.length) {
+      const from = Math.min(lastAnchor, idx);
+      const to = Math.max(lastAnchor, idx);
+      for (let i = from; i <= to; i++) {
+        const b = boxes[i];
+        b.checked = checked;
+        const id = itemId(b.dataset.kind, b.dataset.key);
+        if (checked) selected.add(id);
+        else selected.delete(id);
+      }
+    } else {
+      const id = itemId(box.dataset.kind, box.dataset.key);
+      if (checked) selected.add(id);
+      else selected.delete(id);
+    }
+    lastAnchor = idx;
+    syncSelectionUI();
+  }
+
+  function syncSelectionUI() {
+    const listEl = $('#trash-list');
+    if (!listEl) return;
+    const boxes = $$('.tr-check', listEl);
+    const total = boxes.length;
+    let count = 0;
+    for (const box of boxes) {
+      const on = selected.has(itemId(box.dataset.kind, box.dataset.key));
+      box.checked = on;
+      box.closest('.trow')?.classList.toggle('selected', on);
+      if (on) count++;
+    }
+    for (const sec of $$('.trash-sec', listEl)) {
+      const secAll = $('.tr-sec-all', sec);
+      if (!secAll) continue;
+      const secBoxes = $$('.tr-check', sec);
+      const secCount = secBoxes.filter((b) => b.checked).length;
+      secAll.checked = secBoxes.length > 0 && secCount === secBoxes.length;
+      secAll.indeterminate = secCount > 0 && secCount < secBoxes.length;
+    }
+    const bulk = $('#trash-bulk');
+    if (bulk) bulk.hidden = total === 0;
+    const allBox = $('#trash-select-all');
+    if (allBox) {
+      allBox.checked = total > 0 && count === total;
+      allBox.indeterminate = count > 0 && count < total;
+    }
+    const countEl = $('#trash-sel-count');
+    if (countEl) countEl.textContent = count > 0 ? `${count}개 선택됨` : `총 ${total}개`;
+    const clearBtn = $('[data-act="trash-clear-sel"]');
+    if (clearBtn) clearBtn.hidden = count === 0;
+    const restoreBtn = $('[data-act="trash-restore-selected"]');
+    if (restoreBtn) {
+      restoreBtn.disabled = count === 0;
+      restoreBtn.textContent = count > 0 ? `${count}개 복구` : '선택 복구';
+    }
+    $('[data-act="trash-purge-selected"]').disabled = count === 0;
+    $('[data-act="trash-empty"]').disabled = total === 0;
   }
 
   async function changeRetention(e) {
@@ -32,73 +198,168 @@ const renderTrash = (() => {
     }
   }
 
-  async function loadTrash() {
-    let t;
-    try { t = await api('GET', '/trash'); } catch (e) {
-      const el = $('#trash-list');
-      if (el) el.innerHTML = `<p class="muted small">휴지통을 불러오지 못했습니다: ${esc(e.message)}</p>`;
-      return;
-    }
-    S.trash = t;
-    S.trashDays = t.days;
+  async function loadTrash(lift = false) {
     const el = $('#trash-list');
     if (!el) return;
-    const empty = $('[data-act="trash-empty"]');
-    if (empty) empty.disabled = ![t.projects, t.files, t.materials, t.specs].some(items => items?.length);
+    let t;
+    try { t = await api('GET', '/trash'); } catch (e) {
+      if (el.isConnected) el.innerHTML = `<p class="muted small">휴지통을 불러오지 못했습니다: ${esc(e.message)}</p>`;
+      return;
+    }
+    if (!el.isConnected) return;
+    const draw = () => { if (el.isConnected) drawTrash(el, t); };
+    if (lift) return AppMotion.liftSheet(draw);
+    draw();
+  }
+
+  function drawTrash(el, t) {
+    S.trash = t;
+    S.trashDays = t.days;
+    // 현재 휴지통에 없는 항목은 선택 집합에서 뺀다.
+    const valid = new Set([
+      ...(t.projects || []).map((p) => itemId('project', p.key)),
+      ...(t.materials || []).map((m) => itemId('material', m.key)),
+      ...(t.specs || []).map((x) => itemId('spec', x.key)),
+      ...(t.files || []).map((f) => itemId('file', f.key)),
+    ]);
+    for (const id of [...selected]) if (!valid.has(id)) selected.delete(id);
+    if (previewId && !valid.has(previewId)) {
+      previewId = null;
+      $('#trash-preview').innerHTML = TrashPreview.empty();
+    }
+    lastAnchor = null;
+
     const left = (at) => (S.trashDays > 0 ? ` · ${Math.max(0, Math.ceil((at + S.trashDays * 86400000 - Date.now()) / 86400000))}일 뒤 완전히 삭제` : '');
-    const row = (kind, key, label, sub, at) => `
-      <li class="trow">
-        <div class="tr-main"><span class="tr-name">${esc(label)}</span><span class="tr-sub">${sub ? esc(sub) + ' · ' : ''}${fmtTime(at)} 삭제${left(at)}</span></div>
+    const row = (kind, key, label, sub, at) => {
+      const on = selected.has(itemId(kind, key));
+      return `
+      <li class="trow${on ? ' selected' : ''}">
+        <input type="checkbox" class="tr-check" data-kind="${kind}" data-key="${esc(key)}" ${on ? 'checked' : ''} aria-label="${esc(label)} 선택">
+        <button type="button" class="tr-main" aria-label="${esc(label)} 미리보기" aria-controls="trash-preview" aria-pressed="${previewId === itemId(kind, key)}">
+          <span class="tr-name">${esc(label)}</span><span class="tr-sub">${sub ? esc(sub) + ' · ' : ''}${fmtTime(at)} 삭제${left(at)}</span>
+        </button>
         <button class="btn small" data-act="trash-restore" data-kind="${kind}" data-key="${esc(key)}">복구</button>
-        ${deleteButton('trash-purge', '완전히 삭제', { data: { kind, key }, hint: '영구 삭제되어 복구할 수 없습니다' })}
+        ${shredButton('trash-purge', '완전히 삭제', { data: { kind, key }, deferred: true, hint: '영구 삭제되어 복구할 수 없습니다' })}
       </li>`;
-    const sec = (title, items) => (items.length ? `<section class="trash-sec"><h3 class="sec-title">${title} <span class="muted small">${items.length}</span></h3><ul class="tlist">${items.join('')}</ul></section>` : '');
-    el.innerHTML = sec('지원서', t.projects.map((p) => row('project', p.key, p.name, [p.role, `문항 ${p.questions}개`].filter(Boolean).join(' · '), p.deletedAt)))
-      + sec('소재', t.materials.map((m) => row('material', m.key, m.title || '제목 없는 소재', (m.material.tags || []).map((x) => '#' + x).join(' '), m.deletedAt)))
-      + sec('자격·스펙', (t.specs || []).map((x) => row('spec', x.key, x.name || '이름 없는 항목', typeof specKindLabel === 'function' ? specKindLabel(x.kind) : '', x.deletedAt)))
-      + sec('파일', t.files.map((f) => row('file', f.key, f.name, [f.project, fmtSize(f.size)].filter(Boolean).join(' · '), f.deletedAt)))
+    };
+    const sec = (kind, title, items) => (items.length ? `
+      <section class="trash-sec" data-kind="${kind}">
+        <div class="sec-title trash-sec-head">
+          <label class="trash-sec-check">
+            <input type="checkbox" class="tr-sec-all" data-sec-kind="${kind}" aria-label="${title} 전체 선택">
+            <span>${title}</span>
+          </label>
+          <span class="muted small">${items.length}</span>
+        </div>
+        <ul class="tlist">${items.join('')}</ul>
+      </section>` : '');
+    el.innerHTML = sec('project', '지원서', (t.projects || []).map((p) => row('project', p.key, p.name, [p.role, `문항 ${p.questions}개`].filter(Boolean).join(' · '), p.deletedAt)))
+      + sec('material', '소재', (t.materials || []).map((m) => row('material', m.key, m.title || '제목 없는 소재', (m.material.tags || []).map((x) => '#' + x).join(' '), m.deletedAt)))
+      + sec('spec', '자격·스펙', (t.specs || []).map((x) => row('spec', x.key, x.name || '이름 없는 항목', typeof specKindLabel === 'function' ? specKindLabel(x.kind) : '', x.deletedAt)))
+      + sec('file', '파일', (t.files || []).map((f) => row('file', f.key, f.name, [f.project, fmtSize(f.size)].filter(Boolean).join(' · '), f.deletedAt)))
       || '<p class="muted">휴지통이 비어 있습니다.</p>';
+    syncSelectionUI();
+  }
+
+  async function applyRestored(items) {
+    let specDirty = false, matDirty = false;
+    const specFileReload = new Set();
+    let singleMsg = '';
+    for (const r of items) {
+      const { kind } = r;
+      if (kind === 'spec' && r.spec) {
+        if (!S.specs.some((x) => x.id === r.spec.id)) { S.specs.unshift(r.spec); specDirty = true; }
+        singleMsg = `‘${r.spec.name || '항목'}’을(를) 복구했습니다 (넣어 둔 파일도 그대로)`;
+      } else if (kind === 'project' && r.project) {
+        if (!findProject(r.project.id)) S.projects.push(normalizeProject(r.project));
+        ProjectFiles.changed(r.project.id);
+        singleMsg = `‘${r.project.name}’을(를) 복구했습니다`;
+      } else if (kind === 'material' && r.material) {
+        if (!S.materials.some((m) => m.id === r.material.id)) { S.materials.unshift(r.material); matDirty = true; }
+        singleMsg = '소재를 복구했습니다';
+      } else if (kind === 'file') {
+        if (!String(r.pid).startsWith('spec_')) ProjectFiles.changed(r.pid);
+        else specFileReload.add(r.pid.slice(5));
+        const owner = String(r.pid).startsWith('spec_') ? S.specs.find((x) => 'spec_' + x.id === r.pid)?.name : findProject(r.pid)?.name;
+        singleMsg = `‘${r.name}’을(를) ${owner || '원래 자리'} 파일로 복구했습니다`;
+      }
+    }
+    if (specDirty) markListDirty('specs');
+    if (matDirty) markMatDirty();
+    for (const sid of specFileReload) await SpecFiles.load(sid, true);
+    renderNav();
+    return singleMsg;
   }
 
   async function trashRestore(kind, key) {
     try {
       const r = await api('POST', '/trash/restore', { kind, key });
-      if (kind === 'spec' && r.spec) {
-        if (!S.specs.some((x) => x.id === r.spec.id)) { S.specs.unshift(r.spec); markListDirty('specs'); }
-        toast(`‘${r.spec.name || '항목'}’을(를) 복구했습니다 (넣어 둔 파일도 그대로)`);
-      }
-      if (kind === 'project' && r.project) {
-        if (!findProject(r.project.id)) S.projects.push(normalizeProject(r.project));
-        ProjectFiles.changed(r.project.id);
-        toast(`‘${r.project.name}’을(를) 복구했습니다`);
-      } else if (kind === 'material' && r.material) {
-        if (!S.materials.some((m) => m.id === r.material.id)) { S.materials.unshift(r.material); markMatDirty(); }
-        toast('소재를 복구했습니다');
-      } else if (kind === 'file') {
-        if (!String(r.pid).startsWith('spec_')) ProjectFiles.changed(r.pid);
-        else await SpecFiles.load(r.pid.slice(5), true);
-        const owner = String(r.pid).startsWith('spec_') ? S.specs.find((x) => 'spec_' + x.id === r.pid)?.name : findProject(r.pid)?.name;
-        toast(`‘${r.name}’을(를) ${owner || '원래 자리'} 파일로 복구했습니다`);
-      }
-      renderNav();
+      selected.delete(itemId(kind, key));
+      const msg = await applyRestored([{ kind, key, ...r }]);
+      if (msg) toast(msg);
     } catch (e) {
       toast('복구하지 못했습니다: ' + e.message, 'error');
     }
-    loadTrash();
+    await loadTrash();
   }
 
+  function selectedItems() {
+    return [...selected].map(parseId);
+  }
+
+  async function trashRestoreSelected(btn) {
+    const items = selectedItems();
+    if (!items.length) return;
+    if (btn) btn.disabled = true;
+    try {
+      const { restored = [], failed = [] } = await requestTrashSelection('restore', items);
+      for (const r of restored) selected.delete(itemId(r.kind, r.key));
+      const singleMsg = restored.length ? await applyRestored(restored) : '';
+      if (restored.length && !failed.length) {
+        toast(restored.length === 1 && singleMsg ? singleMsg : `${restored.length}개 항목을 복구했습니다`);
+      } else if (restored.length && failed.length) {
+        toast(`${restored.length}개 복구, ${failed.length}개 실패 (${failed[0].error})`, 'error');
+      } else if (failed.length) {
+        toast('복구하지 못했습니다: ' + failed[0].error, 'error');
+      }
+    } catch (e) {
+      toast('복구하지 못했습니다: ' + e.message, 'error');
+    }
+    await loadTrash();
+  }
+
+  async function trashPurgeSelected() {
+    const items = selectedItems();
+    if (!items.length) return;
+    const { removed = 0, failed = [] } = await requestTrashSelection('purge', items);
+    const failedIds = new Set(failed.map((f) => itemId(f.kind, f.key)));
+    for (const { kind, key } of items) {
+      const id = itemId(kind, key);
+      if (!failedIds.has(id)) selected.delete(id);
+    }
+    await loadTrash(removed > 0);
+    if (removed && !failed.length) toast(`${removed}개를 완전히 지웠습니다`);
+    else if (removed && failed.length) toast(`${removed}개 삭제, ${failed.length}개 실패 (${failed[0].error})`, 'error');
+    else if (failed.length) toast('지우지 못했습니다: ' + failed[0].error, 'error');
+  }
 
   Object.assign(ACTIONS, {
     // 휴지통
+    'trash-clear-sel': () => { selected.clear(); lastAnchor = null; syncSelectionUI(); },
     'trash-restore': (el) => trashRestore(el.dataset.kind, el.dataset.key),
+    'trash-restore-selected': (el) => trashRestoreSelected(el),
     'trash-purge': async (el) => {
-      try { await api('POST', '/trash/purge', { kind: el.dataset.kind, key: el.dataset.key }); toast('완전히 지웠습니다'); } catch (e) { toast('지우지 못했습니다: ' + e.message, 'error'); }
-      loadTrash();
+      await api('POST', '/trash/purge', { kind: el.dataset.kind, key: el.dataset.key });
+      selected.delete(itemId(el.dataset.kind, el.dataset.key));
+      await loadTrash(true);
+      toast('완전히 지웠습니다');
     },
+    'trash-purge-selected': () => trashPurgeSelected(),
     'trash-empty': async () => {
       const r = await api('POST', '/trash/empty', {});
+      selected.clear();
+      await loadTrash(r.removed > 0);
       toast(`${r.removed}개를 완전히 지웠습니다`);
-      await loadTrash();
     },
   });
 

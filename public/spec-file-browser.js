@@ -24,7 +24,7 @@ const renderSpecFilesView = (() => {
     const { query, kind } = state;
     const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
     return all.filter(({ x, f }) => {
-      const hay = `${f.name} ${x.name || ''} ${specKind(x).label}`.toLowerCase();
+      const hay = `${f.name} ${x.name || ''} ${x.language || ''} ${specKind(x).label}`.toLowerCase();
       return (!kind || specKindOf(x) === kind) && words.every((w) => hay.includes(w));
     });
   }
@@ -132,17 +132,19 @@ const renderSpecFilesView = (() => {
     }
   }
 
-  // 오른쪽: 크게 보기. PDF는 미리보기 그림을 먼저 깔고 그 위에 PDF가 다 뜨면 바꿔 보여 줌
+  // 선택한 문서가 그대로면 검색·필터 변경으로 페이지나 미리보기를 초기화하지 않는다.
   function renderPreview(all = allFiles()) {
     const v = $('#fb-view');
     const a = currentFile(all);
     if (!v) return;
-    if (!a) { v.hidden = true; v.replaceChildren(); return; }
-    v.hidden = false;
+    if (!a) { v.hidden = true; delete v.dataset.preview; v.replaceChildren(); return; }
     const { x, f } = a, src = specFileSrc(x.id, f);
-    const body = /\.pdf$/i.test(f.name) ? `<div class="fbv-stage"><img class="fbv-under" src="${specThumbSrc(x.id, f)}" alt=""><iframe src="${src}#view=Fit&toolbar=0&navpanes=0" title="${esc(f.name)}"></iframe></div>`
+    if (v.dataset.preview === src) return;
+    v.dataset.preview = src;
+    v.hidden = false;
+    const body = /\.pdf$/i.test(f.name) ? `<jasoseol-pdf class="fbv-stage" data-poster="${specThumbSrc(x.id, f)}" data-src="${src}" data-name="${esc(f.name)}"></jasoseol-pdf>`
       : IMG_EXT.test(f.name) ? `<div class="fbv-media"><img src="${src}" alt="${esc(f.name)}"></div>`
-      : VIEW_EXT.test(f.name) ? `<div class="fbv-stage"><iframe class="ready" src="${src}" title="${esc(f.name)}"></iframe></div>`
+      : VIEW_EXT.test(f.name) ? `<div class="fbv-stage"><iframe src="${src}" title="${esc(f.name)}"></iframe></div>`
       : `<div class="fbv-none"><span class="fc-ext t-${esc(fileExt(f.name).toLowerCase())}">${esc(fileExt(f.name))}</span><button class="btn small" data-act="fb-open">PC 프로그램으로 열기</button></div>`;
     v.innerHTML = `
       <div class="fbv-head">

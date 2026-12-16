@@ -136,9 +136,13 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
     const file = fileOf(pid, name);
     let st;
     try { st = await fsp.stat(file); } catch { throw httpError(404, '없는 파일'); }
-    const type = VIEW_MIME[path.extname(file).toLowerCase()];
-    const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
     const cache = versioned ? 'private, max-age=31536000, immutable' : 'private, no-cache';
+    return streamFile(res, { file, name, st }, download, req, cache);
+  }
+
+  function streamFile(res, { file, name, st }, download, req, cache) {
+    const type = VIEW_MIME[path.extname(name).toLowerCase()];
+    const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
     if (req && req.headers['if-none-match'] === etag) {
       res.writeHead(304, { ETag: etag, 'Cache-Control': cache });
       return res.end();
@@ -246,20 +250,31 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
   }
 
   async function pdfPage(pid, name, page = 1) {
+    return renderPage(await pdfSource(pid, name), page);
+  }
+
+  async function renderPage({ file, st }, page) {
     if (!/^[1-9]\d{0,5}$/.test(String(page))) throw httpError(400, '잘못된 PDF 페이지 번호입니다.');
-    const { file, st } = await pdfSource(pid, name);
     const result = await makeThumb(file, st, Number(page));
     if (!result) throw httpError(404, 'PDF 페이지를 표시할 수 없습니다.');
     return result;
   }
 
+  function sendPage(res, { bytes, pages }) {
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': bytes.length,
+      'X-Pdf-Pages': pages, 'Cache-Control': 'private, no-store' });
+    return res.end(bytes);
+  }
+
+  async function serveTrashFile(res, source, req, page) {
+    const ext = path.extname(source.name).toLowerCase();
+    if (!VIEW_MIME[ext] || (page != null && ext !== '.pdf')) throw httpError(415, '미리보기를 지원하지 않는 형식입니다.');
+    if (page != null) return sendPage(res, await renderPage(source, page));
+    return streamFile(res, source, false, req, 'private, no-store');
+  }
+
   async function serveThumb(res, pid, name, versioned, page) {
-    if (page != null) {
-      const { bytes, pages } = await pdfPage(pid, name, page);
-      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': bytes.length,
-        'X-Pdf-Pages': pages, 'Cache-Control': 'private, no-store' });
-      return res.end(bytes);
-    }
+    if (page != null) return sendPage(res, await pdfPage(pid, name, page));
     const { file, st } = await pdfSource(pid, name);
     const t = await makeThumb(file, st);
     if (!t) throw httpError(404, '미리보기를 만들지 못했습니다');
@@ -290,7 +305,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
 
   return {
     specOwner, specFileCounts, filesDir, listFiles,
-    receiveFile, serveFile, serveThumb, pdfPage, deleteFile, openFile, pregenThumbs,
+    receiveFile, serveFile, serveTrashFile, serveThumb, pdfPage, deleteFile, openFile, pregenThumbs,
   };
 }
 

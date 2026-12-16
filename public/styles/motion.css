@@ -38,20 +38,140 @@ input, textarea, [contenteditable="true"], .review-text, .read-answer, .note-cop
   to { --theme-reach: var(--theme-radius); }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .spec-add[open] .spec-add-menu, .tool-more[open] > div {
-    transform-origin: right top;
-    animation: menu-open .25s cubic-bezier(.22,1.34,.38,1);
+/* 지원서가 왼쪽 아래부터 들리며 걷히고, 그 아래 메인은 제자리에 남는다. */
+.lifting-sheet::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: sheet-light .55s ease-out both;
+}
+.lifting-sheet::view-transition-old(root) {
+  z-index: 1;
+  mix-blend-mode: normal;
+  transform-origin: 75% 0;
+  filter: drop-shadow(0 12px 24px rgb(0 0 0 / 24%));
+  animation: sheet-lift .55s cubic-bezier(.5, .04, .32, 1) both;
+}
+@keyframes sheet-lift {
+  from { transform: perspective(160vh) translate(0, 0) rotate(0deg) rotateX(0deg); }
+  to { transform: perspective(160vh) translate(7%, calc(-108% - 4vw)) rotate(5deg) rotateX(10deg); }
+}
+@keyframes sheet-light {
+  from { filter: brightness(.84); }
+  to { filter: brightness(1); }
+}
+
+/* 새 종이는 휘어진 아랫단이 먼저 닿고 모서리가 뒤따라 펴진다.
+   스냅샷만 변형해 실제 입력 화면의 크기와 스크롤 범위는 유지한다. */
+.placing-sheet { --paper-time: 1.08s; }
+.placing-sheet #main[data-view="new"] { view-transition-name: project-paper; }
+.placing-sheet::view-transition-old(root) {
+  mix-blend-mode: normal;
+  animation: sheet-light var(--paper-time) ease-in reverse both;
+}
+.placing-sheet::view-transition-new(root) { animation: none; opacity: 0; }
+.placing-sheet::view-transition-group(project-paper) {
+  z-index: 1;
+  transform-origin: 68% 40%;
+  animation: paper-arrive var(--paper-time) linear both;
+}
+.placing-sheet::view-transition-new(project-paper) {
+  mix-blend-mode: normal;
+  animation: paper-bend var(--paper-time) ease-in-out both;
+}
+@keyframes paper-arrive {
+  0% {
+    transform: translate(9%, calc(-106% - 8vw)) perspective(170vh) rotate(7deg) rotateX(-14deg) rotateY(-4deg) scale(.93);
+    filter: drop-shadow(-12px 36px 30px rgb(0 0 0 / 32%));
+    animation-timing-function: cubic-bezier(.32,.12,.65,.66);
   }
-  .note-actions .tool-more[open] > div { transform-origin: bottom right; }
+  48% {
+    transform: translate(3%, -32%) perspective(170vh) rotate(3deg) rotateX(-7deg) rotateY(2deg) scale(.97);
+    filter: drop-shadow(-8px 24px 21px rgb(0 0 0 / 28%));
+    animation-timing-function: cubic-bezier(.25,.46,.42,1);
+  }
+  80% {
+    transform: translate(-.4%, -.3%) perspective(170vh) rotate(-.55deg) rotateX(-1deg) rotateY(.4deg) scale(.998);
+    filter: drop-shadow(0 4px 6px rgb(0 0 0 / 18%));
+    animation-timing-function: ease-out;
+  }
+  100% { transform: none; filter: none; }
+}
+@keyframes paper-bend {
+  0%, 38% { clip-path: ellipse(175% 260% at 68% -160%); filter: brightness(.94); }
+  72% { clip-path: ellipse(215% 240% at 36% -140%); filter: brightness(1.02); }
+  100% { clip-path: ellipse(300% 300% at 50% -195%); filter: brightness(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spec-views::before, .seg-r::before { transition: transform .32s cubic-bezier(.22,.84,.26,1); }
+  .spec-views a, .seg-r span { transition: color .22s; }
+  .spec-group > summary svg { transition: transform .26s ease; }
+  .spec-group::details-content {
+    interpolate-size: allow-keywords;
+    display: flow-root; overflow: clip; height: 0; opacity: 0;
+    transition: height .3s cubic-bezier(.25,.8,.3,1), opacity .22s, content-visibility .3s allow-discrete;
+  }
+  .spec-group[open]::details-content { height: auto; opacity: 1; }
+  .scard { transition: border-color .18s, box-shadow .18s, background-color .18s; }
+  #spec-detail > :is(.spec-overview,.fb,.spec-form:not(.new-record)),
+  .tr-document, .tr-media > :is(.fm-media, jasoseol-pdf, iframe) {
+    animation: detail-open .29s cubic-bezier(.2,.75,.3,1) backwards;
+  }
+  /* 드롭다운(<details>): 닫힐 때도 content-visibility를 전환 끝까지 유지해
+     접히는 애니메이션이 재생되고, 다시 열 때도 매번 처음부터 부드럽게 열린다. */
+  .spec-add::details-content, .tool-more::details-content {
+    transition: content-visibility .22s allow-discrete;
+  }
+  .spec-add .spec-add-menu, .tool-more > div {
+    transform-origin: right top;
+    opacity: 0;
+    transform: translateY(-5px) scale(.87, .68);
+    pointer-events: none;
+    transition:
+      transform .2s cubic-bezier(.35, 0, .65, 1),
+      opacity .18s ease-in;
+  }
+  .note-actions .tool-more > div {
+    transform-origin: bottom right;
+    transform: translateY(5px) scale(.87, .68);
+  }
+  .spec-add[open] .spec-add-menu, .tool-more[open] > div {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    transition:
+      transform .25s cubic-bezier(.22, 1.34, .38, 1),
+      opacity .18s ease-out;
+  }
   .spec-add[open] .add-btn svg { transform: rotate(45deg); }
   .spec-add .add-btn svg { transition: transform .24s ease; }
-  :where(.spec-add[open]) .spec-add-btn { animation: menu-item .22s ease-out backwards; }
-  .spec-add-btn:nth-child(2) { animation-delay: 25ms; }
-  .spec-add-btn:nth-child(3) { animation-delay: 45ms; }
-  .spec-add-btn:nth-child(4) { animation-delay: 65ms; }
-  .spec-add-btn:nth-child(5) { animation-delay: 85ms; }
-  .spec-add-btn:nth-child(6) { animation-delay: 105ms; }
+  .spec-add .spec-add-btn {
+    opacity: 0;
+    transform: translateX(9px);
+    transition: transform .14s ease-out, opacity .12s ease-out;
+  }
+  .spec-add[open] .spec-add-btn {
+    opacity: 1;
+    transform: none;
+    transition: transform .22s ease-out, opacity .18s ease-out;
+  }
+  .spec-add[open] .spec-add-btn:nth-child(2) { transition-delay: 25ms; }
+  .spec-add[open] .spec-add-btn:nth-child(3) { transition-delay: 45ms; }
+  .spec-add[open] .spec-add-btn:nth-child(4) { transition-delay: 65ms; }
+  .spec-add[open] .spec-add-btn:nth-child(5) { transition-delay: 85ms; }
+  .spec-add[open] .spec-add-btn:nth-child(6) { transition-delay: 105ms; }
+  @starting-style {
+    .spec-add[open] .spec-add-menu, .tool-more[open] > div {
+      opacity: 0;
+      transform: translateY(-5px) scale(.87, .68);
+    }
+    .note-actions .tool-more[open] > div {
+      transform: translateY(5px) scale(.87, .68);
+    }
+    .spec-add[open] .spec-add-btn {
+      opacity: 0;
+      transform: translateX(9px);
+    }
+  }
   .new-record { transform-origin: 12% 0; animation: record-open .34s cubic-bezier(.22,1.12,.39,1); }
   .mcard.new-item { transform-origin: top left; animation: card-unfold .3s cubic-bezier(.22,1.2,.4,1); }
   .new-record > :is(.spec-grid, .mat-meta-row, .mat-notes, .spec-files-sec, .mat-struct) {
@@ -64,8 +184,10 @@ input, textarea, [contenteditable="true"], .review-text, .read-answer, .note-cop
     animation: record-open .23s cubic-bezier(.2,1.09,.32,1);
   }
 }
-@keyframes menu-open { from { transform: translateY(-5px) scale(.87,.68); } }
-@keyframes menu-item { from { transform: translateX(9px); } }
+@keyframes detail-open {
+  from { opacity: .15; clip-path: inset(0 0 10% 0 round 10px); }
+  to { opacity: 1; clip-path: inset(0); }
+}
 @keyframes card-unfold { from { clip-path: inset(0 0 90% 0 round 9px); transform: translateY(-5px) scale(.95); } to { clip-path: inset(0 round 9px); transform: none; } }
 @keyframes record-open { from { transform: translateY(15px) scale(.972); } }
 @keyframes field-open { from { transform: translateY(14px); clip-path: inset(0 0 24% 0 round 9px); } to { clip-path: inset(0 round 9px); } }

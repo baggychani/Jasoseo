@@ -2,9 +2,36 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseLimit, moveComments } = require('../public/writing');
+const { parseLimit, parseQuestions, byteLen, byteSamples, detectByteRule, moveComments } = require('../public/writing');
 
 const defaults = Object.freeze({ unit: 'bytes', min: 0, max: 1000, enc: 'utf8', nl: 1 });
+
+test('지원서의 두 예문으로 한글·줄바꿈 비용 네 조합을 구별한다', () => {
+  for (const [enc, nl, counts] of [
+    ['utf8', 1, [33, 38]], ['utf8', 2, [33, 39]],
+    ['euckr', 1, [23, 27]], ['euckr', 2, [23, 28]],
+  ]) {
+    assert.deepEqual(byteSamples.map(s => byteLen(s.replace('\n', '\r\n'), enc, nl)), counts);
+    assert.deepEqual(detectByteRule(counts), { enc, nl });
+  }
+  for (const pair of [[], [33], [0, 0], [23, 38], [33, 37], [23, 27.5], [NaN, 39]]) {
+    assert.equal(detectByteRule(pair), null);
+  }
+});
+
+test('번호로 구분한 문항은 질문 원문과 개별 분량을 유지한다', () => {
+  const list = parseQuestions('1번. 지원 동기 (공백 제외 500자)\r\n왜 지원했나요?\r\n\r\nQ2. 경험\n내용\n(1,400바이트)\n[문항 3]\n앞으로의 계획\n④ 기타');
+  assert.deepEqual(list.map(q => q.title), ['지원 동기 (공백 제외 500자)', '경험', '앞으로의 계획', '기타']);
+  assert.equal(list[1].prompt, '내용\n(1,400바이트)');
+  assert.deepEqual(list.map(q => {
+    const l = parseLimit(q.title + ' ' + q.prompt, defaults);
+    return [l.unit, l.max];
+  }), [['charsNoSpace', 500], ['bytes', 1400], ['bytes', 1000], ['bytes', 1000]]);
+  assert.deepEqual(parseQuestions('  \n'), []);
+  assert.deepEqual(parseQuestions('지원 동기\n(500자 이내)\n협업 경험'), [
+    { title: '지원 동기', prompt: '(500자 이내)' }, { title: '협업 경험', prompt: '' },
+  ]);
+});
 
 test('공고의 분량 표기를 문항별로 인식한다', () => {
   for (const [text, unit, min, max] of [

@@ -1,9 +1,9 @@
 'use strict';
 
 // 새 지원서와 지원서·문항 설정이 공유하는 입력, 분량 계산, 마감 설정.
-(() => {
+const ProjectForms = (() => {
   // 입력한 내용과 커서 위치를 유지한다. Esc·닫기·취소는 공통 모달이 처리한다.
-  function openProjectForm(html, submit, preview) {
+  function openProjectForm(html, submit) {
     openModal(html, { wide: true, backdropClose: false });
     const form = $('#modal-root form[data-form]');
     const backdrop = form.closest('.modal-back');
@@ -17,13 +17,9 @@
     form.addEventListener('change', ({ target }) => {
       if (target.name === 'unit') syncLimitForm(form);
       if (target.name === 'dl-hour') fv(form, 'dl-min').disabled = !target.value;
-      preview?.(form);
     });
     syncLimitForm(form);
-    if (preview) {
-      form.addEventListener('input', () => preview(form));
-      preview(form);
-    }
+    return form;
   }
 
   function projectFields(project) {
@@ -60,7 +56,7 @@
     return `<div class="seg-r">${items.map(([v, label]) =>
       `<label><input type="radio" name="${name}" value="${v}" ${String(v) === String(value) ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div>`;
   }
-  function limitFields(L) {
+  function limitFields(L, byteHelp) {
     const unit = UNIT_CARD[L.unit] ? L.unit : 'bytes';
     return `
     <div class="field"><span class="f-label">분량 기준</span>
@@ -79,7 +75,7 @@
       <div class="field"><span class="f-label">한글 한 글자</span>${segRadio('enc', L.enc || 'utf8', [['utf8', '3바이트 <small>UTF-8</small>'], ['euckr', '2바이트 <small>EUC-KR</small>']])}</div>
       <div class="field"><span class="f-label">줄바꿈</span>${segRadio('nl', L.nl || 1, [[1, '1바이트'], [2, '2바이트']])}</div>
     </div>
-    <p class="f-hint bytes-only">사이트마다 계산법이 달라요. 처음 한 번은 지원 사이트에 붙여 넣어 숫자를 맞춰 보세요.</p>`;
+    ${byteHelp || '<p class="f-hint bytes-only">사이트마다 계산법이 달라요. 처음 한 번은 지원 사이트에 붙여 넣어 숫자를 맞춰 보세요.</p>'}`;
   }
 
   // 마감: 날짜 + 시 + 분(5분 단위, 그리고 59분). 저장 형식은 그대로 'YYYY-MM-DDTHH:MM' 또는 날짜만 'YYYY-MM-DD'
@@ -116,92 +112,66 @@
     };
   }
 
-  function syncLimitForm(form) {
+  function syncLimitForm(form, hasByteQuestions = false) {
     const unit = form.querySelector('[name="unit"]:checked')?.value;
-    for (const el of $$('.bytes-only', form)) el.style.display = unit === 'bytes' ? '' : 'none';
+    for (const el of $$('.bytes-only', form)) el.style.display = unit === 'bytes' || hasByteQuestions ? '' : 'none';
     for (const el of $$('.limit-only', form)) el.style.display = unit === 'none' ? 'none' : '';
-  }
-
-  // 문항 붙여넣기 → 문항 목록
-  function parseQuestions(text, defLimit) {
-    const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const numRe = /^\[?\s*(?:Q|문항)?\s*(\d{1,2})\s*(?:번\s*[.)]?|[.)\]:])\s*(.*)$/i;
-    const qs = [];
-    let cur = null;
-    for (const line of lines) {
-      const m = line.match(numRe);
-      if (m) {
-        cur = { title: m[2].trim(), prompt: '' };
-        qs.push(cur);
-      } else if (cur) {
-        if (!cur.title) cur.title = line;
-        else cur.prompt += (cur.prompt ? '\n' : '') + line;
-      }
-    }
-    if (!qs.length) for (const line of lines) qs.push({ title: line, prompt: '' });
-    return qs.map(q => ({ ...q, limit: JasoWriting.parseLimit(q.title + ' ' + q.prompt, defLimit) }));
-  }
-
-  function openNewProject() {
-    const L = { ...DEFAULT_LIMIT };
-    openProjectForm(`
-      <form data-form="new-project">
-        <div class="modal-head"><h3>새 지원서</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
-        ${projectFields()}
-        <label class="field"><span class="f-label">문항 붙여넣기</span>
-          <span class="f-hint">‘1번. 지원 동기’ / ‘1. …’ / ‘Q1. …’ 처럼 번호로 시작하는 줄이 문항 제목, 그 아래 줄이 질문이 됩니다. 문항에 ‘500자’, ‘1000바이트’가 적혀 있으면 그 분량을 따릅니다. 비워 두면 ‘자기소개서’ 한 문항으로 만듭니다 (자유 양식).</span>
-          <textarea name="questions" rows="9" placeholder="1번. 지원 동기&#10;해외봉사단에 지원하게 된 동기는 무엇입니까?&#10;2번. 삶의 전환점과 가치관&#10;…"></textarea></label>
-        <div class="parse-preview" id="np-preview"></div>
-        <h4 class="form-sub">기본 분량 기준</h4>
-        ${limitFields(L)}
-        <div class="modal-foot"><span class="grow"></span><button type="button" class="btn ghost" data-act="modal-close">취소</button><button class="btn primary" type="submit">만들기</button></div>
-      </form>`, createProject, updateParsePreview);
-  }
-
-  function updateParsePreview(form) {
-    const el = $('#np-preview', form);
-    if (!el) return;
-    const qs = parseQuestions(fv(form, 'questions').value, readLimit(form));
-    if (!fv(form, 'questions').value.trim()) { el.innerHTML = '<span class="muted small">자유 양식: ‘자기소개서’ 한 문항으로 만듭니다. 분량 제한이 없으면 아래 분량 기준을 ‘제한 없음’으로 고르세요.</span>'; return; }
-    el.innerHTML = `<div class="small"><b>${qs.length}개 문항</b> 인식됨</div><ol>${qs.map((q) => `<li><b>${esc(q.title)}</b>${q.prompt ? ` — <span class="muted">${esc(q.prompt)}</span>` : ''} <span class="muted small">(${esc(limitText(q.limit))})</span></li>`).join('')}</ol>`;
-  }
-
-  async function createProject(form) {
-    const fields = readProjectFields(form);
-    if (!fields.name) return;
-    const questions = parseQuestions(fv(form, 'questions').value, fields.defaultLimit);
-    if (!questions.length) questions.push({ title: '자기소개서', prompt: '', limit: { ...fields.defaultLimit } });
-    const body = {
-      ...fields, status: 'writing', memo: '',
-      questions: questions.map(q => normalizeQuestion({ ...q, id: 'tmp' }, fields.defaultLimit)),
-    };
-    try {
-      const p = normalizeProject(await api('POST', '/projects', body));
-      S.projects.push(p);
-      closeModal();
-      location.hash = `#/p/${p.id}`;
-      toast('지원서를 만들었습니다');
-    } catch (e) {
-      toast('만들기 실패: ' + e.message, 'error');
-    }
   }
 
   function openProjectSettings() {
     const p = curProject();
-    openProjectForm(`
+    const form = openProjectForm(`
       <form data-form="project">
         <div class="modal-head"><h3>지원서 설정</h3><button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
         ${projectFields(p)}
         <h4 class="form-sub">기본 분량 기준 <span class="muted small">새 문항에 적용</span></h4>
         ${limitFields(p.defaultLimit)}
         <label class="check"><input type="checkbox" name="applyAll"> 기존 문항에도 적용</label>
-        <div class="modal-foot">
-          ${deleteButton('project-delete', '지원서 삭제', { data: { pid: p.id }, hint: '문항과 첨부파일도 함께 휴지통으로 이동합니다' })}
-          <span class="grow"></span>
-          <button type="button" class="btn ghost" data-act="modal-close">취소</button>
-          <button class="btn primary" type="submit">저장</button>
+        <div class="modal-foot project-foot">
+          <gc-delete-button variant="shred" duration="1500" strips="14" cancel="smooth"
+            data-pid="${esc(p.id)}" title="1.5초간 누르면 문항과 첨부파일도 함께 휴지통으로 이동합니다"></gc-delete-button>
+          <div class="project-actions">
+            <button type="button" class="btn ghost" data-act="modal-close">취소</button>
+            <button class="btn primary" type="submit">저장</button>
+          </div>
         </div>
       </form>`, saveProjectSettings);
+    bindProjectDelete(form, p);
+  }
+
+  function bindProjectDelete(form, project) {
+    const control = $('gc-delete-button', form);
+    const backdrop = form.closest('.modal-back');
+    // 파쇄와 되감기 모두 같은 진행률로 설정창 뒤의 화면만 흐리게 한다.
+    // 초반부터 바로 흐려지는 느낌이 나도록 ease-out 이차 곡선(1 - (1 - p)^2)을 사용한다.
+    control.addEventListener('gc-progress', ({ detail: { progress } }) => {
+      if (progress) {
+        const blurred = 1 - (1 - progress) ** 2;
+        backdrop.style.setProperty('--delete-filter', `blur(${(10 * blurred).toFixed(2)}px)`);
+      } else {
+        backdrop.style.removeProperty('--delete-filter');
+      }
+    });
+
+    async function remove() {
+      if (form.inert || !form.isConnected) return;
+      if (curProject() !== project) {
+        control.reset();
+        return toast('지원서가 바뀌었습니다. 설정을 다시 열어 주세요.', 'error');
+      }
+      form.inert = true;
+      try {
+        await ACTIONS['project-delete'](control);
+      } catch (e) {
+        toast('삭제하지 못했습니다. ' + e.message, 'error');
+      } finally {
+        if (form.isConnected) {
+          form.inert = false;
+          control.reset();
+        }
+      }
+    }
+    control.addEventListener('gc-confirm', remove);
   }
 
   function saveProjectSettings(form) {
@@ -249,7 +219,6 @@
   }
 
   Object.assign(ACTIONS, {
-    'new-project': () => openNewProject(),
     'question-settings': () => openQuestionSettings(S.current.qid),
     'project-settings': () => openProjectSettings(),
     'add-question': () => {
@@ -285,4 +254,5 @@
       if (S.route.qid !== qid) renderProject();
     },
   });
+  return { projectFields, readProjectFields, limitFields, readLimit, syncLimitForm };
 })();

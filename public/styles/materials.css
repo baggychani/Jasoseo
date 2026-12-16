@@ -15,8 +15,21 @@
 .mc-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; }
 .mc-tags { color: var(--accent); }
 .mc-use { color: var(--muted); flex: none; }
-.mats-detail { overflow: auto; padding: 56px 40px 60px; background: var(--surface); }
+.mats-detail { overflow: auto; padding: max(60px, var(--page-inset)) 40px; background: var(--surface); }
 .mat-form { max-width: 800px; margin: 0 auto; }
+.library-actions {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 22px;
+  position: sticky; top: 0; z-index: 3; background: var(--surface); padding-block: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.library-actions [role="status"] { margin-right: auto; }
+.library-actions a { display: inline-flex; align-items: center; }
+#spec-drafts:empty { display: none; }
+.library-resume { font-size: 13px; }
+.library-resume summary { cursor: pointer; padding: 6px 10px; color: var(--accent); border-radius: 7px; background: var(--accent-soft); }
+.library-resume a { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.library-resume a span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.library-resume a small { margin-left: auto; color: var(--muted); flex: none; }
 .mat-title { font-size: 21px !important; font-weight: 700; border: 0 !important; border-bottom: 1px solid var(--border) !important; border-radius: 0 !important; padding: 6px 0 10px !important; margin-bottom: 18px; background: transparent !important; box-shadow: none !important; }
 .mat-title:focus { border-bottom-color: var(--accent) !important; }
 .mat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -119,7 +132,7 @@
   .mat-row, .mat-meta-row, .mat-struct { grid-template-columns: 1fr; }
   .mats { grid-template-columns: 1fr; height: auto; }
   .mats-list { border-right: 0; }
-  .mats-detail { padding: 20px 16px; }
+  .mats-detail { padding: var(--page-inset) 16px; }
   .mat-unused, .ov-stats { grid-template-columns: 1fr; }
   .es-art { transform: scale(.85); margin: -10px 0 20px; }
 }

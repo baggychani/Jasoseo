@@ -13,6 +13,9 @@ const SY_I = {
   folder: SY_SVG('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'),
 };
 const GDRIVE_DL = 'https://www.google.com/drive/download/';
+const DRIVE_LOGO = '<img class="drive-logo" src="/google-drive.png" alt="">';
+const SY_DISCONNECT = `<gc-delete-button data-off variant="last-thread" label="연결 끊기"
+  title="길게 눌러 연결 끊기" duration="4000"></gc-delete-button>`;
 
 // 서버가 준 연동 상태 (/api/info, /api/sync)
 S.sync = null;
@@ -51,7 +54,7 @@ function syncCardHTML() {
   }
   const warn = s.state === 'missing' || s.conflicts?.length || s.mirrorError;
   return `<button class="sync-card on ${warn ? 'warn' : ''}" data-act="sync" title="${esc(s.dir)}">
-    <span class="sc-ic">${SY_I.cloud}</span>
+    <span class="sc-ic">${s.provider === 'Google Drive' ? DRIVE_LOGO : SY_I.cloud}</span>
     <span class="sc-text"><span class="sc-name">${esc(s.provider)}${s.mirrorError ? ' · 사본 확인 필요' : ''}<i class="sc-dot"></i></span><span class="save-ind"></span></span>
   </button>`;
 }
@@ -70,7 +73,7 @@ async function openSyncModal() {
 
   const showErr = (e) => { const el = $('.sy-err', box); if (el) { el.textContent = e.message; el.hidden = false; } };
   const busy = (b, text) => {
-    box.querySelectorAll('button').forEach(x => { x.disabled = true; });
+    box.querySelectorAll('button, gc-delete-button').forEach(x => { x.disabled = true; });
     if (b && text) { b.dataset.idle = b.textContent; b.textContent = text; }
   };
   const switchTo = async (task) => {
@@ -80,14 +83,15 @@ async function openSyncModal() {
       location.reload();
     } catch (e) {
       showErr(e);
-      box.querySelectorAll('button').forEach(x => {
+      box.querySelectorAll('button, gc-delete-button').forEach(x => {
         x.disabled = false;
+        x.reset?.();
         if (x.dataset.idle) x.textContent = x.dataset.idle;
       });
     }
   };
-  const head = (title, sub) => `
-    <div class="modal-head"><div><h3>${title}</h3>${sub ? `<p class="sy-sub">${sub}</p>` : ''}</div>
+  const head = (title, sub, drive = false) => `
+    <div class="modal-head"><div class="sy-heading">${drive ? DRIVE_LOGO : ''}<div><h3>${title}</h3>${sub ? `<p class="sy-sub">${sub}</p>` : ''}</div></div>
       <button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>`;
 
   // 1) 연결 전: 서비스 목록. Google Drive는 늘 맨 위 (없으면 "설치"), 설치하면 창을 연 채로 자동으로 "연결"로 바뀜
@@ -102,7 +106,7 @@ async function openSyncModal() {
     box.innerHTML = `${head('기기 연동', '노트북 같은 다른 컴퓨터에서도 같은 자소서를 이어서 써요.')}
       <div class="sy-list">${rows.map((c, i) => `
         <div class="sy-row">
-          <span class="sy-svc k-${c.kind}">${SY_I.cloud}</span>
+          <span class="sy-svc k-${c.kind}">${c.kind === 'gdrive' ? DRIVE_LOGO : SY_I.cloud}</span>
           <span class="sy-text"><span class="sy-name">${esc(c.label)}${c.has ? '<span class="sy-tag">자소서 데이터 있음</span>' : ''}</span>
             <span class="sy-desc">${c.path ? esc(c.target || c.path) : '데스크톱 앱을 설치하면 바로 연결할 수 있어요'}</span></span>
           ${c.act === 'install' ? '<button class="btn small" data-install>설치</button>' : `<button class="btn small primary" data-i="${i}">연결</button>`}
@@ -140,7 +144,8 @@ async function openSyncModal() {
     let pv;
     try { await requireSaved(); pv = await syncJ('POST', '/preview', { path: c.path }); } catch (e) { showErr(e); return; }
     const there = pv.there.hasData;
-    box.innerHTML = `${head(`${esc(c.label || providerOfPath(c.path))}에 연결`, `<code class="sy-path">${esc(pv.target)}</code>`)}
+    const provider = c.label || providerOfPath(c.path);
+    box.innerHTML = `${head(`${esc(provider)}에 연결`, `<code class="sy-path">${esc(pv.target)}</code>`, c.kind === 'gdrive' || provider === 'Google Drive')}
       ${sumRow('폴더', pv.there)}
       ${sumRow('이 컴퓨터', pv.here)}
       <p class="sy-note">${there ? '나중에 연결하는 컴퓨터(노트북 등)라면 <b>폴더 데이터 쓰기</b>를 고르세요. ' : ''}바뀌는 쪽 데이터는 프로그램 폴더의 <code>data-backups</code>에 보관해요.</p>
@@ -163,28 +168,34 @@ async function openSyncModal() {
   const viewOn = () => {
     const s = S.sync;
     const missing = s.state === 'missing';
-    box.innerHTML = `${head(`<i class="sy-dot ${missing ? 'warn' : ''}"></i>${missing ? '동기화 폴더를 찾을 수 없어요' : `${esc(s.provider)} 연동됨`}`, `<code class="sy-path">${esc(s.dir)}</code>`)}
+    const drive = s.provider === 'Google Drive';
+    const title = missing ? '동기화 폴더를 찾을 수 없어요' : `${esc(s.provider)} 연동됨`;
+    box.innerHTML = `${head(title, `<code class="sy-path">${esc(s.dir)}</code>`, drive)}
       <div class="sy-kv"><span class="sy-k">이 컴퓨터</span><span class="sy-v">${esc(s.me)}${s.held ? ' <span class="sy-tag ok">지금 쓰는 중</span>' : ''}</span></div>
       <div class="sy-kv"><span class="sy-k">쓰는 방식</span><span class="sy-v">한 번에 한 컴퓨터에서 써요.<br><small>앱 창을 닫거나 10분 동안 쓰지 않으면 다른 컴퓨터에서 바로 열려요.</small></span></div>
       <div class="sy-kv"><span class="sy-k">이 컴퓨터 사본</span><span class="sy-v"><code class="sy-path">${esc(s.local)}</code><br><small>${s.mirrorAt ? '마지막 사본 확인 · ' + esc(fmtTime(s.mirrorAt)) : '첨부파일까지 복사한 다음 사본을 교체해요.'}</small></span></div>
       ${s.mirrorError ? `<p class="sy-warn"><b>이 컴퓨터의 사본을 갱신하지 못했어요.</b><br>${esc(s.mirrorError)}</p>` : ''}
       ${s.conflicts?.length ? `<p class="sy-warn"><b>충돌 사본이 있어요</b> · ${s.conflicts.map(esc).join(', ')}<br>두 컴퓨터에서 동시에 고쳤을 수 있어요. 폴더를 열어 확인해 주세요.</p>` : ''}
-      ${missing ? '<p class="sy-warn">Google Drive 앱이 켜져 있고 로그인돼 있는지 확인해 주세요.</p>' : ''}
+      ${missing ? '<p class="sy-warn">연결을 끊으면 이 컴퓨터의 마지막 사본으로 열립니다.</p>' : ''}
       <p class="sy-err" hidden></p>
       <div class="sy-foot">
-        <button class="btn ghost danger" data-off>연결 끊기</button><span class="sp"></span>
         ${missing ? '' : `<button class="btn" data-open>${SY_I.folder}폴더 열기</button>`}
+        <span class="sp"></span>${SY_DISCONNECT}
       </div>`;
     $('[data-open]', box)?.addEventListener('click', () => syncJ('POST', '/open-folder', {}).catch(showErr));
-    $('[data-off]', box).addEventListener('click', (e) => {
-      const b = e.currentTarget;
-      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = missing ? '마지막 로컬 사본으로 열기' : '연결 끊기 · 확인'; b.classList.replace('ghost', 'danger-fill'); return; }
-      busy(b, '끊는 중…');
-      switchTo(() => syncJ('POST', '/disconnect', { useLocal: missing }));
+    $('[data-off]', box).addEventListener('gc-confirm', e => {
+      if (e.currentTarget.disabled || !box.isConnected) return;
+      busy();
+      switchTo(() => disconnectSync(missing));
     });
   };
 
   (S.sync.on ? viewOn : viewOff)();
+}
+
+// 마지막 한 올이 끊긴 뒤 두 조각이 제자리로 돌아올 때까지 화면을 유지한다.
+async function disconnectSync(useLocal) {
+  await Promise.all([syncJ('POST', '/disconnect', { useLocal }), new Promise(resolve => setTimeout(resolve, 600))]);
 }
 
 function providerOfPath(p = '') {
@@ -204,6 +215,7 @@ function showSyncWall(info) {
     document.body.appendChild(syWall);
     syWallSince = Date.now();
     syWall.addEventListener('click', onWallClick);
+    syWall.addEventListener('gc-confirm', onWallClick);
     syWallTimer = setInterval(checkWall, 3000);
   }
   renderWall(info);
@@ -244,7 +256,7 @@ async function reloadAfterSave() {
 function renderWall(info) {
   const waitedLong = Date.now() - syWallSince > 20000;
   const prov = esc(info.provider || providerOfPath(info.dir));
-  let icon = SY_I.cloud, body;
+  let icon = prov === 'Google Drive' ? DRIVE_LOGO : SY_I.cloud, body;
   if (info.state === 'busy') {
     icon = SY_I.laptop;
     body = `<h2>다른 컴퓨터에서 쓰는 중이에요</h2>
@@ -258,13 +270,19 @@ function renderWall(info) {
       <div class="sy-live"><i></i>동기화 기다리는 중</div>
       ${waitedLong ? '<div class="sy-acts"><button class="btn ghost" data-take>기다리지 않고 열기</button></div>' : ''}`;
   } else if (info.state === 'missing') {
-    icon = SY_I.warn;
+    // 같은 경고를 다시 그리면 주기적인 상태 확인이 누르고 있는 버튼을 없앤다.
+    const previous = $('[data-off]', syWall);
+    if (previous && previous.dataset.dir === (info.dir || '')) return;
+    icon = prov === 'Google Drive' ? DRIVE_LOGO : SY_I.warn;
     body = `<h2>동기화 폴더를 찾을 수 없어요</h2>
       <p>${prov} 앱이 켜져 있고 로그인돼 있는지 확인해 주세요.</p>
       <p class="sy-wpath"><code class="sy-path">${esc(info.dir || '')}</code></p>
-      <div class="sy-acts"><button class="btn primary" data-retry>다시 확인</button><button class="btn ghost" data-off>연결 끊기</button></div>`;
+      <p>연결을 끊으면 이 컴퓨터의 마지막 사본으로 열립니다.</p>
+      <div class="sy-acts"><button class="btn primary" data-retry>다시 확인</button>${SY_DISCONNECT}</div>`;
   } else body = '<h2>여는 중…</h2>';
   syWall.innerHTML = `<div class="sywall-card"><span class="sy-big ${info.state === 'missing' ? 'warn' : ''}">${icon}</span>${body}</div>`;
+  const off = $('[data-off]', syWall);
+  if (off) off.dataset.dir = info.dir || '';
 }
 
 // 3초마다 다시 확인. 이 창을 보고 있을 때만 잡으러 감
@@ -286,18 +304,18 @@ async function checkWall(force) {
 }
 
 async function onWallClick(e) {
-  const b = e.target.closest('button');
-  if (!b) return;
+  const b = e.target.closest(e.type === 'gc-confirm' ? '[data-off]' : 'button');
+  if (!b || b.disabled) return;
   if (b.hasAttribute('data-retry')) { b.disabled = true; await checkWall(true); b.disabled = false; return; }
-  if (b.hasAttribute('data-off') && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '이 컴퓨터의 마지막 사본으로 열기'; return; }
   b.disabled = true;
   try {
     const off = b.hasAttribute('data-off');
-    await syncJ('POST', off ? '/disconnect' : '/takeover', { useLocal: off });
+    if (off) await disconnectSync(true);
+    else await syncJ('POST', '/takeover', { useLocal: false });
     clearInterval(syWallTimer);
     if (off) location.reload(); // 데이터 폴더가 바뀜 → 그대로 다시 엶
     else reloadAfterSave();
-  } catch (e) { b.disabled = false; toast(e.message, 'error'); }
+  } catch (e) { b.disabled = false; b.reset?.(); toast(e.message, 'error'); }
 }
 
 // ---------- 쓰는 중 알리기 · 닫을 때 내려놓기 ----------
