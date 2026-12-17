@@ -19,7 +19,7 @@ $errLog = Join-Path $logDir 'server.err.log'
 Set-Content -LiteralPath (Join-Path $logDir 'keep-alive.pid') -Value $PID -Encoding ascii
 
 function Write-Log($msg) {
-  Add-Content -Path $log -Value ("{0} [keep-alive] {1}" -f (Get-Date -Format 's'), $msg) -Encoding utf8
+  Add-Content -Path $log -Value ("{0} [keep-alive] {1}" -f (Get-Date -Format 'yyyy-MM-ddTHH:mm:ss.fffzzz'), $msg) -Encoding utf8
 }
 
 # 한 번 실행한 서버의 출력(.out/.cur)을 누적 로그로 옮김.

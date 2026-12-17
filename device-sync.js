@@ -38,6 +38,30 @@ function syncCandidates() {
 
 // 저장과 연결 전환은 하나의 대기열에서 실행한다. 잠금 변경은 이 모듈만 수행한다.
 // 현재 경로는 전환 후에도 최신 값을 가져오도록 currentDir()로 읽는다.
+// 연결할 때마다 첨부까지 통째로 복사하므로 정리 규칙이 없으면 계속 쌓인다.
+// 같은 종류(before-sync 등)의 자동 백업은 최근 KEEP_BACKUPS개와 BACKUP_DAYS일 안의 것을 모두 남기고 그보다 오래된 것만 지운다.
+// 이름 형식이 다른 폴더(직접 만든 백업 등)는 건드리지 않는다.
+const KEEP_BACKUPS = 5, BACKUP_DAYS = 30;
+async function pruneBackups(dir, label, log = () => {}, now = Date.now()) {
+  const re = new RegExp(`^${label}-(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2})-(\\d{2})-(\\d{2})-(\\d{3})Z-[A-Za-z0-9_-]+$`);
+  let names;
+  try { names = await fsp.readdir(dir); } catch { return 0; }
+  const found = [];
+  for (const name of names) {
+    const m = name.match(re);
+    if (m) found.push({ name, t: Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6], m[7]) });
+  }
+  found.sort((a, b) => b.t - a.t);
+  let removed = 0;
+  for (const { name, t } of found.slice(KEEP_BACKUPS)) {
+    if (now - t < BACKUP_DAYS * 86400000) continue;
+    try { await fsp.rm(path.join(dir, name), { recursive: true, force: true }); removed++; }
+    catch (e) { log('sync: 오래된 백업 정리 실패', name, e.message); }
+  }
+  if (removed) log(`sync: 오래된 ${label} 백업 ${removed}개 정리`);
+  return removed;
+}
+
 function createDeviceSync({ machineId, connected, currentDir, localDir, backupsDir, commitDir, log }) {
   const machine = { id: machineId, name: process.env.JASOSEOL_NAME || os.hostname() };
   const { readLock, writeLock, requireOwner, claim } = createDeviceLock(machine);
@@ -211,7 +235,10 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
       if (there.revision === 'missing' ? current.entries.length || current.marker : current.revision !== there.revision) {
         throw httpError(409, '연결 도중 동기화 폴더가 바뀌었습니다. 다시 확인해 주세요.');
       }
-      const backup = (snapshot, label) => storage.copySnapshot(snapshot, path.join(backupsDir, label + '-' + stamp() + '-' + newId()));
+      const backup = async (snapshot, label) => {
+        await storage.copySnapshot(snapshot, path.join(backupsDir, label + '-' + stamp() + '-' + newId()));
+        await pruneBackups(backupsDir, label, log);
+      };
       await backup(here, 'before-sync');
       check();
       const commit = () => setConnection(target);
@@ -327,4 +354,4 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   };
 }
 
-module.exports = { createDeviceSync };
+module.exports = { createDeviceSync, pruneBackups };

@@ -408,7 +408,9 @@ function exportSpecsCsv() {
     ['기관', (x) => x.issuer], ['번호', (x) => x.number], ['날짜(취득·응시·시작)', (x) => specDate(x.date)], ['종료', (x) => specDate(x.end)],
     ['만료', (x) => (x.noExpiry ? '없음' : specDate(x.expires))], ['시간', (x) => x.hours], ['파일 수', (x) => S.specFiles[x.id] || 0], ['메모', (x) => x.notes]];
   const cell = (v) => {
-    const s = String(v ?? '');
+    let s = String(v ?? '');
+    // =, +, -, @ 등으로 시작하면 엑셀이 수식으로 실행할 수 있다(증빙 판독 값이 그대로 들어감). 앞에 '를 붙여 글자로 둔다.
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const order = Object.keys(SPEC_KINDS);

@@ -14,7 +14,7 @@ const { createProjectStore } = require('./project-store');
 const { createDeviceSync } = require('./device-sync');
 const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
-const { safeId, httpError, today, createDailyBackup } = require('./data-files');
+const { safeId, httpError, today, logTime, createDailyBackup } = require('./data-files');
 
 const SERVER_REVISION = 9; // 서버에서 목록 복구 완료, 보관 기간 단축 확인
 const PORT = Number(process.env.PORT) || 4321;
@@ -30,7 +30,7 @@ function loadConfig() {
   try {
     return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8').replace(/^\uFEFF/, ''));
   } catch (e) {
-    if (e.code !== 'ENOENT') console.error(new Date().toISOString(), '[config.json 읽기 실패]', e.message);
+    if (e.code !== 'ENOENT') console.error(logTime(), '[config.json 읽기 실패]', e.message);
     return {};
   }
 }
@@ -62,7 +62,7 @@ function openStores(folder) {
   return { root, dirs, projectStore, lists, trash, daily };
 }
 
-function log(...a) { console.log(new Date().toISOString(), ...a); }
+function log(...a) { console.log(logTime(), ...a); }
 
 // ---------- 파일 유틸 ----------
 // 동기화 폴더 자체는 절대 새로 만들지 않음: 로그인 직후 드라이브가 아직 안 붙었을 때
@@ -102,10 +102,11 @@ setInterval(() => {
 }, 60000).unref();
 
 // 6시간마다 휴지통 보관 기간 확인. 기기 연동 중에는 이 컴퓨터가 사용 중일 때만 실행한다.
-setInterval(() => {
+function expireTrash() {
   if (!sync.writable) return;
   serial(() => stores.trash.purgeTrash()).then((n) => { if (n) cleanThumbs(); }).catch((e) => log('휴지통 정리 실패', e.message));
-}, 6 * 60 * 60 * 1000).unref();
+}
+setInterval(expireTrash, 6 * 60 * 60 * 1000).unref();
 
 // ---------- 기기 연동과 Windows 폴더 선택 ----------
 // /api/sync/... — 잠금과 상관없이 늘 열림
@@ -295,14 +296,15 @@ async function api(req, res, pathname, query) {
       const source = await trash.previewFile(key);
       return attachments.serveTrashFile(res, source, req, r === 'thumb' ? query.get('page') || '1' : null, r === 'files' && query.get('download') === '1');
     }
+    // 목록 보기(GET)는 아무것도 지우지 않는다. 보관 기간 정리는 화면이 POST /trash/expire로 따로 요청한다.
     if (r === '' && m === 'GET') {
-      if (await serial(() => trash.purgeTrash())) cleanThumbs();
       return result({ ...(await trash.listTrash()), days: (await trash.readSettings()).trashDays });
     }
     if (m === 'POST' || m === 'PUT') {
       const body = await readBody(req);
       if (r === 'restore') return send(res, 200, await serial(() => trash.restoreItem(body.kind, body.key)));
       if (r === 'restore-batch') return send(res, 200, await serial(() => trash.restoreItems(body.items)));
+      if (r === 'expire') { const removed = await serial(() => trash.purgeTrash()); if (removed) await cleanThumbs(); return result({ removed }); }
       if (r === 'purge') { await serial(() => trash.purgeItem(body.kind, body.key)); await cleanThumbs(); return result({ ok: true }); }
       if (r === 'purge-batch') { const out = await serial(() => trash.purgeItems(body.items)); if (out.removed) await cleanThumbs(); return result(out); }
       if (r === 'empty') { const removed = await serial(() => trash.purgeTrash(true)); if (removed) await cleanThumbs(); return result({ removed }); }
@@ -349,7 +351,10 @@ async function api(req, res, pathname, query) {
 
 // ---------- ChatGPT 연결 (chatgpt.js) ----------
 // 데이터 폴더와 상관없음 (잠금 없이 열림). 토큰은 화면으로 안 보냄
-const GPT = createChatGPT({ dir: path.dirname(CONFIG_FILE), appName: '자소설', log });
+// 로그인 정보는 OneDrive 등으로 백업되지 않는 이 컴퓨터 전용 폴더에 둔다(미리보기 캐시와 같은 곳).
+const GPT_DIR = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jasoseol') : path.dirname(CONFIG_FILE);
+fs.mkdirSync(GPT_DIR, { recursive: true });
+const GPT = createChatGPT({ dir: GPT_DIR, legacyDir: path.dirname(CONFIG_FILE), appName: '자소설', log });
 const { extractSpec } = require('./spec-extract');
 
 async function aiApi(req, res, parts, m) {
@@ -440,15 +445,18 @@ const server = http.createServer(async (req, res) => {
     }
     else await serveStatic(req, res, pathname);
   } catch (e) {
-    if (!e.status) console.error(e);
-    if (!res.headersSent) send(res, e.status || 500, { error: e.message || '서버 오류', ...(e.data || {}) });
+    if (!e.status) console.error(logTime(), '[요청 처리 실패]', req.method, pathname, e);
+    // 상태 코드가 없는 오류는 내부 문구(영어, 파일 경로 포함)를 화면에 보내지 않는다. 자세한 내용은 로그에만.
+    const status = e.status || (e.code === 'ENOENT' ? 404 : 500);
+    const error = e.status ? e.message || '서버 오류' : status === 404 ? '찾을 수 없습니다. 다른 곳에서 지웠거나 옮겼을 수 있어요.' : '서버에서 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+    if (!res.headersSent) send(res, status, { error, ...(e.status ? e.data || {} : {}) });
     else res.end();
   }
 });
 
 // 예상 못 한 에러 하나로 서버 전체가 죽지 않게 함 (기록만 남기고 계속 실행)
-process.on('uncaughtException', (e) => console.error(new Date().toISOString(), '[uncaughtException]', e));
-process.on('unhandledRejection', (e) => console.error(new Date().toISOString(), '[unhandledRejection]', e));
+process.on('uncaughtException', (e) => console.error(logTime(), '[uncaughtException]', e));
+process.on('unhandledRejection', (e) => console.error(logTime(), '[unhandledRejection]', e));
 
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') {
@@ -456,7 +464,7 @@ server.on('error', (e) => {
     console.log(`포트 ${PORT}에서 이미 실행 중입니다 → http://localhost:${PORT}`);
     process.exit(3);
   }
-  console.error(new Date().toISOString(), '[server error]', e);
+  console.error(logTime(), '[server error]', e);
 });
 server.keepAliveTimeout = 65 * 1000;
 server.once('close', sync.dispose);
@@ -466,12 +474,12 @@ server.once('close', sync.dispose);
   .then((ok) => {
     server.listen(PORT, '127.0.0.1', () => {
       log(`자소설 실행 중 → http://localhost:${PORT}`);
-      setTimeout(() => attachments.pregenThumbs().catch(() => {}).then(cleanThumbs), 3000);
+      setTimeout(() => { expireTrash(); attachments.pregenThumbs().catch(() => {}).then(cleanThumbs); }, 3000);
       const { on, provider, me } = sync.info();
       log(`데이터 폴더: ${stores.root}${on ? ` (기기 연동: ${provider}, 이 컴퓨터 ${me})` : ''}${ok ? '' : ' — 아직 찾을 수 없음'}`);
     });
   })
   .catch((e) => {
-    console.error(new Date().toISOString(), '[시작 실패]', e);
+    console.error(logTime(), '[시작 실패]', e);
     process.exit(1);
   });

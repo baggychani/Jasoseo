@@ -21,8 +21,9 @@ const VIEW_MIME = {
   '.webp': 'image/webp', '.bmp': 'image/bmp', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
   '.csv': 'text/plain; charset=utf-8', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.mp4': 'video/mp4',
 };
-// 실행 파일은 "열기"로 실행하지 않고 폴더에서 보여 주기만 함
-const RUN_EXT = /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msp|scr|hta|lnk|url|reg|cpl|jar|pif|appref-ms|html?|svg)$/i;
+// "열기"로 기본 프로그램에서 바로 여는 것은 문서·그림·소리·영상처럼 스스로 실행되지 않는 형식만.
+// 그 밖의 형식(실행 파일, 매크로가 든 오피스 파일, 도움말·디스크 이미지 등)은 폴더에서 보여 주기만 한다.
+const OPEN_EXT = /\.(pdf|hwp|hwpx|doc|docx|xls|xlsx|ppt|pptx|odt|ods|odp|rtf|txt|md|csv|png|jpe?g|gif|webp|bmp|heic|tiff?|mp3|m4a|wav|aac|mp4|mov|avi|mkv|zip)$/i;
 
 function safeFileName(name) {
   let n = String(name || '').normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '');
@@ -343,7 +344,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
   function openFile(pid, name, reveal) {
     const file = fileOf(pid, name);
     if (!fs.existsSync(file)) throw httpError(404, '없는 파일');
-    if (reveal || RUN_EXT.test(file)) return openFolder(file, true);
+    if (reveal || !OPEN_EXT.test(file)) return openFolder(file, true);
     spawn('explorer.exe', [file], { detached: true, stdio: 'ignore' }).unref();
   }
 
@@ -353,4 +354,4 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
   };
 }
 
-module.exports = { createAttachmentStore, SPEC_OWNER, safeFileName, freeName };
+module.exports = { OPEN_EXT, createAttachmentStore, SPEC_OWNER, safeFileName, freeName };

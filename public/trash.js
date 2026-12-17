@@ -215,6 +215,9 @@ const renderTrash = (() => {
     const el = $('#trash-list');
     if (!el) return;
     let t;
+    // 보관 기간이 지난 항목을 먼저 정리한다. 실패해도(다른 기기가 사용 중 등) 목록은 보여 준다.
+    await api('POST', '/trash/expire', {}).catch(() => {});
+    if (request !== requestId) return;
     try { t = await api('GET', '/trash'); } catch (e) {
       if (request === requestId && el.isConnected) {
         el.innerHTML = `<p class="muted small">휴지통을 불러오지 못했습니다: ${esc(e.message)}</p>`;
