@@ -67,7 +67,8 @@ const LibraryDrafts = (() => {
     if (label.textContent !== status(entry)) label.textContent = status(entry);
     $('[data-act="library-discard"]', bar).hidden = !entry.filled;
     $('[data-act="library-save"]', bar).disabled = !entry.filled || !!entry.saving;
-    bar.closest('.mat-form').inert = !!entry.saving;
+    bar.inert = !!entry.saving;
+    $('.mat-form', bar.parentElement).inert = !!entry.saving;
   }
 
   function update(item, filled) {

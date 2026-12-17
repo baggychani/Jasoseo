@@ -85,16 +85,19 @@ function specKindLabel(kind) { return SPEC_KINDS[kind]?.label || ''; }
 const curSpec = () => (S.route.view === 'specs' ? S.specs.find((x) => x.id === S.route.sid) || LibraryDrafts.get(S.route.sid) || null : null);
 S.specFilter = { q: '', collapsed: new Set() };
 
-// 분류 아이콘: 목록 카드 · 추가 메뉴 · 상세 머리 · 한눈에 보기 타일에서 같이 씀 (색은 .k-<분류>)
+// 분류 그림은 보관함, 목록, 추가 메뉴, 상세 화면, 파일 모음에서 공유한다.
 const SPEC_ICON = {
-  cert: '<rect x="2.5" y="2.5" width="11" height="8" rx="1.3"/><path d="M4.8 5.2h6.4M4.8 7.6h3"/><circle cx="10.5" cy="10.6" r="2"/><path d="m9.6 12.4-.5 2.1 1.4-.8 1.4.8-.5-2.1"/>',
-  lang: '<path d="M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v5a1.5 1.5 0 0 1-1.5 1.5H7.2L4.3 13v-2.5H4A1.5 1.5 0 0 1 2.5 9z"/><path d="m6 8.6 2-4.6 2 4.6M6.7 7.1h2.6"/>',
-  award: '<path d="M5 2.5h6v3.3a3 3 0 0 1-6 0z"/><path d="M5 3.6H3.2a2 2 0 0 0 2 2.5M11 3.6h1.8a2 2 0 0 1-2 2.5M8 8.8v2.4M5.6 13.5h4.8M6.6 11.2h2.8v2.3H6.6z"/>',
-  edu: '<path d="M8 4.3C6.6 3.1 4.6 2.8 2.5 3.1v9c2.1-.3 4.1 0 5.5 1.2 1.4-1.2 3.4-1.5 5.5-1.2v-9c-2.1-.3-4.1 0-5.5 1.2zM8 4.3v9"/>',
-  activity: '<rect x="2.5" y="5" width="11" height="8" rx="1.5"/><path d="M6 5V3.8a1.3 1.3 0 0 1 1.3-1.3h1.4A1.3 1.3 0 0 1 10 3.8V5M2.5 8.6h11"/>',
-  school: '<path d="M8 3 1.8 6 8 9l6.2-3z"/><path d="M4.4 7.3v3.2c1 .9 2.2 1.4 3.6 1.4s2.6-.5 3.6-1.4V7.3M14.2 6v3.6"/>',
+  cert: 'specs-13',
+  lang: 'language-05',
+  award: 'trophy-05',
+  edu: 'book-05',
+  activity: 'briefcase-07',
+  school: 'graduation-11',
 };
-const kindIcon = (kind, cls = '') => `<span class="kind-ic ${cls} k-${SPEC_KINDS[kind] ? kind : 'cert'}"><svg viewBox="0 0 16 16" aria-hidden="true">${SPEC_ICON[SPEC_KINDS[kind] ? kind : 'cert']}</svg></span>`;
+function kindIcon(kind, cls = '') {
+  const key = Object.hasOwn(SPEC_ICON, kind) ? kind : 'cert';
+  return `<img class="kind-ic ${cls} k-${key}" src="/${SPEC_ICON[key]}.png" alt="" draggable="false">`;
+}
 const specKindOf = (x) => (SPEC_KINDS[x?.kind] ? x.kind : 'cert');
 
 const COPY_I = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"/></svg>';
@@ -244,7 +247,7 @@ function specFieldHtml(x, [key, label, ph, type, hint]) {
     <div class="sf-in">
       ${isEx && x.noExpiry ? '<div class="sf-none">만료 없음</div>'
         : `<input id="sf-${key}" data-sbind="${key}" type="${type || 'text'}" value="${esc(x[key] || '')}" placeholder="${esc(ph || '')}" autocomplete="off">`}
-      <button type="button" class="icon-btn sf-copy" data-act="spec-copy" data-k="${key}" title="복사" aria-label="${esc(label)} 복사">${COPY_I}</button>
+      <button type="button" class="icon-btn sf-copy" tabindex="-1" data-act="spec-copy" data-k="${key}" title="복사" aria-label="${esc(label)} 복사">${COPY_I}</button>
     </div>
     ${hint ? `<span class="f-hint">${esc(hint)}</span>` : ''}
   </div>`;
@@ -276,12 +279,12 @@ function renderSpecDetail(sid) {
   const [[titleKey, titleLabel, example], ...rest] = k.fields;
   const placeholder = [titleLabel, example].filter(Boolean).join(' — ');
   el.innerHTML = `
+    ${x.draft ? LibraryDrafts.controls(x) : ''}
     <div class="mat-form spec-form ${x.draft ? 'new-record' : ''}">
-      ${x.draft ? LibraryDrafts.controls(x) : ''}
       <div class="sf-title">
         ${kindIcon(specKindOf(x), 'lg')}
         <input class="mat-title" data-sbind="${titleKey}" placeholder="${esc(placeholder)}" value="${esc(x[titleKey] || '')}" aria-label="${esc(titleLabel)}" autocomplete="off">
-        <button type="button" class="icon-btn sf-copy" data-act="spec-copy" data-k="${titleKey}" title="복사" aria-label="${esc(titleLabel)} 복사">${COPY_I}</button>
+        <button type="button" class="icon-btn sf-copy" tabindex="-1" data-act="spec-copy" data-k="${titleKey}" title="복사" aria-label="${esc(titleLabel)} 복사">${COPY_I}</button>
       </div>
       <div class="spec-grid">${rest.map((f) => specFieldHtml(x, f)).join('')}</div>
       <section class="spec-files-sec">
@@ -373,6 +376,24 @@ const SPEC_FILES_SID = '_files'; // 항목 id(영숫자)와 겹치지 않음
 
 const specHasContent = (x) => SPEC_KEYS.some((k) => String(x[k] || '').trim()) || String(x.notes || '').trim() !== '';
 
+// 직접 입력하거나 증빙에서 확인한 만료일은 자동 계산으로 덮어쓰지 않는다.
+function updateLanguageExpiry(x, keys, fromFile = false) {
+  if (keys.includes('expires')) { delete x.autoExpiry; return; }
+  if (x.kind !== 'lang' || x.noExpiry || (x.expires && !x.autoExpiry)) return;
+  if (!keys.some(key => ['date', 'name', 'noExpiry'].includes(key))) return;
+  if (fromFile && !x.autoExpiry) return;
+  if (LANG_2Y.test(x.name || '') && /^\d{4}-\d{2}-\d{2}$/.test(x.date || '')) {
+    const d = new Date(x.date + 'T00:00:00');
+    d.setFullYear(d.getFullYear() + 2);
+    d.setDate(d.getDate() - 1);
+    x.expires = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    x.autoExpiry = true;
+  } else if (x.autoExpiry) {
+    x.expires = '';
+    delete x.autoExpiry;
+  }
+}
+
 function commitSpecEdit(x) {
   x.updatedAt = Date.now();
   if (x.draft) return LibraryDrafts.update(x, specHasContent(x) || !!x.noExpiry);
@@ -415,13 +436,15 @@ Object.assign(ACTIONS, {
   'spec-kind-filter': (el) => {
     const kind = el.dataset.kind;
     S.specFilter.q = '';
-    $('#spec-search').value = '';
-    S.specFilter.collapsed = new Set(Object.keys(SPEC_KINDS).filter(k => k !== kind));
-    renderSpecCards();
-    const group = $('.spec-group[open]');
-    if (group) {
-      $('summary', group).focus({ preventScroll: true });
-      group.scrollIntoView({ block: 'nearest' });
+    const search = $('#spec-search');
+    if (search) search.value = '';
+    S.specFilter.collapsed.delete(kind);
+    const first = specSorted(liveItems('specs').filter(x => specKindOf(x) === kind))[0];
+    if (first) {
+      location.hash = `#/specs/${first.id}`;
+      requestAnimationFrame(() => $(`.spec-group[data-kind="${kind}"]`)?.scrollIntoView({ block: 'nearest' }));
+    } else {
+      renderSpecCards();
     }
   },
   'spec-copy': (el) => {
@@ -465,16 +488,10 @@ document.addEventListener('input', (e) => {
   const x = curSpec();
   if (!x) return;
   x[key] = el.value;
-  // 어학: 응시일을 넣으면(만료일이 비어 있을 때) 2년 유효 시험은 만료일을 채움
-  if (key === 'date' && x.kind === 'lang' && !x.expires && !x.noExpiry && LANG_2Y.test(x.name || '') && /^\d{4}-\d{2}-\d{2}$/.test(el.value)) {
-    const d = new Date(el.value + 'T00:00:00');
-    d.setFullYear(d.getFullYear() + 2);
-    d.setDate(d.getDate() - 1);
-    x.expires = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  updateLanguageExpiry(x, [key]);
+  if (['expires', 'date', 'name'].includes(key)) {
     const ex = $('[data-sbind="expires"]');
-    if (ex) ex.value = x.expires;
-  }
-  if (key === 'expires' || key === 'date') { // 만료일 칸 옆 "n일 남음"
+    if (ex && key !== 'expires') ex.value = x.expires || '';
     const lab = $('label[for="sf-expires"]');
     if (lab) { lab.querySelector('.sf-left')?.remove(); lab.insertAdjacentHTML('beforeend', specLeftHtml(x)); }
   }
@@ -487,6 +504,7 @@ document.addEventListener('change', (e) => {
     const x = curSpec();
     if (!x) return;
     if (el.checked) x.noExpiry = true; else delete x.noExpiry;
+    updateLanguageExpiry(x, ['noExpiry']);
     commitSpecEdit(x);
     // 그 칸만 다시 그림 (화면 전체를 다시 그리면 파일 미리보기가 깜빡임)
     const f = specKind(x).fields.find((y) => y[0] === 'expires');

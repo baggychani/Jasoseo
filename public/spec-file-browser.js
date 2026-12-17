@@ -53,7 +53,6 @@ const renderSpecFilesView = (() => {
     el.innerHTML = `<div class="fb">
       <header class="fb-head">
         <div><h2>파일 모음</h2><p>증빙 파일 ${fmt(all.length)}개</p></div>
-        <a class="btn" href="#/specs">${NAV_I.spec} 보관함</a>
       </header>
       ${failed ? '<div class="fb-error" role="status">일부 파일 목록을 불러오지 못했습니다. <button class="link-btn" data-act="fb-retry">다시 시도</button></div>' : ''}
       <div class="fb-list">
@@ -184,25 +183,30 @@ const renderSpecFilesView = (() => {
       let dir = null;
       try { dir = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch (e) { if (e.name === 'AbortError') return; }
       if (dir) {
-        const exists = async (n) => { try { await dir.getFileHandle(n); return true; } catch { return false; } };
-        const written = new Map(); // 이번에 쓴 이름 → 크기 (두 항목에 같은 파일을 붙여 둔 경우 한 번만)
-        let ok = 0, same = 0;
+        const exists = async name => {
+          try { await dir.getFileHandle(name); return true; }
+          catch (err) {
+            if (err.name === 'NotFoundError') return false;
+            if (err.name === 'TypeMismatchError') return true;
+            throw err;
+          }
+        };
+        const written = new Set();
+        let ok = 0;
         for (const { x, f } of picks) {
-          if (written.get(f.name) === f.size) { same++; continue; }
           const ext = (f.name.match(/\.[^.]+$/) || [''])[0], base = f.name.slice(0, f.name.length - ext.length);
           let name = f.name;
-          for (let i = 2; written.has(name) || (await exists(name)); i++) name = `${base} (${i})${ext}`;
           try {
+            for (let i = 2; written.has(name) || await exists(name); i++) name = `${base} (${i})${ext}`;
             const r = await fetch(specFileUrl(x.id, f.name));
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
             await r.body.pipeTo(w);
-            written.set(f.name, f.size);
-            written.set(name, f.size);
+            written.add(name);
             ok++;
           } catch (e) { toast(`${f.name}: 저장하지 못했습니다 — ${e.message}`, 'error'); }
         }
-        if (ok) toast(`'${dir.name}' 폴더에 ${ok}개를 저장했습니다${same ? ` (같은 파일 ${same}개는 한 번만)` : ''}`);
+        if (ok) toast(`'${dir.name}' 폴더에 ${ok}개를 저장했습니다`);
         return;
       }
     }

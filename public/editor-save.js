@@ -295,6 +295,7 @@ const EditorSave = (() => {
   function setSaveState(st) {
     if (st === 'saved' && hasPendingWrites()) st = historyError ? 'history-error' : 'saving';
     S.saveState = st;
+    if (st === 'saved' && S.backupPending) st = 'backup-pending';
     if (st === 'saved' && S.recoveryDrafts.has(S.current?.pid)) st = 'recovery';
     const d = lastSaved ? new Date(lastSaved) : null;
     const text = {
@@ -303,6 +304,7 @@ const EditorSave = (() => {
       saved: d ? `저장됨 ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` : '저장됨',
       error: '저장 실패 · 재시도 중',
       'history-error': '수정 기록 재시도 중',
+      'backup-pending': '원본 저장됨 · 백업 재시도 중',
       conflict: '충돌 · 선택 필요',
       recovery: '임시본 확인 필요',
     }[st];
@@ -331,12 +333,13 @@ const EditorSave = (() => {
   function openConflict() {
     const c = S.conflict;
     if (!c) return;
-    const note = $('#note-dialog');
-    if (note) {
-      // 본문 자동 저장 도중 첨삭을 시작해도 충돌 창이 편집 중인 메모를 덮지 않게 한다.
-      note.addEventListener('note-closed', () => {
+    const dialog = editingModal();
+    if (dialog) {
+      // 충돌 안내가 편집 중인 창을 덮지 않도록 닫은 뒤 이어서 처리한다.
+      const note = $('#note-dialog');
+      dialog.addEventListener('modal-closed', ({ detail }) => {
         if (S.conflict !== c) return;
-        if (c.kind === 'project' && note.dataset.changed && c.id === curProject()?.id) {
+        if (c.kind === 'project' && note && detail.saved && c.id === curProject()?.id) {
           // 메모 반영 후에도 같은 버전 검사를 거쳐 최신 메모까지 양쪽 보관본에 남긴다.
           S.conflict = null;
           saveNow();
@@ -439,24 +442,32 @@ const EditorSave = (() => {
     clearTimeout(historyRetry);
     updateHistoryState();
     const run = async () => {
-      while (pendingHistory.length) {
-        const { record, source, question } = pendingHistory[0];
-        if (!source || drafts.unchanged(source)) {
-          await api('POST', `/projects/${record.pid}/history/${record.qid}`, { type: 'auto', content: record.content });
-          if (source) drafts.remove(source);
-          else drafts.acknowledge(record);
-          finishSnapshot(record, question);
-          lastSaved = Date.now();
+      // 같은 문항 안에서는 순서를 유지하고, 실패한 문항만 다음 시도로 넘긴다.
+      const blocked = new Set();
+      for (let i = 0; i < pendingHistory.length;) {
+        const { record, source, question } = pendingHistory[i];
+        const key = record.pid + '/' + record.qid;
+        if (blocked.has(key)) { i++; continue; }
+        try {
+          if (!source || drafts.unchanged(source)) {
+            await api('POST', `/projects/${record.pid}/history/${record.qid}`, { type: 'auto', content: record.content });
+            if (source) drafts.remove(source);
+            else drafts.acknowledge(record);
+            finishSnapshot(record, question);
+            lastSaved = Date.now();
+          }
+          pendingHistory.splice(i, 1);
+        } catch (error) {
+          blocked.add(key);
+          i++;
+          if (!historyError) toast('일부 문항의 수정 기록을 다시 저장하고 있습니다.', 'error');
+          historyError = (question?.title || '문항 수정 기록') + ' · ' + error.message;
         }
-        pendingHistory.shift();
-        historyError = '';
       }
+      if (blocked.size) historyRetry = setTimeout(flushHistory, 5000);
+      else historyError = '';
     };
-    historyFlush = run().catch(error => {
-      if (!historyError) toast('문항 수정 기록을 남기지 못해 재시도 중입니다.', 'error');
-      historyError = error.message;
-      historyRetry = setTimeout(flushHistory, 5000);
-    }).finally(() => {
+    historyFlush = run().finally(() => {
       historyFlush = null;
       updateHistoryState();
     });
@@ -535,6 +546,7 @@ const EditorSave = (() => {
       lastSaved = Date.now();
       toast(label ? `버전 저장됨: ${label}` : '버전 저장됨');
       if (curProject() === p && curQuestion() === q) refreshHistory();
+      return true;
     }).catch(e => {
       toast('버전 저장 실패: ' + e.message, 'error');
     }).finally(() => {
@@ -555,10 +567,16 @@ const EditorSave = (() => {
     openComparison(p, q, h);
   }
 
-  function submitCheckpoint(form) {
+  async function submitCheckpoint(form) {
+    if (form.inert) return;
     const input = fv(form, 'label');
-    checkpoint(input.value.trim(), input);
-    if (form.closest('#modal-root')) { closeModal(); $('#ed')?.focus(); }
+    if (!form.closest('#modal-root')) return checkpoint(input.value.trim(), input);
+    form.inert = true;
+    const saved = await checkpoint(input.value.trim(), input);
+    if (!form.isConnected) return;
+    form.inert = false;
+    if (saved) closeModal({ saved: true });
+    else input.focus();
   }
 
   // ---------- 창 전환 · 종료 ----------
@@ -586,7 +604,10 @@ const EditorSave = (() => {
       if (S.projects.length !== before) changed = true;
       if (mats.version !== S.matVersion) { S.materials = mats.list; S.matVersion = mats.version; changed = true; }
       if (specs.version !== S.specVersion) { S.specs = specs.list; S.specVersion = specs.version; changed = true; }
-      if (SpecFiles.setCounts(specs.files) && S.route.view === 'specs' && !curSpec()) changed = true;
+      if (SpecFiles.setCounts(specs.files, specs.fileVersions) && S.route.view === 'specs') {
+        if (!curSpec()) changed = true;
+        else if (!changed) SpecFiles.load(curSpec().id, true);
+      }
       if (changed) {
         const ed = $('#ed');
         const sel = ed && document.activeElement === ed ? [ed.selectionStart, ed.selectionEnd] : null;
@@ -652,7 +673,7 @@ const EditorSave = (() => {
   return Object.freeze({
     markDirty, saveNow, saveAll, hasPendingWrites, requireSaved, setSaveState,
     liveItems, insertListItem, markListDirty, markMatDirty, saveList,
-    loadRecoveryDrafts, recoveryBanner, clearDraft: drafts.clear,
+    loadRecoveryDrafts, recoveryBanner, refreshFromServer, clearDraft: drafts.clear,
     leaveCurrent, rememberPaste, renderHistTab, refreshHistory, checkpoint, submitCheckpoint,
   });
 })();

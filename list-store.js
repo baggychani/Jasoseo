@@ -3,12 +3,12 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { writeJSONAtomic, newId, stamp, today, httpError } = require('./data-files');
+const { writeJSONAtomic, newId, stamp, createDailyBackup, httpError } = require('./data-files');
 
 const listHash = bytes => crypto.createHash('sha1').update(bytes).digest('hex').slice(0, 16);
 const validList = list => Array.isArray(list) && list.every(x => x && typeof x.id === 'string');
 
-function createListStore({ root, dirs }) {
+function createListStore({ root, dirs, daily = createDailyBackup(dirs, console.warn) }) {
   // ---------- 목록 데이터: 소재 창고 · 자격·스펙 ----------
   // 둘 다 파일 하나에 배열로 저장. 버전 = 파일 내용 해시(컴퓨터 시계와 무관)로 충돌 검사.
   // 지운 항목: trash/<이름>-deleted.jsonl 한 줄씩 { t, <item>: 항목 }
@@ -65,7 +65,7 @@ function createListStore({ root, dirs }) {
       await fsp.appendFile(TRASH_LIST(k), line, 'utf8');
     }
     const written = await writeJSONAtomic(def.file, list);
-    await writeJSONAtomic(path.join(dirs.backups, today(), `${k}.json`), list);
+    await daily.save(def.file, `${k}.json`, list);
     return { ok: true, version: listHash(written) };
   }
 

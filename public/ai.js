@@ -1,6 +1,6 @@
 // 오른쪽 패널 ChatGPT 탭 (DailyLanguages ai.js를 자소서용으로 옮김)
 // - 로그인 토큰은 서버(chatgpt.js)에만. 화면은 문맥(지금 문항·본문·메모·소재)과 대화만 만들어 보냄
-// - 대화는 지원서마다 이 브라우저(localStorage)에 보관. 문맥은 지원서 전체
+// - 대화는 이 브라우저의 데이터 폴더·지원서별로 보관. 전송 범위는 질문 전에 선택한다.
 // app.js 다음에 읽힘 (S, $, $$, esc, fmt, api, toast, store, curProject, curQuestion, measure, limitText, UNIT_LABEL, MAT_FIELDS, renderTabBody 사용)
 'use strict';
 
@@ -132,7 +132,22 @@ function aiLimitLine(L) {
   const how = L.unit === 'bytes' ? `바이트 (한글 ${L.enc === 'euckr' ? 2 : 3}바이트, 영문·숫자·공백 1바이트, 줄바꿈 ${L.nl}바이트)` : L.unit === 'chars' ? '글자 수, 공백 포함' : '글자 수, 공백 제외';
   return `${limitText(L)} — ${how}`;
 }
-function aiInstructions(p, q) {
+const AI_SCOPES = {
+  full: ['지원서 전체', '모든 문항과 메모, 연결 소재, 자격·스펙(번호 제외), 이 범위의 최근 대화'],
+  answers: ['모든 문항', '모든 질문 원문과 답변, 분량 기준'],
+  current: ['현재 문항', '현재 질문 원문과 답변, 분량 기준'],
+  prompt: ['질문만', '직접 쓴 질문과 선택한 구절만'],
+};
+function aiInstructions(p, q, scope = 'full') {
+  if (scope !== 'full') {
+    const base = '한국어 자기소개서 첨삭을 도와줘. 제공된 정보만 사용하고 부족한 내용은 물어봐.';
+    if (scope === 'prompt') return base;
+    const questions = scope === 'current' ? (q ? [q] : []) : p.questions;
+    return [base, ...questions.map(x => [
+      '## ' + (x.title || '문항') + (x === q ? ' (현재 문항)' : ''),
+      x.prompt, aiLimitLine(x.limit), x.content,
+    ].join('\n'))].join('\n\n');
+  }
   const qi = q ? p.questions.indexOf(q) : -1;
   // 지원서 전체에서 연결한 소재 (중복 없이, 어느 문항에 연결했는지 같이)
   const matUse = new Map();
@@ -185,14 +200,54 @@ function aiSpecsText() {
 }
 
 // ── 지원서별 대화 (이 브라우저에 보관). 문항을 옮겨 다녀도 같은 대화가 이어짐
-const aiKey = (pid) => `ai-chat:${pid}`;
+const aiRoot = () => encodeURIComponent(S.dataDir || '');
+const aiKey = pid => `ai-chat:${aiRoot()}:${pid}`;
+const aiScopeKey = () => 'ai-scope:' + aiRoot();
+
+function aiForget(key) {
+  const session = aiSessions.get(key);
+  if (!session) return;
+  const running = session.busy;
+  session.busy = null;
+  running?.abort();
+  aiSessions.delete(key);
+}
+
+function aiPurgeChats(ids) {
+  for (const id of ids) {
+    const key = aiKey(id);
+    aiForget(key);
+    store.del(key);
+    store.del('ai-chat:' + id);
+  }
+}
+window.addEventListener('storage', e => {
+  if (e.newValue === null && aiSessions.has(e.key)) {
+    aiForget(e.key);
+    aiRedraw();
+  }
+});
+
+function aiScopePicker(scope) {
+  const options = Object.entries(AI_SCOPES).map(([key, [label]]) =>
+    `<option value="${key}" ${key === scope ? 'selected' : ''}>${label}</option>`).join('');
+  return `<div class="ai-scope">
+    <label>전송 범위<select data-ai-change="scope">${options}</select></label>
+    <div class="ai-scope-note">${aiScopeNote(scope)}</div>
+  </div>`;
+}
+function aiScopeNote(scope) {
+  return AI_SCOPES[scope][1] + (scope === 'prompt' ? '' : ' · 질문과 선택 구절 포함');
+}
 function aiLoadChat(key) { const v = store.get(key, []); return Array.isArray(v) ? v : []; }
 // 지원서마다 입력 초안·진행 중인 요청을 유지한다. 전송하지 않은 내용은 메모리에만 둔다.
 function aiSession(p = curProject()) {
   if (!p) return null;
   const key = aiKey(p.id);
   if (!aiSessions.has(key)) {
-    aiSessions.set(key, { key, msgs: aiLoadChat(key), draft: '', busy: null, selections: new Map() });
+    const pref = store.get(aiScopeKey(), 'full');
+    const scope = Object.hasOwn(AI_SCOPES, pref) ? pref : 'full';
+    aiSessions.set(key, { key, scope, msgs: aiLoadChat(key), draft: '', busy: null, selections: new Map() });
   }
   return aiSessions.get(key);
 }
@@ -320,8 +375,12 @@ function aiDrawLog(session) {
   else {
     const p = curProject();
     const filled = p ? p.questions.filter((x) => x.content.trim()).length : 0;
-    const list = [...(!q ? [] : q.content.trim() ? AI_SUG_BODY.filter((s) => q.limit.unit !== 'none' || !s.startsWith('분량')) : AI_SUG_EMPTY), ...(filled >= 2 ? AI_SUG_ALL : [])];
-    log.innerHTML = `<div class="ai-empty"><p>이 지원서의 모든 문항·본문·메모·소재를 알고 있어요.${p && q ? ` 지금은 <b>${p.questions.indexOf(q) + 1}번</b> 문항을 보고 있어요.` : ''}</p>
+    const list = session.scope === 'prompt' ? [] : [
+      ...(!q ? [] : q.content.trim() ? AI_SUG_BODY.filter(s => q.limit.unit !== 'none' || !s.startsWith('분량'))
+        : session.scope === 'full' ? AI_SUG_EMPTY : AI_SUG_EMPTY.slice(0, 1)),
+      ...(filled >= 2 && ['full', 'answers'].includes(session.scope) ? AI_SUG_ALL : []),
+    ];
+    log.innerHTML = `<div class="ai-empty"><p>아래에서 OpenAI로 보낼 범위를 고를 수 있어요.</p>
       <div class="ai-sugs">${list.map((s) => `<button class="ai-sug" data-ai="ask">${esc(s)}</button>`).join('')}</div></div>`;
   }
   log.scrollTop = log.scrollHeight;
@@ -363,7 +422,7 @@ function renderAiTab(body) {
       <p><b>ChatGPT 요금제로 바로 묻기</b></p>
       <p>Plus·Pro 계정으로 로그인하면 이 지원서 전체를 알고 있는 ChatGPT와 이야기할 수 있어요. API 키는 필요 없어요.</p>
       <button class="btn gpt" data-ai="login">${GPT_MARK}ChatGPT로 계속하기</button>
-      <p class="ai-note">질문할 때 이 지원서의 문항·본문·메모·연결한 소재와 자격·스펙 목록(번호 제외)이 OpenAI로 보내져요. 로그인 정보는 이 컴퓨터에만 저장돼요.</p>
+      <p class="ai-note">로그인 후 질문마다 전송 범위를 고를 수 있어요. 기본 범위는 지원서 전체와 연결 소재, 자격·스펙 목록(번호 제외)이에요. 로그인 정보는 이 컴퓨터에만 저장돼요.</p>
     </div></div></div>`;
     return;
   }
@@ -377,8 +436,10 @@ function renderAiTab(body) {
       ${deleteButton('delete-chat', '대화 삭제', { iconOnly: true, hint: '이 지원서의 대화만 지웁니다' })}
       <button class="icon-btn" data-ai="logout" title="연결 끊기" aria-label="연결 끊기"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2.5M10 5l3 3-3 3M13 8H6.5"/></svg></button>
     </div>
+    ${aiLoadChat('ai-chat:' + p.id).length ? '<button class="btn small ghost" data-ai="legacy">이전 버전의 대화 가져오기</button>' : ''}
     <div class="ai-log" aria-live="polite"></div>
     <div class="ai-foot">
+      ${aiScopePicker(session.scope)}
       <div class="ai-sel" hidden><span></span><button class="icon-btn" data-ai="unsel" title="선택 빼기" aria-label="선택 빼기">✕</button></div>
       <div class="ai-box"><textarea class="ai-ta" rows="1" placeholder="질문하기 · Enter 보내기, Shift+Enter 줄바꿈" spellcheck="false"></textarea>
         <button class="ai-send" data-ai="send"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 13V3M3.8 7.2 8 3l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
@@ -403,14 +464,17 @@ async function aiSend(raw) {
   session.draft = '';
   const ta = $('#tab-body .ai-ta');
   if (ta) { ta.value = ''; aiGrow(ta); }
-  const { key, msgs } = session;
+  const { key, msgs, scope } = session;
   const sel = aiSelected(session, q);
-  msgs.push({ role: 'user', text, ...(q ? { qid: q.id, q: `${p.questions.indexOf(q) + 1}번 ${q.title || ''}`.trim() } : {}), ...(sel ? { sel } : {}) });
+  msgs.push({ role: 'user', text, scope, ...(q && scope !== 'prompt' ? { qid: q.id, q: `${p.questions.indexOf(q) + 1}번 ${q.title || ''}`.trim() } : {}), ...(sel ? { sel } : {}) });
   if (q) session.selections.delete(q.id);
   aiDrawSel(session);
-  const history = msgs.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-AI_MAX_SEND);
+  // 범위를 좁혔을 때 앞서 받은 답변에 들어 있는 다른 문항이나 개인정보가 섞이지 않게 한다.
+  const history = scope === 'full'
+    ? msgs.filter(m => (m.scope || 'full') === 'full' && ['user', 'assistant'].includes(m.role)).slice(-AI_MAX_SEND)
+    : [msgs.at(-1)];
   if (history[0]?.role === 'assistant') history.shift();
-  const bot = { role: 'assistant', text: '', qid: q?.id };
+  const bot = { role: 'assistant', text: '', scope, qid: q?.id };
   msgs.push(bot);
   aiSaveChat(key, msgs);
   const ac = new AbortController();
@@ -419,7 +483,7 @@ async function aiSend(raw) {
   aiDrawLog(session);
   let frame = 0;
   try {
-    await aiStream({ instructions: aiInstructions(p, q), input: history.map(aiInput) }, (t) => {
+    await aiStream({ instructions: aiInstructions(p, q, scope), input: history.map(aiInput) }, (t) => {
       if (ac.signal.aborted || session.busy !== ac) return;
       bot.text = t;
       if (frame || !aiVisible(session)) return;
@@ -468,6 +532,17 @@ document.addEventListener('click', (e) => {
   if (act === 'logout') return aiLogout();
   const session = aiSession();
   if (!aiVisible(session)) return;
+  if (act === 'legacy') {
+    if (session.busy || !confirm('이전 대화는 보관 폴더 정보가 없습니다. 이 지원서로 가져올까요?')) return;
+    const old = 'ai-chat:' + curProject().id;
+    const combined = [...aiLoadChat(old), ...session.msgs];
+    store.set(session.key, combined);
+    if (aiLoadChat(session.key).length !== combined.length) return toast('대화를 옮기지 못했습니다.', 'error');
+    store.del(old);
+    session.msgs = combined;
+    aiRedraw();
+    return;
+  }
   if (act === 'send') return session.busy ? session.busy.abort() : aiSend($('#tab-body .ai-ta')?.value);
   if (act === 'ask') return aiSend(b.textContent);
   if (act === 'unsel') { session.selections.delete(curQuestion()?.id); aiDrawSel(session); return; }
@@ -491,6 +566,15 @@ document.addEventListener('input', (e) => {
   aiGrow(e.target);
 });
 document.addEventListener('change', async (e) => {
+  if (e.target.dataset?.aiChange === 'scope') {
+    const session = aiSession(), scope = e.target.value;
+    if (!aiVisible(session) || !Object.hasOwn(AI_SCOPES, scope)) return;
+    store.set(aiScopeKey(), scope);
+    for (const s of aiSessions.values()) s.scope = scope;
+    $('.ai-scope-note', e.target.closest('.ai-scope')).textContent = aiScopeNote(scope);
+    if (!session.msgs.length) aiDrawLog(session);
+    return;
+  }
   if (e.target.dataset?.aiChange !== 'model') return;
   try { Object.assign(AI, await api('PUT', '/ai/model', { model: e.target.value })); toast('모델을 바꿨어요'); } catch (err) { toast(err.message, 'error'); }
 });

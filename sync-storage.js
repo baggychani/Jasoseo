@@ -102,7 +102,10 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
           summary[name.slice(0, -5)] = data.length;
         }
       }
-      if (key.startsWith('files/')) summary.files++;
+      if (key.startsWith('files/')) {
+        summary.files++;
+        entry.digest = await digestFile(file, s);
+      }
       entries.push(entry);
     }
   }
@@ -118,8 +121,23 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
   return { root, summary, marker, entries, revision: hash(JSON.stringify([marker, entries])) };
 }
 
-// Drive가 본문보다 늦게 내려보내는 첨부가 있는지 경로와 크기로 확인한다.
-async function attachmentHash(root) {
+// 큰 파일은 스트리밍하고 같은 프로세스에서 변경되지 않은 파일의 지문만 재사용한다.
+const digests = new Map();
+const signature = s => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join(':');
+async function digestFile(file, stat) {
+  const key = signature(stat);
+  if (digests.get(file)?.key === key) return digests.get(file).digest;
+  const h = crypto.createHash('sha256');
+  for await (const chunk of fs.createReadStream(file)) h.update(chunk);
+  if (signature(await fsp.lstat(file)) !== key) throw fail('읽는 동안 첨부가 변경되었습니다. 다시 시도해 주세요.');
+  const digest = h.digest('hex');
+  if (digests.size >= 8192) digests.delete(digests.keys().next().value);
+  digests.set(file, { key, digest });
+  return digest;
+}
+
+// 이전 기기도 읽을 수 있도록 경로·크기 지문을 함께 기록한다.
+async function attachmentHashes(root) {
   const entries = [];
   async function walk(rel) {
     const names = (await fsp.readdir(path.join(root, rel))).sort();
@@ -128,11 +146,20 @@ async function attachmentHash(root) {
       const s = await fsp.lstat(path.join(root, key));
       if (s.isDirectory()) await walk(key);
       else if (!s.isFile()) throw fail('첨부 폴더에 특수 파일이 있습니다.');
-      else if (!name.endsWith('.tmp') && !/^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name)) entries.push([key, s.size]);
+      else if (!name.endsWith('.tmp') && !/^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name)) {
+        entries.push([key, s.size, await digestFile(path.join(root, key), s)]);
+      }
     }
   }
   await walk('files');
-  return hash(JSON.stringify(entries));
+  return {
+    filesHash: hash(JSON.stringify(entries.map(([name, size]) => [name, size]))),
+    filesDigest: hash(JSON.stringify(entries)),
+  };
+}
+
+async function attachmentHash(root) {
+  return (await attachmentHashes(root)).filesDigest;
 }
 
 async function mark(root) {
@@ -156,7 +183,8 @@ async function copySnapshot(source, to, filter = () => true) {
     const s = await fsp.lstat(from);
     if (!s.isFile() || s.size !== entry.size || s.mtimeMs !== entry.modified) throw fail('복사 중 원본이 변경되었습니다.');
     await fsp.copyFile(from, dest, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
-    if ((await fsp.stat(dest)).size !== entry.size || (entry.digest && hash(await fsp.readFile(dest)) !== entry.digest)) {
+    const copied = await fsp.stat(dest);
+    if (copied.size !== entry.size || (entry.digest && await digestFile(dest, copied) !== entry.digest)) {
       throw fail(`파일 사본 검증에 실패했습니다. ${entry.key}`);
     }
     await fsp.utimes(dest, s.atime, s.mtime);
@@ -240,4 +268,4 @@ async function publish(source, target, checkOwner, commit) {
   }
 }
 
-module.exports = { LOCK, MARKER, targetPath, resolveTarget, inspect, attachmentHash, mark, copySnapshot, mirror, publish, hash };
+module.exports = { LOCK, MARKER, targetPath, resolveTarget, inspect, attachmentHashes, attachmentHash, mark, copySnapshot, mirror, publish, hash };

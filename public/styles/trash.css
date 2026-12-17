@@ -31,10 +31,11 @@
 }
 .trash-bulk gc-delete-button, .trow gc-delete-button { font-size: 12px; }
 .trow gc-delete-button { --gc-edge: var(--delete-edge); --gc-surface: var(--delete-surface); }
-.trash gc-delete-button { z-index: 1; }
+.trash gc-delete-button { z-index: 1; --gc-weight: 400; }
+.trash .btn, .trash .trash-sec-head { font-weight: 400; }
 .trash gc-delete-button:focus-within { z-index: 2; }
 .trash-all, .trash-sec-check { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
-.trash-all { font-size: 13px; font-weight: 600; }
+.trash-all { font-size: 13px; font-weight: 400; }
 .trash input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; flex: none; }
 .trash-sec + .trash-sec { margin-top: 21px; }
 .trash-sec-head { justify-content: flex-start; align-items: center; gap: 6px; padding-left: 13px; margin-bottom: 9px; color: var(--text-2); }
@@ -64,7 +65,7 @@
 }
 .tr-preview-head .ni { width: 18px; height: 18px; color: var(--accent); opacity: 1; }
 .tr-preview-head h2 { font-size: 15px; font-weight: 650; }
-.tr-preview-head span, .tr-tags span { font-size: 12px; padding: 3px 8px; border-radius: 6px; font-weight: 600; color: var(--accent); background: var(--accent-soft); }
+.tr-preview-head span, .tr-tags span { font-size: 12px; padding: 3px 8px; border-radius: 6px; font-weight: 400; color: var(--accent); background: var(--accent-soft); }
 .tr-preview-head span { margin-left: auto; }
 .tr-skeleton, .tr-unsupported {
   flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center;

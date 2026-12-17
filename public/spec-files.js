@@ -6,9 +6,10 @@ const SpecFiles = (() => {
 
   const DL_I = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.9 7.4 8 10.5l3.1-3.1M2.8 11v1a1.5 1.5 0 0 0 1.5 1.5h7.4a1.5 1.5 0 0 0 1.5-1.5v-1"/></svg>';
   // ?v=수정 시각 → 브라우저가 한 번 받은 미리보기를 다시 받지 않음 (server.js serveFile)
-  const specFileSrc = (id, f) => `${specFileUrl(id, f.name)}?v=${Math.round(f.t || 0).toString(36)}`;
+  const fileVersion = f => [f.t, f.changed, f.size].map(n => (n || 0).toString(36)).join('-');
+  const specFileSrc = (id, f) => `${specFileUrl(id, f.name)}?v=${fileVersion(f)}`;
   // PDF 첫 페이지 그림 (서버가 한 번 만들어 둠: server.js serveThumb · thumbs.ps1)
-  const specThumbSrc = (id, f) => `/api/specs/${encodeURIComponent(id)}/thumb/${encodeURIComponent(f.name)}?v=${Math.round(f.t || 0).toString(36)}`;
+  const specThumbSrc = (id, f) => `/api/specs/${encodeURIComponent(id)}/thumb/${encodeURIComponent(f.name)}?v=${fileVersion(f)}`;
 
   // 목록 사전 로드와 상세 화면, 파일 모음이 이미 진행 중인 읽기를 공유한다.
   // 업로드·삭제 뒤에는 이전 요청이 늦게 도착해도 새 목록을 덮어쓰지 않는다.
@@ -16,14 +17,16 @@ const SpecFiles = (() => {
   const pending = new Map();
   const missing = () => Object.keys(S.specFiles).filter(id => !lists.has(id));
 
-  function setCounts(counts = {}) {
+  let versions = {};
+  function setCounts(counts = {}, nextVersions = {}) {
     let changed = false;
     for (const id of new Set([...Object.keys(S.specFiles), ...Object.keys(counts)])) {
-      if (S.specFiles[id] === counts[id]) continue;
+      if (S.specFiles[id] === counts[id] && versions[id] === nextVersions[id]) continue;
       lists.delete(id);
       pending.delete(id);
       changed = true;
     }
+    versions = nextVersions;
     S.specFiles = counts;
     return changed;
   }
@@ -63,7 +66,7 @@ const SpecFiles = (() => {
   function renderSpecFiles(id, list) {
     const el = $('#spec-files');
     if (!el || curSpec()?.id !== id) return;
-    const sig = id + '|' + (list ? list.map((f) => `${f.name}:${f.size}:${Math.round(f.t)}`).join('/') : 'loading');
+    const sig = id + '|' + (list ? list.map((f) => `${f.name}:${fileVersion(f)}`).join('/') : 'loading');
     if (el.dataset.sig === sig) return; // 똑같으면 손대지 않음 (PDF 미리보기를 다시 띄우지 않게)
     el.dataset.sig = sig;
     const n = $('#spec-fcount');

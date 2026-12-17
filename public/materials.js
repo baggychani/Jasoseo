@@ -183,8 +183,8 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
     }
     const uses = materialUsage(m.id);
     el.innerHTML = `
+      ${m.draft ? LibraryDrafts.controls(m) : ''}
       <div class="mat-form">
-        ${m.draft ? LibraryDrafts.controls(m) : ''}
         <input class="mat-title" data-mbind="title" aria-label="소재 제목" placeholder="소재 제목" value="${esc(m.title)}">
         <div class="mat-meta-row">
           <label class="field"><span class="f-label">시기</span><input data-mbind="period" placeholder="예) 2023.03 – 2023.12" value="${esc(m.period)}"></label>
@@ -295,14 +295,22 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
     'new-material': (el) => newMaterial(el.dataset.link === '1'),
 
     'mat-tag': (el) => { S.matFilter.tag = el.dataset.tag; renderMaterials(); },
-    'delete-material': (el) => {
-      const m = S.materials.find((x) => x.id === el.dataset.mid);
+    'delete-material': async (el) => {
+      const m = S.materials.find(x => x.id === el.dataset.mid);
       if (!m) return;
-      const uses = materialUsage(m.id);
-      S.materials = S.materials.filter((x) => x.id !== m.id);
-      for (const u of uses) { u.q.materialIds = u.q.materialIds.filter((x) => x !== m.id); markDirty(u.p); }
+      await saveList('materials');
+      if (!el.isConnected || !S.materials.includes(m)) return;
+      if (S.matDirty || S.conflict) throw new Error('소재의 저장 상태를 확인해 주세요.');
+      // 문항에는 ID만 남긴다. 보이는 연결은 현재 목록으로 걸러지며 복구하면 다시 나타난다.
+      const index = S.materials.indexOf(m);
+      S.materials.splice(index, 1);
       markMatDirty();
-      location.hash = '#/materials';
+      await saveList('materials');
+      if (S.matDirty || S.conflict) {
+        if (!S.materials.some(x => x.id === m.id)) S.materials.splice(index, 0, m);
+        throw new Error('소재 삭제를 저장하지 못했습니다.');
+      }
+      if (S.route.mid === m.id) location.hash = '#/materials';
     },
   });
 

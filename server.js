@@ -7,16 +7,16 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { pickFolder, openFolder } = require('./folder-window');
 const { createAttachmentStore } = require('./attachment-store');
 const { createChatGPT, AiError, CALLBACK_PATH } = require('./chatgpt');
 const { createProjectStore } = require('./project-store');
 const { createDeviceSync } = require('./device-sync');
 const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
-const { safeId, httpError, today } = require('./data-files');
+const { safeId, httpError, today, createDailyBackup } = require('./data-files');
 
-const SERVER_REVISION = 8; // 휴지통의 지원서와 파일 읽기 지원
+const SERVER_REVISION = 9; // 서버에서 목록 복구 완료, 보관 기간 단축 확인
 const PORT = Number(process.env.PORT) || 4321;
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
@@ -55,10 +55,11 @@ function openStores(folder) {
   const dirs = Object.fromEntries(
     ['projects', 'history', 'backups', 'trash', 'files'].map(name => [name, path.join(root, name)]),
   );
-  const projectStore = createProjectStore({ dirs, log });
-  const lists = createListStore({ root, dirs });
-  const trash = createTrashStore({ root, dirs, projectStore, lists, filesDir: attachments.filesDir, log });
-  return { root, dirs, projectStore, lists, trash };
+  const daily = createDailyBackup(dirs, log);
+  const projectStore = createProjectStore({ dirs, log, daily });
+  const lists = createListStore({ root, dirs, daily });
+  const trash = createTrashStore({ root, dirs, projectStore, lists, filesDir: attachments.filesDir, ownerExists: attachments.ownerExists, log });
+  return { root, dirs, projectStore, lists, trash, daily };
 }
 
 function log(...a) { console.log(new Date().toISOString(), ...a); }
@@ -93,6 +94,11 @@ const attachments = createAttachmentStore({
 });
 stores = openStores(FIXED_DATA || CONFIG.dataDir || LOCAL_DATA);
 
+setInterval(() => {
+  if (!stores.daily.waiting || !sync.writable) return;
+  serial(() => stores.daily.retry()).catch(e => log('일일 백업 재시도 실패', e.code));
+}, 60000).unref();
+
 // 6시간마다 휴지통 보관 기간 확인. 기기 연동 중에는 이 컴퓨터가 사용 중일 때만 실행한다.
 setInterval(() => {
   if (!sync.writable) return;
@@ -100,29 +106,6 @@ setInterval(() => {
 }, 6 * 60 * 60 * 1000).unref();
 
 // ---------- 기기 연동과 Windows 폴더 선택 ----------
-function pickFolder() {
-  return new Promise((resolve) => {
-    const ps = [
-      '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
-      'Add-Type -AssemblyName System.Windows.Forms',
-      '$f = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }',
-      '$d = New-Object System.Windows.Forms.FolderBrowserDialog',
-      "$d.Description = '자소서 데이터를 둘 동기화 폴더'",
-      '$d.ShowNewFolderButton = $true',
-      "if ($d.ShowDialog($f) -eq 'OK') { $d.SelectedPath }",
-    ].join('; ');
-    let out = '';
-    const p = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], { windowsHide: true });
-    p.stdout.on('data', (c) => (out += c));
-    p.on('close', () => resolve({ path: out.trim() || null }));
-    p.on('error', () => resolve({ path: null }));
-  });
-}
-
-function openFolder(p) {
-  if (p && fs.existsSync(p)) spawn('explorer.exe', [p], { detached: true, stdio: 'ignore' }).unref();
-}
-
 // /api/sync/... — 잠금과 상관없이 늘 열림
 async function syncApi(req, res, parts, m) {
   const r = parts[1] || '';
@@ -136,13 +119,14 @@ async function syncApi(req, res, parts, m) {
   if (r === 'takeover') return send(res, 200, await sync.takeover());
   if (r === 'release') { sync.releaseSoon(); return send(res, 200, { ok: true }); }
   if (r === 'active') return send(res, 200, sync.active());
-  if (r === 'open-folder') { openFolder(stores.root); return send(res, 200, { ok: true }); }
+  if (r === 'open-folder') { await openFolder(stores.root); return send(res, 200, { ok: true }); }
   throw httpError(404, '없는 API');
 }
 
 // ---------- HTTP ----------
 function send(res, status, body, type = 'application/json; charset=utf-8') {
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  if (stores.daily.waiting) res.setHeader('X-Jaso-Backup', 'pending');
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
   res.end(data);
 }
@@ -237,7 +221,8 @@ async function api(req, res, pathname, query) {
 
   if (parts[0] === 'projects' && parts[2] === 'exports' && parts.length === 3 && m === 'POST') {
     const id = safeId(parts[1]);
-    return send(res, 200, await serial(() => projectStore.recordExport(id)));
+    const { updatedAt } = await readBody(req);
+    return send(res, 200, await serial(() => projectStore.recordExport(id, updatedAt)));
   }
 
   if (parts[0] === 'projects' && parts[2] === 'history' && parts.length === 4) {
@@ -258,7 +243,7 @@ async function api(req, res, pathname, query) {
     if (parts[2] === 'files-folder' && parts.length === 3 && m === 'POST') {
       const dir = attachments.filesDir(owner);
       await fsp.mkdir(dir, { recursive: true });
-      openFolder(dir);
+      await openFolder(dir);
       return send(res, 200, { ok: true });
     }
     let name = '';
@@ -273,7 +258,7 @@ async function api(req, res, pathname, query) {
       if (m === 'DELETE') { await serial(() => attachments.deleteFile(owner, name)); return send(res, 200, { ok: true }); }
     }
     if (parts[2] === 'files' && parts.length === 5 && m === 'POST' && (parts[4] === 'open' || parts[4] === 'reveal')) {
-      attachments.openFile(owner, name, parts[4] === 'reveal');
+      await attachments.openFile(owner, name, parts[4] === 'reveal');
       return send(res, 200, { ok: true });
     }
   }
@@ -288,13 +273,17 @@ async function api(req, res, pathname, query) {
   }
   if ((parts[0] === 'materials' || parts[0] === 'specs') && parts[1] === 'state' && parts.length === 2 && m === 'GET') {
     const out = await lists.readListState(parts[0]);
-    if (parts[0] === 'specs') out.files = await attachments.specFileCounts();
+    if (parts[0] === 'specs') {
+      out.fileVersions = {};
+      out.files = await attachments.specFileCounts(out.fileVersions);
+    }
     return send(res, 200, out);
   }
 
   // 휴지통
   if (parts[0] === 'trash') {
     const r = parts[1] || '';
+    const result = body => send(res, 200, { ...body, purgedProjects: [...trash.purgedProjects], dataDir: root });
     if (m === 'GET' && r === 'project' && parts.length === 2) {
       return send(res, 200, await trash.previewProject(query.get('key')));
     }
@@ -302,22 +291,23 @@ async function api(req, res, pathname, query) {
       let key;
       try { key = decodeURIComponent(parts[2]); } catch { throw httpError(400, '잘못된 파일 이름'); }
       const source = await trash.previewFile(key);
-      return attachments.serveTrashFile(res, source, req, r === 'thumb' ? query.get('page') || '1' : null);
+      return attachments.serveTrashFile(res, source, req, r === 'thumb' ? query.get('page') || '1' : null, r === 'files' && query.get('download') === '1');
     }
     if (r === '' && m === 'GET') {
       await serial(() => trash.purgeTrash());
-      return send(res, 200, { ...(await trash.listTrash()), days: (await trash.readSettings()).trashDays });
+      return result({ ...(await trash.listTrash()), days: (await trash.readSettings()).trashDays });
     }
     if (m === 'POST' || m === 'PUT') {
       const body = await readBody(req);
       if (r === 'restore') return send(res, 200, await serial(() => trash.restoreItem(body.kind, body.key)));
       if (r === 'restore-batch') return send(res, 200, await serial(() => trash.restoreItems(body.items)));
-      if (r === 'purge') { await serial(() => trash.purgeItem(body.kind, body.key)); return send(res, 200, { ok: true }); }
-      if (r === 'purge-batch') return send(res, 200, await serial(() => trash.purgeItems(body.items)));
-      if (r === 'empty') return send(res, 200, { removed: await serial(() => trash.purgeTrash(true)) });
+      if (r === 'purge') { await serial(() => trash.purgeItem(body.kind, body.key)); return result({ ok: true }); }
+      if (r === 'purge-batch') return result(await serial(() => trash.purgeItems(body.items)));
+      if (r === 'empty') return result({ removed: await serial(() => trash.purgeTrash(true)) });
       if (r === 'settings') {
-        const days = Math.max(0, Math.min(3650, parseInt(body.days, 10) || 0));
-        await serial(() => trash.setTrashDays(days));
+        const days = Number(body.days);
+        if (!Number.isInteger(days) || days < 0 || days > 3650) throw httpError(400, '보관 기간을 확인해 주세요.');
+        await serial(() => trash.setTrashDays(days, body.confirmation));
         return send(res, 200, { days });
       }
     }
@@ -346,6 +336,7 @@ async function api(req, res, pathname, query) {
   if (parts[0] === 'info' && m === 'GET') {
     return send(res, 200, {
       dataDir: root, local: LOCAL_DATA, sync: sync.info(), revision: SERVER_REVISION,
+      purgedProjects: [...trash.purgedProjects],
       trashDays: (await trash.readSettings().catch(() => ({}))).trashDays ?? 30,
       broken: await projectStore.brokenProjects(), // 읽을 수 없어서 목록에서 뺀 지원서 파일
     });

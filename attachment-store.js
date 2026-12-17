@@ -6,6 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const { spawn, execFile } = require('node:child_process');
+const { openFolder } = require('./folder-window');
 const { safeId, httpError, stamp, newId } = require('./data-files');
 
 // 자격·스펙마다 넣어 둔 파일(자격증 사본 등)은 지원서 파일과 같은 곳에: files/spec_<id>/
@@ -52,7 +53,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
   }
 
   // 자격·스펙별 파일 수 (목록 카드에 표시)
-  async function specFileCounts() {
+  async function specFileCounts(versions = {}) {
     const out = {};
     const root = getDirs().files;
     let dirs;
@@ -60,8 +61,12 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
     for (const d of dirs) {
       if (getDirs().files !== root) return {};
       if (!d.isDirectory() || !d.name.startsWith(SPEC_OWNER)) continue;
-      const n = (await listFiles(d.name).catch(() => [])).length;
-      if (n) out[d.name.slice(SPEC_OWNER.length)] = n;
+      const files = await listFiles(d.name).catch(() => []);
+      if (files.length) {
+        const id = d.name.slice(SPEC_OWNER.length);
+        out[id] = files.length;
+        versions[id] = crypto.createHash('sha256').update(JSON.stringify(files)).digest('hex');
+      }
     }
     return out;
   }
@@ -86,7 +91,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
       if (!e.isFile() || e.name.startsWith('.') || e.name.endsWith('.tmp') || /^desktop\.ini$/i.test(e.name)) continue;
       try {
         const st = await fsp.stat(path.join(dir, e.name));
-        out.push({ name: e.name, size: st.size, t: st.mtimeMs });
+        out.push({ name: e.name, size: st.size, t: st.mtimeMs, changed: st.ctimeMs });
       } catch { /* 그 사이 지워짐 */ }
     }
     return out.sort((a, b) => b.t - a.t);
@@ -118,6 +123,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
       });
       return await serial(async () => {
         checkDir();
+        if (!(await ownerExists(pid))) throw httpError(409, '올리는 동안 원래 항목이 삭제되었습니다.');
         const name = freeName(dir, safeFileName(rawName));
         await fsp.rename(tmp, path.join(dir, name));
         const st = await fsp.stat(path.join(dir, name));
@@ -142,7 +148,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
 
   function streamFile(res, { file, name, st }, download, req, cache) {
     const type = VIEW_MIME[path.extname(name).toLowerCase()];
-    const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
+    const etag = `"${st.size.toString(36)}-${st.mtimeMs}-${st.ctimeMs}"`;
     if (req && req.headers['if-none-match'] === etag) {
       res.writeHead(304, { ETag: etag, 'Cache-Control': cache });
       return res.end();
@@ -166,7 +172,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
   const thumbPending = new Map(), thumbFailed = new Set();
   const thumbQueue = [];
   let thumbRunning = false, thumbTimer = null;
-  const thumbFile = (src, st) => path.join(THUMB_DIR, crypto.createHash('sha1').update(`${path.resolve(src)}|${st.size}|${Math.round(st.mtimeMs)}`).digest('hex').slice(0, 32) + '.jpg');
+  const thumbFile = (src, st) => path.join(THUMB_DIR, crypto.createHash('sha1').update(`${path.resolve(src)}|${st.size}|${st.mtimeMs}|${st.ctimeMs}`).digest('hex').slice(0, 32) + '.jpg');
 
   // page가 없으면 기존의 작은 첫 장 썸네일만 캐시한다. 크게 보는 쪽은
   // 요청한 페이지를 한 번만 렌더링하고 고해상도 임시 파일은 바로 지운다.
@@ -266,7 +272,8 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
     return res.end(bytes);
   }
 
-  async function serveTrashFile(res, source, req, page) {
+  async function serveTrashFile(res, source, req, page, download = false) {
+    if (download) return streamFile(res, source, true, req, 'private, no-store');
     const ext = path.extname(source.name).toLowerCase();
     if (!VIEW_MIME[ext] || (page != null && ext !== '.pdf')) throw httpError(415, '미리보기를 지원하지 않는 형식입니다.');
     if (page != null) return sendPage(res, await renderPage(source, page));
@@ -296,15 +303,12 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
   function openFile(pid, name, reveal) {
     const file = fileOf(pid, name);
     if (!fs.existsSync(file)) throw httpError(404, '없는 파일');
-    if (reveal || RUN_EXT.test(file)) {
-      spawn('explorer.exe', [`/select,"${file}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
-    } else {
-      spawn('explorer.exe', [file], { detached: true, stdio: 'ignore' }).unref();
-    }
+    if (reveal || RUN_EXT.test(file)) return openFolder(file, true);
+    spawn('explorer.exe', [file], { detached: true, stdio: 'ignore' }).unref();
   }
 
   return {
-    specOwner, specFileCounts, filesDir, listFiles,
+    specOwner, ownerExists, specFileCounts, filesDir, listFiles,
     receiveFile, serveFile, serveTrashFile, serveThumb, pdfPage, deleteFile, openFile, pregenThumbs,
   };
 }

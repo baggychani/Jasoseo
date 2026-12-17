@@ -7,10 +7,7 @@ const ICON_PANEL_R = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none
 // 내비 아이콘 (선, currentColor)
 const navSvg = (d) => `<svg class="ni" viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
 const NAV_I = {
-  home: navSvg('<path d="M2.6 7.2 8 2.8l5.4 4.4v6a.9.9 0 0 1-.9.9H9.6V10H6.4v4.1H3.5a.9.9 0 0 1-.9-.9z"/>'),
   mat: navSvg('<rect x="2.5" y="5.3" width="11" height="8.2" rx="1.6"/><path d="M4.3 3.4h7.4M6.2 1.8h3.6M6 8.6h4"/>'),
-  spec: navSvg('<rect x="2.3" y="2.3" width="11.4" height="8.4" rx="1.4"/><path d="M4.8 5h6.4M4.8 7.4h3.4"/><circle cx="10.6" cy="10.6" r="2"/><path d="m9.6 12.4-.5 2.1 1.5-.8 1.5.8-.5-2.1"/>'),
-  search: navSvg('<circle cx="7" cy="7" r="4.4"/><path d="m10.3 10.3 3.3 3.3"/>'),
   trash: navSvg('<path d="M2.6 4.3h10.8M6.3 4.3V2.8h3.4v1.5M3.9 4.3l.7 8.6a1.1 1.1 0 0 0 1.1 1h4.6a1.1 1.1 0 0 0 1.1-1l.7-8.6M6.6 7v4.2M9.4 7v4.2"/>'),
   download: navSvg('<path d="M8 2.3v7.6M4.9 7l3.1 3.1L11.1 7M2.8 11.2v1.3a1.2 1.2 0 0 0 1.2 1.2h8a1.2 1.2 0 0 0 1.2-1.2v-1.3"/>'),
   folder: navSvg('<path d="M2.3 4.8a1.3 1.3 0 0 1 1.3-1.3h2.7l1.4 1.5h4.7a1.3 1.3 0 0 1 1.3 1.3v5.6a1.3 1.3 0 0 1-1.3 1.3H3.6a1.3 1.3 0 0 1-1.3-1.3z"/>'),

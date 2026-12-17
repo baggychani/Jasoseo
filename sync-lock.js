@@ -74,15 +74,19 @@ function createDeviceLock(machine) {
     const other = before && before.id !== machine.id ? before : null;
     if (!force && other?.held && Date.now() - other.at < LOCK_STALE) return { state: 'busy', other };
     const cur = await fingerprint(dir);
+    let filesDigest;
     if (!force && other && !other.held) {
       if (other.hash && cur !== other.hash) return { state: 'waiting', other };
-      if (other.filesHash && other.filesHash !== await storage.attachmentHash(dir)) return { state: 'waiting', other };
+      const actual = await storage.attachmentHashes(dir);
+      filesDigest = actual.filesDigest;
+      if ((other.filesHash && other.filesHash !== actual.filesHash) ||
+          (other.filesDigest && other.filesDigest !== filesDigest)) return { state: 'waiting', other };
     }
     const latest = readLock(dir);
     if (JSON.stringify(before) !== JSON.stringify(latest)) return { state: 'busy', other: latest };
     writeLock({ held: true }, dir, !before);
     requireOwner(dir);
-    return { cur, other, before };
+    return { cur, other, before, filesDigest };
   }
 
   return { readLock, writeLock, requireOwner, claim };

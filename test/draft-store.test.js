@@ -170,3 +170,24 @@ test('종료 시 전송만 접수된 자동 기록은 다음 실행에서 확인
   await next.saveAll();
   assert.equal(db.length, 0);
 });
+
+test('한 문항의 기록 전송이 실패해도 다른 문항 기록은 순서대로 저장한다', async () => {
+  const db = memory(), sent = [];
+  let retry = false;
+  const app = browser(db, 'writer', async (method, route, data) => {
+    if (!retry && route.endsWith('/q')) throw new Error('실패');
+    sent.push(data.content);
+  });
+  await app.leaveCurrent();
+  app.project.questions.push({ id: 'other', content: '두 번째 문항' });
+  app.S.current.qid = 'other';
+  app.S.edited.add('p/other');
+  await app.leaveCurrent();
+  await app.saveAll();
+  assert.deepEqual(sent, ['두 번째 문항']);
+  assert.ok(app.hasPendingWrites());
+  retry = true;
+  await app.saveAll();
+  assert.deepEqual(sent, ['두 번째 문항', '직전']);
+  assert.equal(app.hasPendingWrites(), false);
+});

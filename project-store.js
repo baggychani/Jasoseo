@@ -5,13 +5,13 @@ const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { moveComments } = require('./public/writing');
-const { readJSON, writeJSONAtomic, newId, safeId, httpError, stamp, today } = require('./data-files');
+const { readJSON, writeJSONAtomic, newId, safeId, httpError, stamp, createDailyBackup } = require('./data-files');
 
 const AUTO_SNAPSHOT_GAP_MS = 3 * 60 * 1000;
 
 // 경로와 마지막 기록 캐시의 수명을 일치시킨다. 동기화 폴더를 바꿀 때마다 새 저장소를 만든다.
 // 쓰기 순서와 연동 잠금은 호출하는 서버의 serial()에서 다룬다.
-function createProjectStore({ dirs, log }) {
+function createProjectStore({ dirs, log, daily = createDailyBackup(dirs, log) }) {
   const lastSnapCache = new Map();
 
   // ---------- 스냅샷(수정 기록) ----------
@@ -303,7 +303,7 @@ function createProjectStore({ dirs, log }) {
     }
     await writeJSONAtomic(file, p);
     // 날짜별 백업(그날의 마지막 상태가 남음)
-    await writeJSONAtomic(path.join(dirs.backups, today(), `project-${p.id}.json`), p);
+    await daily.save(file, `project-${p.id}.json`, p);
     return p;
   }
 
@@ -334,8 +334,10 @@ function createProjectStore({ dirs, log }) {
   }
 
   // 번호는 지원서별로 히스토리에 기록해 본문 수정 시각을 바꾸지 않는다.
-  async function recordExport(id) {
-    if (!fs.existsSync(projectFile(id))) throw httpError(404, '없는 지원서');
+  async function recordExport(id, updatedAt) {
+    const current = await readProject(id);
+    if (!current) throw httpError(404, '없는 지원서');
+    if (updatedAt != null && updatedAt !== current.updatedAt) throw httpError(409, '지원서가 변경되었습니다.');
     const file = path.join(dirs.history, id, 'exports.json');
     const { version } = await readJSON(file, { version: 0 });
     if (!Number.isSafeInteger(version) || version < 0 || version >= Number.MAX_SAFE_INTEGER) {

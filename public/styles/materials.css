@@ -1,5 +1,5 @@
 /* ---------- 소재 창고 ---------- */
-.mats { display: grid; grid-template-columns: 340px minmax(0, 1fr); height: 100%; }
+.mats { display: grid; grid-template-columns: clamp(236px, 20vw, 320px) minmax(0, 1fr); height: 100%; }
 .mats-list { border-right: 1px solid var(--border); padding: 24px 16px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .mats-head { display: flex; justify-content: space-between; align-items: center; }
 .mats-head h1 { font-size: 21px; }
@@ -19,8 +19,20 @@
 .mat-form { max-width: 800px; margin: 0 auto; }
 .library-actions {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 22px;
-  position: sticky; top: 0; z-index: 3; background: var(--surface); padding-block: 8px;
+  width: 100%; max-width: 800px; margin-inline: auto; padding-block: 8px;
   border-bottom: 1px solid var(--border);
+}
+/* 초안 작업줄은 입력 영역과 별도 행에 두어, 줄이 바뀌어도 내용을 가리지 않는다. */
+@media (width > 820px) {
+  .mats .mats-detail:has(> .library-actions) {
+    display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);
+    padding-block: 12px 0; overflow: hidden;
+  }
+  .library-actions { margin-bottom: 0; }
+  .library-actions + .mat-form {
+    margin: 0; max-width: none; overflow: auto; scrollbar-gutter: auto;
+    padding: 22px max(4px, (100% - 800px) / 2) var(--page-inset);
+  }
 }
 .library-actions [role="status"] { margin-right: auto; }
 .library-actions a { display: inline-flex; align-items: center; }
@@ -89,7 +101,7 @@
 .ma-front .sk-title { width: 64%; height: 10px; background: var(--text); opacity: .78; }
 .ma-front .sk-meta { width: 38%; margin-bottom: 6px; }
 .ma-row { display: flex; align-items: center; gap: 8px; }
-.ma-row span { flex: none; width: 48px; padding: 2px 0; border-radius: 6px; font-size: 10.5px; font-weight: 700; text-align: center; color: var(--kc); background: var(--kc-soft); }
+.ma-row span { flex: none; width: 48px; padding: 2px 0; border-radius: 6px; font-size: 10.5px; font-weight: 400; text-align: center; color: var(--kc); background: var(--kc-soft); }
 .ma-row .sk { flex: 1; }
 .ma-row.s1 { --kc: var(--accent); --kc-soft: var(--accent-soft); }
 .ma-row.s2 { --kc: var(--sky); --kc-soft: var(--sky-soft); }
@@ -111,6 +123,8 @@
 .ov-stat small { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .ov-stat.hot { border-color: color-mix(in srgb, var(--kc) 35%, var(--border)); background: var(--kc-soft); }
 .ov-stat.hot b { color: var(--kc); }
+.ov-stat .kind-ic { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; background: var(--kc-soft); color: var(--kc); }
+.ov-stat .kind-ic svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .ov-stat.hot .kind-ic { background: var(--surface); }
 .ov-stat.link { color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s, transform .15s, background .15s; }
 .ov-stat.link > div { flex: 1; }
@@ -123,7 +137,7 @@
 .ov-h span { font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .ov-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .ov-tags .chip { padding: 5px 12px; border-radius: 16px; }
-.ov-tags .chip b { margin-left: 3px; font-weight: 600; color: var(--muted); }
+.ov-tags .chip b { margin-left: 3px; color: var(--muted); }
 .mat-unused { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .mat-unused .mcard { padding: 13px 15px; border-radius: 12px; transition: border-color .15s, box-shadow .15s, transform .15s; }
 .mat-unused .mcard:hover { transform: translateY(-1px); box-shadow: var(--shadow); }

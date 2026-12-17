@@ -104,7 +104,14 @@ const TrashPreview = (() => {
       const file = document.createElement('div');
       file.className = 'tr-content';
       article.append(file);
-      showFile(file, { ...item, url: '/api/trash/files/' + encodeURIComponent(item.key) });
+      const url = '/api/trash/files/' + encodeURIComponent(item.key);
+      showFile(file, { ...item, url });
+      const save = document.createElement('a');
+      save.href = url + '?download=1';
+      save.download = item.name;
+      save.className = 'btn small';
+      save.textContent = '원본 파일 저장';
+      file.append(save);
       return;
     }
     const spec = kind === 'spec';

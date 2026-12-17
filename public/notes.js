@@ -265,14 +265,11 @@ function editNote(title, value, passage, commit) {
     if (p !== curProject() || q !== curQuestion()) return toast('문항이 바뀌어 저장을 중단했습니다.', 'error');
     const result = editor.getValue();
     if (passage && !result.text.trim()) { toast('첨삭할 내용을 입력하세요.'); editor.focus(); return; }
-    closeModal();
+    closeModal({ saved: true });
     commit(result);
     markDirty(p);
   };
 }
-window.addEventListener('beforeunload', e => {
-  if ($('#note-dialog[data-changed="true"]')) { e.preventDefault(); e.returnValue = ''; }
-});
 
 function editComment(c) {
   const q = curQuestion();

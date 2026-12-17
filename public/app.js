@@ -87,7 +87,17 @@ async function api(method, url, body) {
     if (r.status === 423 && data?.sync) showSyncWall(data.sync);
     throw err;
   }
-  return r.json();
+  const pending = r.headers.get('X-Jaso-Backup') === 'pending';
+  if (pending !== !!S.backupPending) {
+    S.backupPending = pending;
+    setSaveState(S.saveState);
+    if (pending) toast('원본은 저장됐지만 일일 백업을 다시 시도하고 있습니다.', 'error');
+  }
+  const data = await r.json();
+  if (url.startsWith('/trash') && data?.dataDir === S.dataDir && data.purgedProjects?.length) {
+    aiPurgeChats(data.purgedProjects);
+  }
+  return data;
 }
 
 const store = {
@@ -605,24 +615,84 @@ function selectPassage(ed, start, length) {
 }
 
 // ---------- 모달 ----------
+let modalOpener;
+
 // locked: 바깥 클릭·Esc로 닫히지 않음 (반드시 골라야 하는 창)
 function openModal(html, { wide = false, locked = false, backdropClose = true } = {}) {
+  const opener = document.activeElement;
+  if (opener && $('#app').contains(opener)) modalOpener = { el: opener, hash: location.hash };
   $('#app').inert = true;
-  $('#modal-root').innerHTML = `<div class="modal-back" ${locked || !backdropClose ? '' : 'data-act="modal-back"'}><div class="modal ${wide ? 'wide' : ''} ${locked ? 'locked' : ''}" role="dialog" aria-modal="true">${html}</div></div>`;
-  const first = $('#modal-root input, #modal-root textarea');
-  if (first) setTimeout(() => first.focus(), 20);
+  $('#modal-root').innerHTML = `<div class="modal-back" ${locked || !backdropClose ? '' : 'data-act="modal-back"'}><div class="modal ${wide ? 'wide' : ''} ${locked ? 'locked' : ''}" role="dialog" aria-modal="true" tabindex="-1">${html}</div></div>`;
+  const dialog = $('#modal-root .modal');
+  if (!dialog) return;
+  // 증빙과 연동 화면은 openModal 직후에 내용을 채운다. 편집기 등이 직접 옮긴 포커스는 유지한다.
+  queueMicrotask(() => {
+    if (!dialog.isConnected) return;
+    const title = $('h3, .fm-name', dialog);
+    if (title && !dialog.hasAttribute('aria-labelledby')) {
+      if (!title.id) title.id = 'modal-title';
+      dialog.setAttribute('aria-labelledby', title.id);
+    }
+    if (dialog.contains(document.activeElement)) return;
+    const fields = $$('input:not([type="hidden"]), textarea, select, [contenteditable="true"]', dialog);
+    const first = fields.find(el => !el.disabled && !el.closest('[hidden], [inert]') && el.getClientRects().length);
+    (first || $('[data-act="modal-close"]', dialog) || dialog).focus({ preventScroll: true });
+  });
 }
-function closeModal() {
+
+function editingModal() {
+  const dialog = $('#modal-root .modal');
+  return dialog && $('form[data-form], #note-dialog, spec-extract, .cmp-top', dialog) ? dialog : null;
+}
+
+function modalDiscardMessage() {
+  if ($('#note-dialog')?.dataset.changed) return '수정한 첨삭 메모를 저장하지 않고 닫을까요?';
+  if ($('.compare-modal')?.dataset.edited) return '미리보기에서 선택한 변경을 버리고 닫을까요?';
+  const form = $('#modal-root form[data-form]');
+  if (form && (form.dataset.reordered || $$('input, textarea, select', form).some(el => {
+    if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+    if (el.tagName === 'SELECT') {
+      const initial = [...el.options].findIndex(option => option.defaultSelected);
+      return el.selectedIndex !== Math.max(0, initial);
+    }
+    return el.value !== el.defaultValue;
+  }))) return '입력한 내용을 저장하지 않고 닫을까요?';
+  if ($$('spec-extract .extract-row input[required]').some(el => el.value !== el.defaultValue)) {
+    return '수정한 판독 결과를 적용하지 않고 닫을까요?';
+  }
+  return '';
+}
+
+function closeModal({ saved = false } = {}) {
+  if ($('.compare-modal')?.ariaBusy === 'true' || (!saved && $('#modal-root form[data-form]')?.inert)) return;
+  const message = !saved && modalDiscardMessage();
+  if (message && !confirm(message)) return;
   const note = $('#note-dialog');
-  const compare = $('.compare-modal');
-  if (compare && (compare.ariaBusy === 'true' || (compare.dataset.edited && !confirm('미리보기에서 선택한 변경을 버리고 닫을까요?')))) return;
+  const dialog = $('#modal-root .modal');
+  const opener = modalOpener;
+  modalOpener = null;
   $('#modal-root').innerHTML = '';
   $('#app').inert = false;
-  if (note) {
-    scheduleMarks();
-    queueMicrotask(() => note.dispatchEvent(new Event('note-closed')));
-  }
+  // 저장하면서 본문이 다시 그려진 경우에는 같은 화면에서 유일한 실행 버튼을 찾는다.
+  if (opener) queueMicrotask(() => {
+    if ($('#modal-root').children.length || location.hash !== opener.hash || document.activeElement !== document.body) return;
+    let target = opener.el;
+    if (!target.isConnected && target.dataset.act) {
+      const matches = $$('#app [data-act]').filter(el => el.dataset.act === target.dataset.act);
+      if (matches.length === 1) target = matches[0];
+    }
+    if (target.isConnected) target.focus({ preventScroll: true });
+  });
+  if (note) scheduleMarks();
+  if (dialog) queueMicrotask(() => dialog.dispatchEvent(new CustomEvent('modal-closed', { detail: { saved } })));
 }
+
+window.addEventListener('beforeunload', e => {
+  if ($('#modal-root').children.length && modalDiscardMessage()) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
 
 function fv(form, name) { return form.elements.namedItem(name); }
 
@@ -663,9 +733,12 @@ async function copyText(text) {
     ta.value = text;
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand('copy');
-    ta.remove();
-    toast('복사했습니다');
+    let copied = false;
+    try { copied = document.execCommand('copy'); }
+    catch { /* 브라우저가 대체 복사도 허용하지 않음 */ }
+    finally { ta.remove(); }
+    if (copied) toast('복사했습니다');
+    else toast('복사하지 못했습니다. 원문을 선택해 직접 복사해 주세요.', 'error');
   }
 }
 
@@ -674,23 +747,22 @@ const ACTIONS = {
   'modal-close': () => closeModal(),
   'modal-back': (el, e) => { if (e.target === el) closeModal(); },
   'show-info': () => openModal(`
-    <div class="modal-head"><div><h3>데이터 폴더</h3><p class="sy-sub">${S.sync?.on ? `${esc(S.sync.provider)}에 있어서 다른 컴퓨터와 함께 써요.` : '이 컴퓨터에만 있어요.'}</p></div><button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+    <div class="modal-head"><div><h3>데이터 폴더</h3>${S.sync?.on ? '' : '<p class="sy-sub">이 컴퓨터에만 있어요.</p>'}</div><button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
     <code class="sy-path block">${esc(S.dataDir)}</code>
     <div class="info-grid">
       <div><b>projects/</b><span>지원서별 현재 내용</span></div>
-      <div><b>history/</b><span>문항별 수정 기록 (지우지 않고 계속 쌓임)</span></div>
+      <div><b>history/</b><span>문항별 수정 기록</span></div>
       <div><b>backups/</b><span>날마다 그날 마지막 상태</span></div>
       <div><b>files/</b><span>지원서·자격·스펙별로 넣어 둔 파일</span></div>
-      <div><b>specs.json</b><span>자격·스펙 목록 (자격증 · 어학 · 수상 …)</span></div>
+      <div><b>specs.json</b><span>자격·스펙 목록</span></div>
       <div><b>trash/</b><span>삭제한 지원서·소재·파일</span></div>
     </div>
-    ${S.sync?.on ? `<p class="f-hint">이 컴퓨터에도 최신 사본을 둬요: <code>${esc(S.sync.local)}</code></p>` : ''}
     <div class="modal-foot">
       <button class="btn" data-act="open-data">${NAV_I.folder}폴더 열기</button>
       <span class="grow"></span>
       <button class="btn ${S.sync?.on ? 'ghost' : 'primary'}" data-act="sync">${S.sync?.on ? '기기 연동 설정' : '기기 연동하기'}</button>
     </div>`),
-  'open-data': () => fetch('/api/sync/open-folder', { method: 'POST', body: '{}' }).catch(() => {}),
+  'open-data': () => api('POST', '/sync/open-folder', {}).catch(err => toast(err.message, 'error')),
 
   'theme-toggle': (el) => AppMotion.switchTheme(el, () => {
     S.prefs.theme = S.prefs.theme === 'dark' ? 'light' : 'dark';
@@ -703,11 +775,13 @@ const ACTIONS = {
   'export-project': async () => {
     const p = curProject();
     if (!p) return;
-    const snapshot = structuredClone(p);
-    await saveNow();
+    let snapshot = structuredClone(p);
     let metadata;
     try {
-      metadata = await api('POST', `/projects/${p.id}/exports`, {});
+      await requireSaved();
+      if (p !== curProject()) return;
+      snapshot = structuredClone(p);
+      metadata = await api('POST', `/projects/${p.id}/exports`, { updatedAt: p.updatedAt });
     } catch {
       metadata = { exportedAt: Date.now() };
       toast('번호 없이 임시 사본을 내보냈습니다', 'error');
@@ -733,7 +807,7 @@ const ACTIONS = {
     S.projects = S.projects.filter(x => x.id !== p.id);
     EditorSave.clearDraft(p.id);
     await AppMotion.liftSheet(async () => {
-      if (el.isConnected) closeModal();
+      if (el.isConnected) closeModal({ saved: true });
       if (S.current?.pid !== p.id) return renderNav();
       S.current = null;
       S.fileView = null;
@@ -818,21 +892,26 @@ document.addEventListener('submit', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.defaultPrevented) return;
+  const saveKey = (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyS' || e.key.toLowerCase() === 's');
+  if (saveKey && e.repeat) { e.preventDefault(); return; }
   if (S.route?.view === 'new' && !$('#modal-root').children.length) {
-    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
+    if (saveKey) {
       e.preventDefault();
       toast('마지막 단계에서 ‘지원서 만들기’를 누르면 저장돼요.');
     }
     return;
   }
-  if ($('.compare-modal') && (e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
-    e.preventDefault();
-    $('.compare-modal [data-cmp="save"]:not([hidden],[disabled])')?.click();
-    return;
-  }
-  if ($('#note-dialog') && (e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
-    e.preventDefault();
-    $('#note-dialog').requestSubmit();
+  if ($('#modal-root').children.length) {
+    if (saveKey) {
+      e.preventDefault();
+      const form = $('#note-dialog') || $('#modal-root form[data-form]');
+      if (form && !form.inert) form.requestSubmit();
+      else if ($('.compare-modal')) $('.compare-modal [data-cmp="save"]:not([hidden],[disabled])')?.click();
+      else if ($('spec-extract')) toast('원본을 확인하고 선택한 항목을 적용해 주세요.');
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (!e.repeat && !$('#modal-root .modal.locked')) closeModal();
+    }
     return;
   }
   if (e.key === 'Escape' && $('.tool-more[open]')) {
@@ -852,10 +931,10 @@ document.addEventListener('keydown', (e) => {
     tabs[next].click();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+  if (saveKey) {
     e.preventDefault();
-    if (S.route.view === 'project' && curQuestion() && !$('#modal-root').children.length) EditorSave.checkpoint();
-    else if ($('[data-act="library-save"]') && !$('#modal-root').children.length) $('[data-act="library-save"]').click();
+    if (S.route.view === 'project' && curQuestion()) EditorSave.checkpoint();
+    else if ($('[data-act="library-save"]')) $('[data-act="library-save"]').click();
     else requireSaved().then(() => toast('저장했습니다'), err => toast(err.message, 'error'));
     return;
   }
@@ -864,35 +943,44 @@ document.addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() === 'b') { e.preventDefault(); togglePanel('nav'); return; }
     if (e.key === '\\' || e.code === 'Backslash') { e.preventDefault(); togglePanel('side'); return; }
   }
-  if (e.key === 'Escape') {
-    if ($('#modal-root').children.length) { if (!$('#modal-root .modal.locked')) closeModal(); }
-    else if (document.body.classList.contains('focus')) {
-      document.body.classList.remove('focus');
-      scheduleMarks();
-    }
+  if (e.key === 'Escape' && document.body.classList.contains('focus')) {
+    document.body.classList.remove('focus');
+    scheduleMarks();
   }
 });
 
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', e => {
+  const dialog = editingModal();
+  if (dialog) {
+    closeModal();
+    if (dialog.isConnected) {
+      // 뒤로 가기를 취소해도 입력 중인 창과 현재 지원서가 같은 곳을 가리켜야 한다.
+      history.replaceState(history.state, '', e.oldURL);
+      return;
+    }
+  }
+  route();
+});
 
 // ---------- 시작 ----------
 async function init() {
   applyEditorPrefs();
   try {
     const [projects, mats, specs, info] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/specs/state'), api('GET', '/info')]);
-    if (!info.revision || info.revision < 4) {
+    if (!info.revision || info.revision < 9) {
       $('#main').innerHTML = '<div class="page"><h1>이전 버전의 서버가 실행 중입니다</h1><p>수정 기록과 제출본을 안전하게 보관하려면 자소설 서버를 다시 시작한 뒤 새로고침하세요.</p></div>';
       return;
     }
     S.serverRevision = info.revision;
     S.specs = specs.list;
     S.specVersion = specs.version;
-    SpecFiles.setCounts(specs.files);
+    SpecFiles.setCounts(specs.files, specs.fileVersions);
     S.projects = projects.map(normalizeProject);
     await EditorSave.loadRecoveryDrafts();
     S.materials = mats.list;
     S.matVersion = mats.version;
     S.dataDir = info.dataDir;
+    aiPurgeChats(info.purgedProjects || []);
     LibraryDrafts.load();
     S.sync = info.sync;
     S.trashDays = info.trashDays ?? 30;

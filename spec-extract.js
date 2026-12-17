@@ -70,6 +70,10 @@ function promptFor(kind) {
     'name은 사람 이름이 아니다. 성명, 주민번호, 생년월일, 주소, 연락처, 이메일, 학생번호, 개인 신분증 번호는 어떤 값에도 포함하지 않는다.',
     '번호 칸이 있다면 해당 자격이나 시험에 대해 명시된 번호만 옮긴다. 확인용 발급문서 번호는 제외한다.',
     '날짜는 ' + (monthOnly(kind) ? 'YYYY-MM' : 'YYYY-MM-DD') + ' 형식이다. 발급일을 취득일이나 응시일로 바꾸지 않는다. 만료일을 계산하지 않는다.',
+    ...(kind === 'school' ? [
+      'grade(주전공), major2(복수전공), minor(부전공)는 각각 문서에 명시된 가장 구체적인 학과명이나 전공명만 적는다. 학교·단과대학·상위 학부 이름은 제외한다.',
+      '예를 들어 인문대학 철학과는 철학과, 인문대학 언어학과는 언어학과로 적는다. 학부 자체가 최종 전공명이면 그대로 보존한다. 학과, 전공 같은 접미사를 임의로 덧붙이지 않는다.',
+    ] : []),
     '명확히 확인되지 않는 값은 생략한다. 종류가 다르거나 여러 증빙의 정보가 섞이면 빈 객체 {}를 반환한다.',
   ].join('\n');
 }
@@ -81,10 +85,21 @@ function validDate(value, month) {
   return Number.isFinite(t) && new Date(t).toISOString().startsWith(date);
 }
 
+// 상위 소속과 하위 전공이 함께 인쇄된 학력 증빙만 정리한다.
+// 단독 학부명이나 띄어쓰기가 있는 학과명은 마지막 단어로 줄이지 않는다.
+function schoolMajor(value) {
+  const parts = value.split(/(?:대학교|대학원|대학|학부)(?:\s*[>›/·:：|,\-]\s*|\s+)/u);
+  const last = parts.at(-1).trim();
+  if (parts.length > 1 && /^[가-힣A-Za-z0-9]/.test(last)) return last;
+  const joined = value.match(/^.+(?:대학교|대학원|대학|학부)([가-힣A-Za-z0-9]+(?:학과|전공|학부))$/u);
+  return joined ? joined[1] : value;
+}
+
 function cleanField(key, raw, kind) {
   if (typeof raw !== 'string') return;
-  const value = raw.trim();
-  if (!value || value.length > (key === 'name' || key === 'issuer' ? 120 : 64)) return;
+  const text = raw.trim();
+  if (!text || text.length > (key === 'name' || key === 'issuer' ? 120 : 64)) return;
+  const value = kind === 'school' && ['grade', 'major2', 'minor'].includes(key) ? schoolMajor(text) : text;
   if (/^(?:미상|없음|미기재|알 수 없음|해당 없음|unknown|null|n\/a|[-?]+)$/i.test(value)) return;
   if (/^[=+@-]|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>@]|https?:\/\//iu.test(value)) return;
   if (/주민등록|주민번호|성명|생년월일|연락처|전화번호|휴대폰|주소\s*[:：]/.test(value)) return;

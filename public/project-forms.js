@@ -2,17 +2,36 @@
 
 // 새 지원서와 지원서·문항 설정이 공유하는 입력, 분량 계산, 마감 설정.
 const ProjectForms = (() => {
+  const targets = new WeakMap();
+  function targetOf(form) {
+    const target = targets.get(form);
+    if (!form?.isConnected || form.inert || !target) return;
+    const { p, q, hash } = target;
+    if (curProject() !== p || location.hash !== hash || (q && !p.questions.includes(q))) {
+      toast('지원서나 문항이 변경됐습니다. 설정을 다시 열어 주세요.', 'error');
+      return;
+    }
+    return target;
+  }
+
   // 입력한 내용과 커서 위치를 유지한다. Esc·닫기·취소는 공통 모달이 처리한다.
   function openProjectForm(html, submit) {
     openModal(html, { wide: true, backdropClose: false });
     const form = $('#modal-root form[data-form]');
+    const p = curProject();
+    const q = form.dataset.qid ? p.questions.find(item => item.id === form.dataset.qid) : null;
+    targets.set(form, { p, q, hash: location.hash, position: p.questions.indexOf(q) });
     const backdrop = form.closest('.modal-back');
     backdrop.addEventListener('mousedown', event => {
       if (event.target === backdrop) event.preventDefault();
     });
     form.addEventListener('submit', event => {
       event.preventDefault();
-      submit(form);
+      const target = targetOf(form);
+      if (target) {
+        submit(form, target);
+        saveNow();
+      }
     });
     form.addEventListener('change', ({ target }) => {
       if (target.name === 'unit') syncLimitForm(form);
@@ -155,10 +174,7 @@ const ProjectForms = (() => {
 
     async function remove() {
       if (form.inert || !form.isConnected) return;
-      if (curProject() !== project) {
-        control.reset();
-        return toast('지원서가 바뀌었습니다. 설정을 다시 열어 주세요.', 'error');
-      }
+      if (targetOf(form)?.p !== project) return control.reset();
       form.inert = true;
       try {
         await ACTIONS['project-delete'](control);
@@ -174,19 +190,18 @@ const ProjectForms = (() => {
     control.addEventListener('gc-confirm', remove);
   }
 
-  function saveProjectSettings(form) {
-    const p = curProject();
+  function saveProjectSettings(form, { p }) {
     const fields = readProjectFields(form);
     Object.assign(p, fields, { name: fields.name || p.name });
     if (fv(form, 'applyAll').checked) for (const q of p.questions) q.limit = { ...p.defaultLimit };
     markDirty(p);
-    closeModal();
+    closeModal({ saved: true });
     render();
   }
 
   function openQuestionSettings(qid) {
     const p = curProject();
-    const q = p.questions.find((x) => x.id === qid);
+    const q = p?.questions.find(x => x.id === qid);
     if (!q) return;
     const i = p.questions.indexOf(q);
     openProjectForm(`
@@ -206,15 +221,18 @@ const ProjectForms = (() => {
       </form>`, saveQuestionSettings);
   }
 
-  function saveQuestionSettings(form) {
-    const p = curProject();
-    const q = p.questions.find((x) => x.id === form.dataset.qid);
-    if (!q) return;
+  function saveQuestionSettings(form, { p, q, position }) {
+    const current = p.questions.indexOf(q);
+    if (current < 0 || position < 0 || position >= p.questions.length) return;
+    if (current !== position) {
+      p.questions.splice(current, 1);
+      p.questions.splice(position, 0, q);
+    }
     q.title = fv(form, 'title').value.trim();
     q.prompt = fv(form, 'prompt').value.trim();
     q.limit = readLimit(form);
     markDirty(p);
-    closeModal();
+    closeModal({ saved: true });
     renderProject();
   }
 
@@ -227,28 +245,34 @@ const ProjectForms = (() => {
       p.questions.push(q);
       markDirty(p);
       location.hash = `#/p/${p.id}/${q.id}`;
-      setTimeout(() => openQuestionSettings(q.id), 50);
+      setTimeout(() => {
+        if (curProject() === p && !$('#modal-root').children.length && location.hash === `#/p/${p.id}/${q.id}`) {
+          openQuestionSettings(q.id);
+        }
+      }, 50);
     },
-    'q-move': (el) => {
-      const p = curProject();
-      const qid = el.closest('form').dataset.qid;
-      const i = p.questions.findIndex((x) => x.id === qid);
-      const j = i + Number(el.dataset.d);
-      if (j < 0 || j >= p.questions.length) return;
-      [p.questions[i], p.questions[j]] = [p.questions[j], p.questions[i]];
-      markDirty(p);
-      renderProject();
-      openQuestionSettings(qid);
+    'q-move': el => {
+      const form = el.closest('form'), target = targetOf(form);
+      if (!target?.q) return;
+      const next = target.position + Number(el.dataset.d);
+      const last = target.p.questions.length - 1;
+      if (!Number.isInteger(next) || next < 0 || next > last) return;
+      // 위치도 다른 양식 값처럼 저장 전까지 임시 보관한다.
+      target.position = next;
+      if (next === target.p.questions.indexOf(target.q)) delete form.dataset.reordered;
+      else form.dataset.reordered = 'true';
+      $('h3', form).textContent = (next + 1) + '번 문항 설정';
+      $('[data-d="-1"]', form).disabled = next === 0;
+      $('[data-d="1"]', form).disabled = next === last;
     },
-    'q-delete': (el) => {
-      const p = curProject();
-      const qid = el.closest('form').dataset.qid;
-      const q = p.questions.find((x) => x.id === qid);
-      if (!q) return;
+    'q-delete': el => {
+      const target = targetOf(el.closest('form'));
+      if (!target?.q) return;
+      const { p, q: { id: qid } } = target;
       S.edited.delete(`${p.id}/${qid}`);
       p.questions = p.questions.filter((x) => x.id !== qid);
       markDirty(p);
-      closeModal();
+      closeModal({ saved: true });
       S.current = { pid: p.id, qid: null };
       location.hash = `#/p/${p.id}`;
       if (S.route.qid !== qid) renderProject();

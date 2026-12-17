@@ -6,6 +6,7 @@ const vm = require('node:vm');
 
 test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절은 문항별로 유지한다', async () => {
   const storage = new Map(), pending = [], events = {};
+  storage.del = key => storage.delete(key);
   const ta = { style: {}, classList: { contains: () => true } };
   const send = { dataset: { ai: 'send' }, setAttribute() {}, closest: () => send };
   const selection = { querySelector: () => ({}) };
@@ -22,12 +23,13 @@ test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절�
     ACTIONS: {}, deleteButton: () => '',
     Event, window: { addEventListener() {}, dispatchEvent() {} }, document: { addEventListener(k, fn) { events[k] = fn; } },
     $: s => nodes[s.replace(/^#tab-body /, '')], esc: String, curProject: () => p, curQuestion: () => q,
-    S: { prefs: {} }, store: storage, fetch: async () => ({ ok: false }), AbortController,
+    S: { prefs: {}, dataDir: 'demo' }, store: storage, fetch: async () => ({ ok: false }), AbortController,
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
   });
   vm.runInContext(fs.readFileSync(require.resolve('../public/ai.js'), 'utf8'), page);
   await new Promise(resolve => setImmediate(resolve));
   vm.runInContext('AI.connected = true; AI.models = [];', page);
+  const instructions = page.aiInstructions;
   page.aiInstructions = (p, q) => p.id + q.id;
   page.aiStream = (request, write, signal) => new Promise(done => pending.push({ request, write, signal, done }));
   function open(project, i = 0) {
@@ -64,7 +66,7 @@ test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절�
   pending[0].done();
   await first;
   assert.equal(send.title, '멈추기');
-  assert.equal(storage.get('ai-chat:A').length, 1);
+  assert.equal(storage.get('ai-chat:demo:A').length, 1);
   open(a);
   pending[1].write('다른 답변');
   pending[1].done();
@@ -73,5 +75,31 @@ test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절�
   open(b);
   assert.match(log.innerHTML, /다른 답변/);
   assert.equal(send.title, '보내기');
-  assert.equal(storage.get('ai-chat:B')[1].text, '다른 답변');
+  assert.equal(storage.get('ai-chat:demo:B')[1].text, '다른 답변');
+
+  page.aiInstructions = instructions;
+  const session = page.aiSession(b);
+  session.scope = 'current';
+  b.memo = '비공개 메모';
+  b.questions[1].content = '다른 문항의 비공개 본문';
+  const narrow = page.aiSend('지금 문항');
+  const payload = JSON.stringify(pending[2].request);
+  assert.match(payload, /B1/);
+  assert.doesNotMatch(payload, /비공개|다른 답변|다른 질문/);
+  pending[2].done();
+  await narrow;
+  session.scope = 'prompt';
+  const only = page.aiSend('그냥 질문');
+  assert.doesNotMatch(JSON.stringify(pending[3].request), /B1|지금 문항|보던 문항|비공개/);
+  page.S.dataDir = 'copy';
+  assert.equal(page.aiSession(b).msgs.length, 0);
+  storage.set('ai-chat:copy:B', [{ role: 'user', text: '별도 폴더' }]);
+  page.S.dataDir = 'demo';
+  page.aiPurgeChats(['B']);
+  assert.ok(pending[3].signal.aborted);
+  pending[3].done();
+  await only;
+  assert.equal(storage.has('ai-chat:demo:B'), false);
+  assert.ok(storage.has('ai-chat:demo:A'));
+  assert.ok(storage.has('ai-chat:copy:B'));
 });

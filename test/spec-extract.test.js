@@ -43,6 +43,26 @@ test('종류별 반환 필드를 제한하고 날짜와 만료일을 임의로 �
   }
 });
 
+test('학력만 상위 소속을 빼고 실제 전공명이 학부인 경우 보존한다', async () => {
+  const extract = fields => extractSpec({ kind: 'school', images: [png] }, answer(fields)).then(r => r.fields);
+  assert.deepEqual(await extract({ name: '가상대학교', grade: '인문대학 철학과', major2: '인문대학 언어학과', minor: '사회과학대학 > 사회학과' }),
+    { name: '가상대학교', grade: '철학과', major2: '언어학과', minor: '사회학과' });
+  assert.deepEqual(await extract({ grade: '컴퓨터공학부', major2: '공과대학 / 건축학부 건축학전공', minor: '인문대학철학과' }),
+    { grade: '컴퓨터공학부', major2: '건축학전공', minor: '철학과' });
+  assert.deepEqual(await extract({ grade: '사회과학대학 국제 지역학과', major2: '공과대학 전기전자공학부' }),
+    { grade: '국제 지역학과', major2: '전기전자공학부' });
+  const result = await extractSpec({ kind: 'activity', images: [png] }, answer({ grade: '인문대학 학생회장' }));
+  assert.equal(result.fields.grade, '인문대학 학생회장');
+});
+
+test('학력 판독 지침에 최하위 전공 구분을 명시한다', async () => {
+  await extractSpec({ kind: 'school', images: [png] }, async ({ instructions }) => {
+    assert.match(instructions, /단과대학/);
+    assert.match(instructions, /학부 자체/);
+    return { text: '{"grade":"철학과"}' };
+  });
+});
+
 test('개인 식별 정보, 잘못된 날짜, HTML·수식, 빈 응답은 자동 채움에서 제외한다', async () => {
   for (const data of [
     { number: '000000-0000000', grade: '010-0000-0000', name: 'name@example.org', issuer: '성명: 예시' },

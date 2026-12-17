@@ -19,15 +19,16 @@ const { renderHome, renderNav } = (() => {
 
   // 두 메뉴는 순서와 현재 화면을 공유하고, 접었을 때만 축약 이름을 쓴다.
   const navItems = [
-    { view: 'home', label: '홈', icon: NAV_I.home },
-    { view: 'specs', label: '자격·스펙', short: '스펙', icon: NAV_I.spec, count: true },
-    { view: 'materials', label: '소재 창고', short: '소재', icon: NAV_I.mat, count: true },
-    { view: 'search', label: '답변 검색', short: '검색', icon: NAV_I.search },
-    { view: 'trash', label: '휴지통', icon: NAV_I.trash },
+    { view: 'home', label: '홈' },
+    { view: 'specs', label: '자격·스펙', short: '스펙', count: true },
+    { view: 'materials', label: '소재 창고', short: '소재', count: true },
+    { view: 'search', label: '답변 검색', short: '검색', angle: '16' },
+    { view: 'trash', label: '휴지통' },
   ];
 
   function navLinks(compact) {
-    return navItems.map(({ view, label, short, icon, count }) => {
+    return navItems.map(({ view, label, short, count, angle = '07' }) => {
+      const icon = `<img class="nav-icon" src="/${view}-${angle}.png" alt="" draggable="false">`;
       const href = view === 'home' ? '#/' : '#/' + view;
       const active = S.route.view === view ? 'active' : '';
       const amount = count && !compact ? `<span class="count">${liveItems(view).length}</span>` : '';
@@ -58,7 +59,7 @@ const { renderHome, renderNav } = (() => {
           const dd = p.status === 'writing' ? dday(p.deadline) : null;
           return `<a href="#/p/${p.id}" class="navproj ${S.route.pid === p.id ? 'active' : ''} ${p.status !== 'writing' ? 'inactive' : ''} ${p.pinned ? 'pinned' : ''}">
             <span class="np-name">${p.pinned ? PIN_SVG : ''}${esc(p.name)}</span>
-            ${dd ? `<span class="dd ${dd.cls}">${dd.label}</span>` : p.status !== 'writing' ? statusPill(p.status, 'np-st') : ''}
+            ${dd ? `<span class="dd ${dd.cls}">${dd.label}</span>` : statusPill(p.status, 'np-st')}
             ${pinBtn(p)}
           </a>`;
         }).join('') || '<p class="nav-empty">아직 지원서가 없습니다.</p>'}
@@ -158,17 +159,17 @@ const { renderHome, renderNav } = (() => {
 
   // 똑바로 선 압정 (머리 · 몸통 · 바늘)
   const PIN_SVG = '<svg class="pin-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 1.2h6v1.4l-1.1.8v3.2l2.4 2.3v1.4H3.7V8.9l2.4-2.3V3.4L5 2.6z"/><path d="M7.35 10.3h1.3v4.1L8 15.4l-.65-1z"/></svg>';
-  // 상태 배지: 색을 못 가려도 알 수 있게 모양(아이콘)과 채움 정도를 다르게
+  // 지원서 이름 옆에는 그림만, 홈 카드에는 상태 이름도 표시한다.
   const ST_ICON = {
-    writing: '<path d="M10.8 2.6l2.6 2.6-7.6 7.6-3.3.7.7-3.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
-    submitted: '<path d="M2.5 8 13.5 2.8 10.6 13.4 7.6 9.2zM7.6 9.2l5.9-6.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
-    passed: '<path d="M3 8.4l3.2 3.2L13 4.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
-    failed: '<path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
-    hold: '<path d="M5.5 3.5v9M10.5 3.5v9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+    writing: 'pencil-04',
+    submitted: 'plane-11',
+    passed: 'check-05',
+    failed: 'cross-05',
+    hold: 'pause-05',
   };
-  // 왼쪽 목록(np-st)은 아이콘만, 이름은 마우스를 올리면
   function statusPill(status, cls = 'pstatus') {
-    const icon = `<svg class="ps-i" viewBox="0 0 16 16" aria-hidden="true">${ST_ICON[status] || ''}</svg>`;
+    if (!Object.hasOwn(ST_ICON, status)) return '';
+    const icon = `<img class="ps-i" src="/${ST_ICON[status]}.png" alt="" draggable="false">`;
     if (cls === 'np-st') return `<span class="np-st ps-${status}" title="${P_STATUS[status]}" role="img" aria-label="${P_STATUS[status]}">${icon}</span>`;
     return `<span class="${cls} ps-${status}">${icon}${P_STATUS[status]}</span>`;
   }

@@ -32,6 +32,28 @@ async function writeJSONAtomic(file, data) {
   }
 }
 
+// 원본 커밋 뒤의 일일 사본은 독립적으로 재시도한다. 재시도 때는 최신 원본을 다시 읽는다.
+function createDailyBackup(dirs, log) {
+  const pending = new Map();
+  async function save(source, name, value) {
+    try {
+      await writeJSONAtomic(path.join(dirs.backups, today(), name), value);
+      pending.delete(name);
+    } catch (error) {
+      if (!pending.has(name)) log('일일 백업 재시도 예정', name, error.code);
+      pending.set(name, source);
+    }
+  }
+  async function retry() {
+    for (const [name, file] of [...pending]) {
+      const value = await readJSON(file, null);
+      if (value === null) pending.delete(name);
+      else await save(file, name, value);
+    }
+  }
+  return { save, retry, get waiting() { return pending.size > 0; } };
+}
+
 function today() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
@@ -58,4 +80,4 @@ function httpError(status, message) {
   return e;
 }
 
-module.exports = { readJSON, writeJSONAtomic, today, stamp, ID_RE, safeId, newId, httpError };
+module.exports = { createDailyBackup, readJSON, writeJSONAtomic, today, stamp, ID_RE, safeId, newId, httpError };

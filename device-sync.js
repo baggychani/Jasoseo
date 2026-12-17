@@ -87,17 +87,18 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     session.held = true;
     session.state = 'ok';
     session.lastActive = Date.now();
-    if (session.myHash && result.cur !== session.myHash) session.fresh = true;
+    if (session.myHash && (result.cur !== session.myHash ||
+        (result.filesDigest && result.filesDigest !== session.myFiles))) session.fresh = true;
     log('sync: 잡음');
     return null;
   }
 
   async function dropLock() {
     const hash = await fingerprint(currentDir());
-    const filesHash = await storage.attachmentHash(currentDir());
+    const { filesHash, filesDigest } = await storage.attachmentHashes(currentDir());
     requireOwner(currentDir());
-    writeLock({ held: false, hash, filesHash }, currentDir());
-    Object.assign(session, { held: false, state: 'idle', myHash: hash });
+    writeLock({ held: false, hash, filesHash, filesDigest }, currentDir());
+    Object.assign(session, { held: false, state: 'idle', myHash: hash, myFiles: filesDigest });
   }
 
   let releasing = null;

@@ -68,7 +68,10 @@
       <path class="tick" d="M-9 0L-3 6L9 -7" stroke-width="3"/>`;
     const text = svg.querySelector('#sheet text');
     text.textContent = caption;
-    if (caption.length > 6) text.setAttribute('font-size', 17);
+    if (caption === '휴지통 비우기') {
+      move(svg.querySelector('#sheet > g'), 'translate(25 27)');
+      text.setAttribute('x', 96);
+    } else if (caption.length > 6) text.setAttribute('font-size', 17);
     const paper = svg.querySelector('#intact rect');
     const cutter = svg.querySelector('.cutter');
     const tick = svg.querySelector('.tick');
@@ -314,7 +317,7 @@
           background:var(--gc-surface,white); color:var(--gc-danger,#ba1424);
           border:1px solid var(--gc-edge,var(--gc-fill,#ed3645)); border-radius:8px;
           cursor:pointer; display:grid; position:relative; overflow:hidden; width:100%; height:100%;
-          padding:0; font:inherit; font-weight:750;
+          padding:0; font:inherit; font-size:var(--gc-text-size,inherit); font-weight:var(--gc-weight,750);
           user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; touch-action:none;
           -webkit-tap-highlight-color:transparent;
         }
@@ -334,9 +337,9 @@
           pointer-events:none; overflow:visible; stroke-linecap:round; stroke-linejoin:round;
         }
         .drawn .art {display:block}
-        .art text {font-family:inherit; font-weight:750}
+        .art text {font-family:inherit; font-weight:var(--gc-weight,750)}
         .halves {color:color-mix(in srgb, var(--gc-text,#10121a) var(--contrast,0%), currentColor)}
-        .halves text {font-size:20px;text-anchor:middle;dominant-baseline:central;fill:currentColor}
+        .halves text {font-size:var(--gc-label-size,20px);text-anchor:middle;dominant-baseline:central;fill:currentColor}
         .halves > path {fill:var(--tint);stroke:var(--ink);stroke-width:1.6}
         .threads circle {fill:currentColor}
         .snap,.threads path,.seam {fill:none;stroke:currentColor;stroke-width:1.6}

@@ -7,7 +7,7 @@ const { renderSearch } = (() => {
     $('#main').innerHTML = `
     <div class="page search">
       <header class="page-head"><div><h1>답변 검색</h1></div></header>
-      <input id="search-input" class="big-input" type="search" placeholder="예) 리더십, 봉사, 갈등" value="${esc(S.searchQuery)}" autofocus>
+      <input id="search-input" class="big-input" type="search" aria-label="답변 검색, 여러 단어는 쉼표나 공백으로 구분" placeholder="예) 리더십, 봉사, 갈등" value="${esc(S.searchQuery)}" autofocus>
       <div id="search-results"></div>
     </div>`;
     $('#search-input').addEventListener('input', e => {
@@ -21,7 +21,7 @@ const { renderSearch } = (() => {
   function renderSearchResults() {
     const el = $('#search-results');
     if (!el) return;
-    const words = S.searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = [...new Set(S.searchQuery.toLowerCase().split(/[\s,，、]+/u).filter(Boolean))];
     if (!words.length) {
       el.replaceChildren();
       return;

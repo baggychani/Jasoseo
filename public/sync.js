@@ -47,7 +47,7 @@ function syncCardHTML() {
   const s = S.sync;
   if (!s || !s.on) {
     // 연결 전: '연결 안 됨' 표시 (아래 '저장됨'은 이 컴퓨터에만 저장됐다는 뜻)
-    return `<button class="sync-card off" data-act="sync" title="아직 연결 안 됨 · 이 컴퓨터에만 저장돼요.\n눌러서 노트북 등 다른 컴퓨터와 연결하기">
+    return `<button class="sync-card off" data-act="sync" title="아직 연결 안 됨 · 이 컴퓨터에만 저장돼요.\n눌러서 다른 컴퓨터와 연결하기">
       <span class="sc-ic">${SY_I.sync}</span>
       <span class="sc-text"><span class="sc-name">기기 연동<span class="sc-off">연결 안 됨</span></span><span class="save-ind"></span></span>
     </button>`;
@@ -103,7 +103,7 @@ async function openSyncModal() {
       g ? { ...g, act: 'connect' } : { kind: 'gdrive', label: 'Google Drive', path: null, act: 'install' },
       ...cands.filter((c) => c !== g).map((c) => ({ ...c, act: 'connect' })),
     ];
-    box.innerHTML = `${head('기기 연동', '노트북 같은 다른 컴퓨터에서도 같은 자소서를 이어서 써요.')}
+    box.innerHTML = `${head('기기 연동', '다른 컴퓨터에서도 같은 자소서를 이어서 써요.')}
       <div class="sy-list">${rows.map((c, i) => `
         <div class="sy-row">
           <span class="sy-svc k-${c.kind}">${c.kind === 'gdrive' ? DRIVE_LOGO : SY_I.cloud}</span>
@@ -148,7 +148,7 @@ async function openSyncModal() {
     box.innerHTML = `${head(`${esc(provider)}에 연결`, `<code class="sy-path">${esc(pv.target)}</code>`, c.kind === 'gdrive' || provider === 'Google Drive')}
       ${sumRow('폴더', pv.there)}
       ${sumRow('이 컴퓨터', pv.here)}
-      <p class="sy-note">${there ? '나중에 연결하는 컴퓨터(노트북 등)라면 <b>폴더 데이터 쓰기</b>를 고르세요. ' : ''}바뀌는 쪽 데이터는 프로그램 폴더의 <code>data-backups</code>에 보관해요.</p>
+      <p class="sy-note">${there ? '나중에 연결하는 컴퓨터라면 <b>폴더 데이터 쓰기</b>를 고르세요. ' : ''}바뀌는 쪽 데이터는 프로그램 폴더의 <code>data-backups</code>에 보관해요.</p>
       <p class="sy-err" hidden></p>
       <div class="sy-foot">
         <button class="btn ghost" data-back>뒤로</button><span class="sp"></span>
@@ -172,7 +172,6 @@ async function openSyncModal() {
     const title = missing ? '동기화 폴더를 찾을 수 없어요' : `${esc(s.provider)} 연동됨`;
     box.innerHTML = `${head(title, `<code class="sy-path">${esc(s.dir)}</code>`, drive)}
       <div class="sy-kv"><span class="sy-k">이 컴퓨터</span><span class="sy-v">${esc(s.me)}${s.held ? ' <span class="sy-tag ok">지금 쓰는 중</span>' : ''}</span></div>
-      <div class="sy-kv"><span class="sy-k">쓰는 방식</span><span class="sy-v">한 번에 한 컴퓨터에서 써요.<br><small>앱 창을 닫거나 10분 동안 쓰지 않으면 다른 컴퓨터에서 바로 열려요.</small></span></div>
       <div class="sy-kv"><span class="sy-k">이 컴퓨터 사본</span><span class="sy-v"><code class="sy-path">${esc(s.local)}</code><br><small>${s.mirrorAt ? '마지막 사본 확인 · ' + esc(fmtTime(s.mirrorAt)) : '첨부파일까지 복사한 다음 사본을 교체해요.'}</small></span></div>
       ${s.mirrorError ? `<p class="sy-warn"><b>이 컴퓨터의 사본을 갱신하지 못했어요.</b><br>${esc(s.mirrorError)}</p>` : ''}
       ${s.conflicts?.length ? `<p class="sy-warn"><b>충돌 사본이 있어요</b> · ${s.conflicts.map(esc).join(', ')}<br>두 컴퓨터에서 동시에 고쳤을 수 있어요. 폴더를 열어 확인해 주세요.</p>` : ''}
@@ -236,10 +235,10 @@ let syReloading = false;
 async function reloadAfterSave() {
   if (syReloading) return;
   syReloading = true;
-  const note = $('#note-dialog');
-  if (note) {
+  const dialog = editingModal();
+  if (dialog) {
     hideSyncWall();
-    note.addEventListener('note-closed', () => {
+    dialog.addEventListener('modal-closed', () => {
       syReloading = false;
       reloadAfterSave();
     }, { once: true });

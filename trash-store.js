@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const { readJSON, writeJSONAtomic, ID_RE, safeId, httpError } = require('./data-files');
+const { isDeepStrictEqual } = require('node:util');
 const { SPEC_OWNER, freeName, safeFileName } = require('./attachment-store');
 
 // ---------- 휴지통 ----------
@@ -19,7 +20,7 @@ const stampTime = (s) => Date.parse(s.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/,
 const TRASH_KIND = { material: 'materials', spec: 'specs' }; // 휴지통 항목 종류 → 목록
 
 
-function createTrashStore({ root, dirs, projectStore, lists, filesDir, log }) {
+function createTrashStore({ root, dirs, projectStore, lists, filesDir, ownerExists, log }) {
   const { readList, readTrashList, writeTrashList, trashKey } = lists;
   const { projectFile } = projectStore;
   const settingsFile = path.join(root, 'settings.json');
@@ -28,8 +29,20 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, log }) {
     return { trashDays: 30, ...(await readJSON(settingsFile, {})) };
   }
 
-  async function setTrashDays(days) {
-    await writeJSONAtomic(settingsFile, { ...(await readSettings()), trashDays: days });
+  async function setTrashDays(days, confirmation) {
+    const settings = await readSettings();
+    const previous = settings.trashDays;
+    if (days > 0 && (!previous || days < previous)) {
+      const t = await listTrash();
+      const cutoff = Date.now() - days * 86400000;
+      const count = Object.values(t).flat().filter(item => item.deletedAt < cutoff).length;
+      if (confirmation?.days !== days || confirmation.previous !== previous || confirmation.count !== count) {
+        const error = httpError(409, '보관 기간 단축을 확인해 주세요.');
+        error.data = { retention: { previous, days, count } };
+        throw error;
+      }
+    }
+    await writeJSONAtomic(settingsFile, { ...settings, trashDays: days });
   }
 
   async function listTrash() {
@@ -82,6 +95,8 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, log }) {
     return { file, name: match[3], st };
   }
 
+  // 이 서버에서 실제 영구 삭제에 성공한 ID만 같은 보관함의 브라우저에 알린다.
+  const purgedProjects = new Set();
   // 하나 완전히 지우기
   async function purgeItem(kind, key) {
     key = String(key || '');
@@ -93,6 +108,7 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, log }) {
       if (!fs.existsSync(projectFile(m[1]))) {
         await fsp.rm(path.join(dirs.history, safeId(m[1])), { recursive: true, force: true });
         await fsp.rm(filesDir(m[1]), { recursive: true, force: true });
+        purgedProjects.add(m[1]);
       }
     } else if (kind === 'file') {
       if (!TRASH_FILE_RE.test(key) || key !== path.basename(key)) throw httpError(400, '잘못된 항목');
@@ -128,6 +144,7 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, log }) {
       const m = key.match(TRASH_FILE_RE);
       const src = path.join(dirs.trash, 'files', path.basename(key));
       if (!m || !fs.existsSync(src)) throw httpError(404, '휴지통에 없는 항목');
+      if (!await ownerExists(m[1])) throw httpError(409, '원래 지원서나 스펙을 먼저 복구해 주세요. 원본이 없으면 미리보기에서 파일을 저장해 주세요.');
       const dir = filesDir(m[1]);
       await fsp.mkdir(dir, { recursive: true });
       const name = freeName(dir, safeFileName(m[3]));
@@ -136,13 +153,25 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, log }) {
       return { pid: m[1], name };
     }
     if (TRASH_KIND[kind]) {
-      // 화면이 목록에 다시 넣고 저장함. 여기서는 휴지통에서만 뺌
       const k = TRASH_KIND[kind];
       const list = await readTrashList(k);
-      const x = list.find((y) => trashKey(k, y) === key);
-      if (!x) throw httpError(404, '휴지통에 없는 항목');
-      await writeTrashList(k, list.filter((y) => y !== x));
-      return { [kind]: x[kind] };
+      const x = list.find(y => trashKey(k, y) === key);
+      const state = await lists.readListState(k);
+      const id = x?.[kind].id ?? key.match(/^\d+-(.+)$/)?.[1];
+      const existing = state.list.find(item => item.id === id);
+      if (!x && !existing) throw httpError(404, '휴지통에 없는 항목');
+      if (existing && x && !isDeepStrictEqual(existing, x[kind])) {
+        throw httpError(409, '같은 ID의 다른 내용이 있어 휴지통에 보관했습니다.');
+      }
+      // 한 번에 한 요청만 처리한다. 목록 저장 후 정리가 실패해도 재시도 시 중복되지 않는다.
+      const restored = existing || x[kind];
+      let version = state.version;
+      if (!existing) {
+        const saved = await lists.saveList(k, { base: state.version, list: [restored, ...state.list] });
+        version = saved.version;
+      }
+      if (x) await writeTrashList(k, list.filter(y => y !== x));
+      return { [kind]: restored, previousVersion: state.version, version };
     }
     throw httpError(400, '잘못된 종류');
   }
@@ -207,7 +236,7 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, log }) {
     return n;
   }
 
-  return { readSettings, setTrashDays, listTrash, previewProject, previewFile, purgeTrash, purgeItem, purgeItems, restoreItem, restoreItems };
+  return { readSettings, setTrashDays, purgedProjects, listTrash, previewProject, previewFile, purgeTrash, purgeItem, purgeItems, restoreItem, restoreItems };
 }
 
 module.exports = { createTrashStore };

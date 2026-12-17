@@ -64,7 +64,7 @@
 .np-list .np-number { width: auto; height: auto; font-size: 13px; color: var(--ink); background: transparent; }
 .np-list b { font-size: 15px; font-weight: 650; }
 .np-list p { white-space: pre-line; margin: 5px 0 0; font-size: 13px; line-height: 1.65; color: var(--text-2); }
-.np-amount { align-self: start; color: var(--ink); background: var(--soft); border-radius: 6px; font-weight: 600; font-size: 12px; padding: 4px 8px; }
+.np-amount { align-self: start; color: var(--ink); background: var(--soft); border-radius: 6px; font-weight: 400; font-size: 12px; padding: 4px 8px; }
 .np-amount.pending { color: var(--text-2); background: var(--sunken); }
 .np-results li { grid-template-columns: auto minmax(0, 1fr); padding-right: 12px; }
 .np-results .np-amount { grid-column: 2; justify-self: start; margin-top: 2px; }
