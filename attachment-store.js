@@ -249,6 +249,46 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
     }
   }
 
+  // 지운 PDF의 미리보기 그림은 이름(경로·크기·시각의 해시)으로 원본을 다시 찾을 수 없어 캐시에 계속 남는다.
+  // 영구 삭제 뒤와 서버 시작 때, 지금 데이터 폴더에 있는 PDF의 그림만 남기고 나머지를 지운다.
+  // 데이터 폴더를 읽지 못하면(드라이브가 아직 안 붙음 등) 아무것도 지우지 않는다.
+  let thumbSweep = null;
+  function cleanThumbs() {
+    if (!thumbSweep) thumbSweep = sweepThumbs().finally(() => { thumbSweep = null; });
+    return thumbSweep;
+  }
+  async function sweepThumbs() {
+    const root = getDirs().files;
+    let owners;
+    try { owners = await fsp.readdir(root, { withFileTypes: true }); } catch { return 0; }
+    const keep = new Set();
+    for (const o of owners) {
+      if (!o.isDirectory()) continue;
+      let files;
+      try { files = await listFiles(o.name); } catch { return 0; } // 일부를 못 읽으면 지우지 않음
+      for (const f of files) {
+        if (!/\.pdf$/i.test(f.name)) continue;
+        try { keep.add(path.basename(thumbFile(path.join(root, o.name, f.name), await fsp.stat(path.join(root, o.name, f.name))))); }
+        catch { /* 그 사이 지워짐 */ }
+      }
+    }
+    if (getDirs().files !== root) return 0; // 기기 연동으로 데이터 폴더가 바뀜
+    let names;
+    try { names = await fsp.readdir(THUMB_DIR); } catch { return 0; }
+    const busy = thumbRunning || thumbQueue.length > 0;
+    const inUse = new Set([...thumbPending.keys()].map((k) => path.basename(k.split('#')[0])));
+    let removed = 0;
+    for (const name of names) {
+      // page-*.jpg, jobs-*.json, *.tmp는 렌더링 중 임시 파일 → 작업이 없을 때만 정리
+      const temp = name.startsWith('page-') || name.startsWith('jobs-') || name.endsWith('.tmp');
+      if (temp ? busy : (!name.endsWith('.jpg') || keep.has(name) || inUse.has(name))) continue;
+      try { await fsp.unlink(path.join(THUMB_DIR, name)); removed++; } catch { /* 이미 없음·사용 중 */ }
+      if (!temp) thumbFailed.delete(path.join(THUMB_DIR, name));
+    }
+    if (removed) log(`미리보기 캐시 정리: ${removed}개`);
+    return removed;
+  }
+
   async function pdfSource(pid, name) {
     const file = fileOf(pid, name);
     if (!/\.pdf$/i.test(name)) throw httpError(404, '미리보기 없음');
@@ -309,7 +349,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
 
   return {
     specOwner, ownerExists, specFileCounts, filesDir, listFiles,
-    receiveFile, serveFile, serveTrashFile, serveThumb, pdfPage, deleteFile, openFile, pregenThumbs,
+    receiveFile, serveFile, serveTrashFile, serveThumb, pdfPage, deleteFile, openFile, pregenThumbs, cleanThumbs,
   };
 }
 

@@ -93,6 +93,8 @@ const attachments = createAttachmentStore({
   readSpecs: () => stores.lists.readList('specs'), serial, log,
 });
 stores = openStores(FIXED_DATA || CONFIG.dataDir || LOCAL_DATA);
+// 미리보기 캐시 정리는 응답을 늦추거나 실패시키지 않는다.
+const cleanThumbs = () => attachments.cleanThumbs().catch((e) => log('미리보기 캐시 정리 실패', e.message));
 
 setInterval(() => {
   if (!stores.daily.waiting || !sync.writable) return;
@@ -102,7 +104,7 @@ setInterval(() => {
 // 6시간마다 휴지통 보관 기간 확인. 기기 연동 중에는 이 컴퓨터가 사용 중일 때만 실행한다.
 setInterval(() => {
   if (!sync.writable) return;
-  serial(() => stores.trash.purgeTrash()).catch((e) => log('휴지통 정리 실패', e.message));
+  serial(() => stores.trash.purgeTrash()).then((n) => { if (n) cleanThumbs(); }).catch((e) => log('휴지통 정리 실패', e.message));
 }, 6 * 60 * 60 * 1000).unref();
 
 // ---------- 기기 연동과 Windows 폴더 선택 ----------
@@ -294,16 +296,16 @@ async function api(req, res, pathname, query) {
       return attachments.serveTrashFile(res, source, req, r === 'thumb' ? query.get('page') || '1' : null, r === 'files' && query.get('download') === '1');
     }
     if (r === '' && m === 'GET') {
-      await serial(() => trash.purgeTrash());
+      if (await serial(() => trash.purgeTrash())) cleanThumbs();
       return result({ ...(await trash.listTrash()), days: (await trash.readSettings()).trashDays });
     }
     if (m === 'POST' || m === 'PUT') {
       const body = await readBody(req);
       if (r === 'restore') return send(res, 200, await serial(() => trash.restoreItem(body.kind, body.key)));
       if (r === 'restore-batch') return send(res, 200, await serial(() => trash.restoreItems(body.items)));
-      if (r === 'purge') { await serial(() => trash.purgeItem(body.kind, body.key)); return result({ ok: true }); }
-      if (r === 'purge-batch') return result(await serial(() => trash.purgeItems(body.items)));
-      if (r === 'empty') return result({ removed: await serial(() => trash.purgeTrash(true)) });
+      if (r === 'purge') { await serial(() => trash.purgeItem(body.kind, body.key)); await cleanThumbs(); return result({ ok: true }); }
+      if (r === 'purge-batch') { const out = await serial(() => trash.purgeItems(body.items)); if (out.removed) await cleanThumbs(); return result(out); }
+      if (r === 'empty') { const removed = await serial(() => trash.purgeTrash(true)); if (removed) await cleanThumbs(); return result({ removed }); }
       if (r === 'settings') {
         const days = Number(body.days);
         if (!Number.isInteger(days) || days < 0 || days > 3650) throw httpError(400, '보관 기간을 확인해 주세요.');
@@ -464,7 +466,7 @@ server.once('close', sync.dispose);
   .then((ok) => {
     server.listen(PORT, '127.0.0.1', () => {
       log(`자소설 실행 중 → http://localhost:${PORT}`);
-      setTimeout(() => attachments.pregenThumbs().catch(() => {}), 3000);
+      setTimeout(() => attachments.pregenThumbs().catch(() => {}).then(cleanThumbs), 3000);
       const { on, provider, me } = sync.info();
       log(`데이터 폴더: ${stores.root}${on ? ` (기기 연동: ${provider}, 이 컴퓨터 ${me})` : ''}${ok ? '' : ' — 아직 찾을 수 없음'}`);
     });
