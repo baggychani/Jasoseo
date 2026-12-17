@@ -92,6 +92,26 @@ const { renderHome, renderNav } = (() => {
     [22, ['좋은 저녁이에요!', '오늘 하루도 수고 많으셨어요.', '오늘의 노력이 내일의 좋은 소식으로 돌아오길 바라요.', '오늘 쓴 글에서 가장 마음에 드는 문장은 무엇인가요?']],
     [24, ['늦은 밤이네요. 오늘도 반가워요.', '오늘 하루, 잘 마무리하고 계신가요?', '오늘 적어 둔 한 줄 덕분에 내일은 시작이 조금 더 쉬울 거예요.', '여기까지 써 온 것만으로도 꽤 멀리 오셨어요.']],
   ];
+  const greetingScenes = { 5: 'sleep', 11: 'pencil', 14: 'plane', 18: 'pencil', 22: 'plane', 24: 'sleep' };
+  // 확인 기간에만 사용한다. false로 돌리면 시간대별 장면을 그대로 따른다.
+  const previewKongiOnReload = true;
+  let previewScene;
+  function homeScene(end) {
+    const normal = greetingScenes[end];
+    if (!previewKongiOnReload) return normal;
+    if (previewScene) return previewScene;
+    const order = ['sleep', 'pencil', 'plane'];
+    previewScene = normal;
+    try {
+      const key = 'jasoseol:kongi-preview';
+      if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+        const previous = sessionStorage.getItem(key) || normal;
+        previewScene = order[(order.indexOf(previous) + 1) % order.length];
+      }
+      sessionStorage.setItem(key, previewScene);
+    } catch { /* 탭 저장소 사용이 제한된 경우에도 홈은 정상적으로 표시한다. */ }
+    return previewScene;
+  }
   let greetingTimer, greetingUntil, greetingText;
   function updateHomeGreeting() {
     clearTimeout(greetingTimer);
@@ -101,15 +121,21 @@ const { renderHome, renderNav } = (() => {
     const [end, lines] = homeGreetings.find(([hour]) => now.getHours() < hour);
     const next = new Date(now);
     next.setHours(end, 0, 0, 0);
-    if (greetingUntil !== next.getTime()) {
+    const kongi = $('.home-kongi jaso-kongi');
+    const changed = greetingUntil !== next.getTime();
+    if (changed) {
       greetingUntil = next.getTime();
       greetingText = lines[Math.floor(Math.random() * lines.length)];
     }
     el.textContent = greetingText;
+    const scene = homeScene(end);
+    if (kongi.getAttribute('scene') !== scene) kongi.setAttribute('scene', scene);
     greetingTimer = setTimeout(updateHomeGreeting, next - now);
   }
 
   function renderHome() {
+    // 고정 순서 등 목록만 다시 그릴 때는 콩이의 현재 장면을 유지한다.
+    const currentKongi = $('.home-kongi');
     const ps = sortProjects(S.projects);
     const recent = S.projects
       .flatMap((p) => p.questions.map((q, i) => ({ p, q, i })))
@@ -120,7 +146,12 @@ const { renderHome, renderNav } = (() => {
     $('#main').innerHTML = `
     <div class="page home">
       <header class="page-head">
-        <h1 class="home-greeting"></h1>
+        <div class="home-welcome">
+          <button class="home-kongi" type="button" data-act="play-kongi" aria-label="콩이와 놀기">
+            <jaso-kongi aria-hidden="true"></jaso-kongi>
+          </button>
+          <h1 class="home-greeting"></h1>
+        </div>
         <button class="btn primary" data-act="new-project">+ 새 지원서</button>
       </header>
       ${S.broken?.length ? `
@@ -154,6 +185,7 @@ const { renderHome, renderNav } = (() => {
         <button class="btn primary" data-act="new-project">+ 새 지원서</button>
       </section>`}
     </div>`;
+    if (currentKongi) $('.home-kongi').replaceWith(currentKongi);
     updateHomeGreeting();
   }
 
@@ -199,6 +231,7 @@ const { renderHome, renderNav } = (() => {
 
 
   Object.assign(ACTIONS, {
+    'play-kongi': el => $('jaso-kongi', el).playClick(),
     pin: (el, e) => {
       e.preventDefault();
       e.stopPropagation();
