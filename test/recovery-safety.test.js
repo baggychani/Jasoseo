@@ -89,6 +89,9 @@ test('보관 기간 단축은 삭제 예상 개수와 이전 설정을 확인해
   await assert.rejects(change({ ...expected, count: 0 }), { status: 409 });
   assert.equal((await api('GET', '/trash')).specs.length, 1);
   await change(expected);
+  // 목록 보기(GET)는 지우지 않고, 화면이 따로 요청하는 정리에서만 지운다.
+  assert.equal((await api('GET', '/trash')).specs.length, 1);
+  assert.equal((await api('POST', '/trash/expire', {})).removed, 1);
   assert.equal((await api('GET', '/trash')).specs.length, 0);
   await api('PUT', '/trash/settings', { days: 0 });
   await assert.rejects(change(), { status: 409 });

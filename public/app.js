@@ -979,6 +979,7 @@ async function init() {
     await EditorSave.loadRecoveryDrafts();
     S.materials = mats.list;
     S.matVersion = mats.version;
+    await EditorSave.recoverListDrafts();
     S.dataDir = info.dataDir;
     aiPurgeChats(info.purgedProjects || []);
     LibraryDrafts.load();

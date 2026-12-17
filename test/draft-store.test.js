@@ -191,3 +191,56 @@ test('한 문항의 기록 전송이 실패해도 다른 문항 기록은 순서
   assert.deepEqual(sent, ['두 번째 문항', '직전']);
   assert.equal(app.hasPendingWrites(), false);
 });
+
+test('창을 닫을 때 보내지 못한 목록은 닫힌 창의 것만 복구 후보로 나온다', async () => {
+  const db = memory(), live = new Set();
+  const locks = {
+    request: async (name, hold) => { live.add(name); await hold(); },
+    query: async () => ({ held: [...live].map(name => ({ name })) }),
+  };
+  const open = owner => JasoDrafts.create({ storage: () => db, owner, locks });
+  const a = open('a'), b = open('b');
+  assert.ok(a.saveList({ kind: 'materials', t: 1, base: 'v1', list: [{ id: 'm' }] }));
+  assert.deepEqual((await b.scan()).lists, []);
+  live.delete('jasoseol-draft:a');
+  const { lists } = await b.scan();
+  assert.equal(lists.length, 1);
+  assert.equal(lists[0].value.base, 'v1');
+  assert.ok(b.remove(lists[0]));
+  assert.deepEqual((await b.scan()).lists, []);
+  b.saveList({ kind: 'specs', t: 2, base: 'v2', list: [] });
+  b.clearList('specs');
+  assert.equal(db.length, 0);
+});
+
+test('창을 닫을 때 한도를 넘어 못 보낸 지원서·목록은 임시본으로 남고 다음에 열면 이어서 저장한다', async () => {
+  const db = memory(), sent = [];
+  const closing = browser(db, 'a', async () => { throw new Error('창을 닫는 중'); });
+  const beacons = [];
+  closing.navigator.sendBeacon = url => { beacons.push(url); return false; }; // 64KB 초과와 같은 결과
+  closing.S.materials = [{ id: 'm1', text: '새 소재' }];
+  closing.S.matVersion = 'v1';
+  closing.markMatDirty();
+  closing.question.content = '닫기 직전';
+  closing.markDirty(closing.project);
+  db.removeItem('draft:p:a');
+  const event = { preventDefault() {} };
+  closing.events.beforeunload(event);
+  assert.equal(event.returnValue, '');
+  assert.ok(beacons.includes('/api/projects/p'));
+  assert.ok(beacons.includes('/api/materials'));
+  assert.equal(JSON.parse(db.getItem('draft:p:a')).project.questions[0].content, '닫기 직전');
+  assert.deepEqual(JSON.parse(db.getItem('list-draft:materials:a')).list, [{ id: 'm1', text: '새 소재' }]);
+
+  const reopened = browser(db, 'b', async (method, route, data) => {
+    sent.push([method, route, JSON.parse(JSON.stringify(data))]);
+    return { version: 'v2' };
+  });
+  assert.equal(await reopened.recoverListDrafts(), true);
+  await reopened.saveAll();
+  assert.deepEqual(sent.find(([, route]) => route === '/materials'),
+    ['PUT', '/materials', { base: 'v1', list: [{ id: 'm1', text: '새 소재' }] }]);
+  assert.equal(reopened.S.matVersion, 'v2');
+  assert.equal(db.getItem('list-draft:materials:a'), null);
+  assert.equal(await reopened.recoverListDrafts(), false);
+});

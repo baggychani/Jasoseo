@@ -4,6 +4,7 @@
   'use strict';
   const LOCK = 'jasoseol-draft:';
   const HISTORY = 'history-pending:';
+  const LIST = 'list-draft:'; // 창을 닫을 때 보내지 못한 소재 창고·자격·스펙 목록
 
   function create({ storage, owner, locks }) {
     const key = id => 'draft:' + id + ':' + owner;
@@ -25,14 +26,14 @@
       return true;
     }
     async function scan() {
-      const drafts = [], history = [], names = [];
+      const drafts = [], history = [], lists = [], names = [];
       try {
         const db = storage();
         for (let i = 0; i < db.length; i++) {
           const name = db.key(i);
-          if (name?.startsWith('draft:') || name?.startsWith(HISTORY)) names.push(name);
+          if (name?.startsWith('draft:') || name?.startsWith(HISTORY) || name?.startsWith(LIST)) names.push(name);
         }
-      } catch { return { drafts, history }; }
+      } catch { return { drafts, history, lists }; }
       let active;
       try { active = new Set((await locks?.query())?.held?.map(lock => lock.name)); }
       catch { active = new Set(); }
@@ -43,7 +44,9 @@
           if (writer === owner || active.has(LOCK + writer)) continue;
           const raw = storage().getItem(name);
           const value = JSON.parse(raw);
-          if (name.startsWith(HISTORY)) {
+          if (name.startsWith(LIST)) {
+            if (writer && value?.kind === parts[1] && Array.isArray(value.list)) lists.push({ key: name, raw, value });
+          } else if (name.startsWith(HISTORY)) {
             if (writer && value?.id === parts[1] && typeof value.content === 'string') history.push({ key: name, raw, value });
           } else if (value?.project?.id === parts[1] && Array.isArray(value.project.questions) &&
               (!value.pastes || Array.isArray(value.pastes))) {
@@ -54,7 +57,8 @@
       }
       drafts.sort((a, b) => (b.value.t || 0) - (a.value.t || 0));
       history.sort((a, b) => a.value.t - b.value.t);
-      return { drafts, history };
+      lists.sort((a, b) => (b.value.t || 0) - (a.value.t || 0));
+      return { drafts, history, lists };
     }
     return {
       scan, unchanged, remove,
@@ -62,6 +66,8 @@
       clear: id => clear(key(id)),
       queue: record => write(HISTORY + record.id + ':' + owner, record),
       acknowledge: record => clear(HISTORY + record.id + ':' + owner),
+      saveList: value => write(LIST + value.kind + ':' + owner, value),
+      clearList: kind => clear(LIST + kind + ':' + owner),
     };
   }
 

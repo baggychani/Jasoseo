@@ -60,6 +60,15 @@ function today() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+// 로그용 시각: 이 컴퓨터 시간대로, 끝에 시차를 붙인다(예: 2026-12-18T04:23:10.123+09:00).
+// keep-alive.ps1도 같은 형식으로 적어서 server.log의 시각이 거꾸로 보이지 않는다.
+function logTime(d = new Date()) {
+  const p = (n, w = 2) => String(n).padStart(w, '0');
+  const off = -d.getTimezoneOffset(), a = Math.abs(off);
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` +
+    `.${p(d.getMilliseconds(), 3)}${off < 0 ? '-' : '+'}${p(Math.floor(a / 60))}:${p(a % 60)}`;
+}
+
 function stamp() {
   return new Date().toISOString().replace(/[:.]/g, '-');
 }
@@ -80,4 +89,4 @@ function httpError(status, message) {
   return e;
 }
 
-module.exports = { createDailyBackup, readJSON, writeJSONAtomic, today, stamp, ID_RE, safeId, newId, httpError };
+module.exports = { createDailyBackup, readJSON, writeJSONAtomic, today, logTime, stamp, ID_RE, safeId, newId, httpError };

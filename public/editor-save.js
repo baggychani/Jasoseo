@@ -39,6 +39,27 @@ const EditorSave = (() => {
     flushHistory();
   }
 
+  // 지난번 창을 닫을 때 보내지 못한 목록(소재 창고·자격·스펙)을 이어서 저장한다.
+  // 그 사이 다른 곳에서 목록이 바뀌었으면 서버가 409로 알려 주고, 평소의 '어느 쪽을 쓸까요?' 창이 뜬다.
+  async function recoverListDrafts() {
+    const found = await drafts.scan();
+    const done = new Set();
+    for (const entry of found.lists) {
+      const { kind, base, list } = entry.value, d = LISTS[kind];
+      if (!d) continue;
+      if (done.has(kind) || S[d.dirty]) { drafts.remove(entry); continue; } // 같은 목록의 더 오래된 사본
+      if (!drafts.remove(entry)) continue; // 그 사이 다른 창이 가져감
+      done.add(kind);
+      S[d.items] = list;
+      S[d.ver] = base;
+      S[d.dirty] = true;
+      editRevision++;
+      toast(`지난번 창을 닫을 때 저장하지 못한 ${d.label} 변경을 이어서 저장합니다`);
+      saveList(kind);
+    }
+    return done.size > 0;
+  }
+
   function recoveryBanner(p) {
     const entries = S.recoveryDrafts.get(p.id);
     const choices = entries.map(({ value: draft }, index) => {
@@ -108,6 +129,13 @@ const EditorSave = (() => {
     if (!stored && !draftWarning) toast('브라우저에 임시본을 보관하지 못했습니다. 저장될 때까지 창을 닫지 마세요.', 'error');
     draftWarning = !stored;
     return stored;
+  }
+
+  // sendBeacon은 본문이 브라우저 한도(약 64KB)를 넘거나 전송 대기열이 차 있으면 false를 돌려주고 아무것도 보내지 않는다.
+  // true도 '전송 접수'일 뿐이라 서버 확인은 아니다. 그래서 false일 때는 반드시 브라우저 임시본으로 받쳐 둔다.
+  function beacon(url, body) {
+    try { return navigator.sendBeacon(url, new Blob([JSON.stringify(body)], { type: 'application/json' })); }
+    catch { return false; }
   }
 
   function savePayload(p) {
@@ -257,6 +285,7 @@ const EditorSave = (() => {
       const r = await api('PUT', d.url, { base: S[d.ver], list: liveItems(k) });
       S[d.ver] = r.version;
       lastSaved = Date.now();
+      if (!S[d.dirty]) drafts.clearList(k);
     } catch (e) {
       S[d.dirty] = true;
       if (e.status === 409 && e.data?.conflict) {
@@ -393,6 +422,7 @@ const EditorSave = (() => {
           S[d.ver] = c.version;
         }
         S[d.dirty] = false;
+        drafts.clearList(c.kind);
       }
     } catch (e) {
       toast('처리하지 못했습니다: ' + e.message, 'error');
@@ -427,8 +457,7 @@ const EditorSave = (() => {
     pendingHistory.push({ record, question: q });
     if (leaving) {
       // sendBeacon의 true는 전송 접수다. 서버 확인 전까지 사본을 남기고, 종료를 취소하면 이 창에서 재시도한다.
-      const sent = navigator.sendBeacon(`/api/projects/${pid}/history/${q.id}`,
-        new Blob([JSON.stringify({ type: 'auto', content: q.content })], { type: 'application/json' }));
+      const sent = beacon(`/api/projects/${pid}/history/${q.id}`, { type: 'auto', content: q.content });
       setTimeout(flushHistory, 0);
       return stored || sent;
     }
@@ -631,13 +660,25 @@ const EditorSave = (() => {
       if (q && !queueAutoHistory(c.pid, q, true)) warn = true;
     }
     if (warn) {
+      let unsent = 0;
       for (const id of S.dirty) {
         if (savingProjects.has(id)) continue;
         const p = findProject(id);
-        if (p) navigator.sendBeacon('/api/projects/' + id, new Blob([JSON.stringify(savePayload(p))], { type: 'application/json' }));
+        // 못 보냈으면 최신 본문을 임시본에 다시 적어 둔다. 다음에 열면 '임시본 복구' 안내가 뜬다.
+        if (p && !beacon('/api/projects/' + id, savePayload(p))) { unsent++; keepDraft(p); }
       }
       for (const [k, d] of Object.entries(LISTS)) {
-        if (S[d.dirty] && !savingLists.has(k)) navigator.sendBeacon('/api' + d.url, new Blob([JSON.stringify({ base: S[d.ver], list: liveItems(k) })], { type: 'application/json' }));
+        if (!S[d.dirty] || savingLists.has(k)) continue;
+        const body = { base: S[d.ver], list: liveItems(k) };
+        // 목록은 통째로 보내므로 항목이 많으면 한도를 넘기 쉽다. 다음에 열 때 recoverListDrafts가 이어서 저장한다.
+        if (!beacon('/api' + d.url, body)) { unsent++; drafts.saveList({ kind: k, t: Date.now(), ...body }); }
+      }
+      if (unsent) {
+        // 닫기를 취소하고 머무르면 이 창에서 평소처럼 다시 저장한다.
+        setTimeout(() => {
+          toast('창을 닫는 동안 보내지 못한 변경이 있어 다시 저장합니다. 브라우저 임시본에도 보관해 두었어요.', 'error');
+          saveAll();
+        }, 0);
       }
       e.preventDefault();
       e.returnValue = '';
@@ -673,7 +714,7 @@ const EditorSave = (() => {
   return Object.freeze({
     markDirty, saveNow, saveAll, hasPendingWrites, requireSaved, setSaveState,
     liveItems, insertListItem, markListDirty, markMatDirty, saveList,
-    loadRecoveryDrafts, recoveryBanner, refreshFromServer, clearDraft: drafts.clear,
+    loadRecoveryDrafts, recoverListDrafts, recoveryBanner, refreshFromServer, clearDraft: drafts.clear,
     leaveCurrent, rememberPaste, renderHistTab, refreshHistory, checkpoint, submitCheckpoint,
   });
 })();

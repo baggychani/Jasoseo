@@ -4,6 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const fsp = fs.promises;
+const path = require('node:path');
+const crypto = require('node:crypto');
 const { startServer } = require('../test-support/server');
 
 test('휴지통에서 복구 없이 지원서와 첨부를 읽고, 영구 삭제 후에는 열지 못한다', async t => {
@@ -152,4 +155,28 @@ test('휴지통에서 선택한 항목만 영구 삭제하고 나머지는 유�
     body: JSON.stringify({ items: [] }),
   });
   assert.equal(emptyRes.status, 400);
+});
+
+test('영구 삭제하면 지금 없는 PDF의 미리보기 캐시를 지우고 남은 PDF의 그림은 둔다', async (t) => {
+  const { api, url, dataDir } = await startServer(t);
+  const thumbs = path.join(path.dirname(dataDir), 'Jasoseol', 'thumbs');
+  const project = await api('POST', '/projects', { name: '지원서 C', questions: [{ content: '본문' }] });
+  for (const name of ['keep.pdf', 'gone.pdf']) {
+    const res = await fetch(`${url}/api/projects/${project.id}/files?name=${encodeURIComponent(name)}`, { method: 'POST', body: '%PDF-1.4 ' + name });
+    assert.equal(res.status, 200);
+  }
+  // 서버와 같은 규칙으로 남아 있는 PDF의 캐시 이름을 만든다.
+  const src = path.join(dataDir, 'files', project.id, 'keep.pdf');
+  const st = await fsp.stat(src);
+  const keep = crypto.createHash('sha1').update(`${path.resolve(src)}|${st.size}|${st.mtimeMs}|${st.ctimeMs}`).digest('hex').slice(0, 32) + '.jpg';
+  await fsp.mkdir(thumbs, { recursive: true });
+  await fsp.writeFile(path.join(thumbs, keep), 'jpg');
+  await fsp.writeFile(path.join(thumbs, 'orphan0000000000000000000000000.jpg'), 'jpg');
+  await fsp.writeFile(path.join(thumbs, 'page-old.jpg'), 'jpg');
+
+  await api('DELETE', `/projects/${project.id}/files/gone.pdf`);
+  const trash = await api('GET', '/trash');
+  await api('POST', '/trash/purge', { kind: 'file', key: trash.files[0].key });
+
+  assert.deepEqual((await fsp.readdir(thumbs)).sort(), [keep]);
 });

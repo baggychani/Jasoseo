@@ -21,8 +21,9 @@ const VIEW_MIME = {
   '.webp': 'image/webp', '.bmp': 'image/bmp', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
   '.csv': 'text/plain; charset=utf-8', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.mp4': 'video/mp4',
 };
-// 실행 파일은 "열기"로 실행하지 않고 폴더에서 보여 주기만 함
-const RUN_EXT = /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msp|scr|hta|lnk|url|reg|cpl|jar|pif|appref-ms|html?|svg)$/i;
+// "열기"로 기본 프로그램에서 바로 여는 것은 문서·그림·소리·영상처럼 스스로 실행되지 않는 형식만.
+// 그 밖의 형식(실행 파일, 매크로가 든 오피스 파일, 도움말·디스크 이미지 등)은 폴더에서 보여 주기만 한다.
+const OPEN_EXT = /\.(pdf|hwp|hwpx|doc|docx|xls|xlsx|ppt|pptx|odt|ods|odp|rtf|txt|md|csv|png|jpe?g|gif|webp|bmp|heic|tiff?|mp3|m4a|wav|aac|mp4|mov|avi|mkv|zip)$/i;
 
 function safeFileName(name) {
   let n = String(name || '').normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '');
@@ -249,6 +250,46 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
     }
   }
 
+  // 지운 PDF의 미리보기 그림은 이름(경로·크기·시각의 해시)으로 원본을 다시 찾을 수 없어 캐시에 계속 남는다.
+  // 영구 삭제 뒤와 서버 시작 때, 지금 데이터 폴더에 있는 PDF의 그림만 남기고 나머지를 지운다.
+  // 데이터 폴더를 읽지 못하면(드라이브가 아직 안 붙음 등) 아무것도 지우지 않는다.
+  let thumbSweep = null;
+  function cleanThumbs() {
+    if (!thumbSweep) thumbSweep = sweepThumbs().finally(() => { thumbSweep = null; });
+    return thumbSweep;
+  }
+  async function sweepThumbs() {
+    const root = getDirs().files;
+    let owners;
+    try { owners = await fsp.readdir(root, { withFileTypes: true }); } catch { return 0; }
+    const keep = new Set();
+    for (const o of owners) {
+      if (!o.isDirectory()) continue;
+      let files;
+      try { files = await listFiles(o.name); } catch { return 0; } // 일부를 못 읽으면 지우지 않음
+      for (const f of files) {
+        if (!/\.pdf$/i.test(f.name)) continue;
+        try { keep.add(path.basename(thumbFile(path.join(root, o.name, f.name), await fsp.stat(path.join(root, o.name, f.name))))); }
+        catch { /* 그 사이 지워짐 */ }
+      }
+    }
+    if (getDirs().files !== root) return 0; // 기기 연동으로 데이터 폴더가 바뀜
+    let names;
+    try { names = await fsp.readdir(THUMB_DIR); } catch { return 0; }
+    const busy = thumbRunning || thumbQueue.length > 0;
+    const inUse = new Set([...thumbPending.keys()].map((k) => path.basename(k.split('#')[0])));
+    let removed = 0;
+    for (const name of names) {
+      // page-*.jpg, jobs-*.json, *.tmp는 렌더링 중 임시 파일 → 작업이 없을 때만 정리
+      const temp = name.startsWith('page-') || name.startsWith('jobs-') || name.endsWith('.tmp');
+      if (temp ? busy : (!name.endsWith('.jpg') || keep.has(name) || inUse.has(name))) continue;
+      try { await fsp.unlink(path.join(THUMB_DIR, name)); removed++; } catch { /* 이미 없음·사용 중 */ }
+      if (!temp) thumbFailed.delete(path.join(THUMB_DIR, name));
+    }
+    if (removed) log(`미리보기 캐시 정리: ${removed}개`);
+    return removed;
+  }
+
   async function pdfSource(pid, name) {
     const file = fileOf(pid, name);
     if (!/\.pdf$/i.test(name)) throw httpError(404, '미리보기 없음');
@@ -303,14 +344,14 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
   function openFile(pid, name, reveal) {
     const file = fileOf(pid, name);
     if (!fs.existsSync(file)) throw httpError(404, '없는 파일');
-    if (reveal || RUN_EXT.test(file)) return openFolder(file, true);
+    if (reveal || !OPEN_EXT.test(file)) return openFolder(file, true);
     spawn('explorer.exe', [file], { detached: true, stdio: 'ignore' }).unref();
   }
 
   return {
     specOwner, ownerExists, specFileCounts, filesDir, listFiles,
-    receiveFile, serveFile, serveTrashFile, serveThumb, pdfPage, deleteFile, openFile, pregenThumbs,
+    receiveFile, serveFile, serveTrashFile, serveThumb, pdfPage, deleteFile, openFile, pregenThumbs, cleanThumbs,
   };
 }
 
-module.exports = { createAttachmentStore, SPEC_OWNER, safeFileName, freeName };
+module.exports = { OPEN_EXT, createAttachmentStore, SPEC_OWNER, safeFileName, freeName };
