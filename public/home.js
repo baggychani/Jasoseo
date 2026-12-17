@@ -191,17 +191,11 @@ const { renderHome, renderNav } = (() => {
 
   // 똑바로 선 압정 (머리 · 몸통 · 바늘)
   const PIN_SVG = '<svg class="pin-i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 1.2h6v1.4l-1.1.8v3.2l2.4 2.3v1.4H3.7V8.9l2.4-2.3V3.4L5 2.6z"/><path d="M7.35 10.3h1.3v4.1L8 15.4l-.65-1z"/></svg>';
-  // 지원서 이름 옆에는 그림만, 홈 카드에는 상태 이름도 표시한다.
-  const ST_ICON = {
-    writing: 'pencil-04',
-    submitted: 'plane-11',
-    passed: 'check-05',
-    failed: 'cross-05',
-    hold: 'pause-05',
-  };
+  // 제출 완료에만 비행기를 표시하고 홈 카드에는 모든 상태 이름을 남긴다.
   function statusPill(status, cls = 'pstatus') {
-    if (!Object.hasOwn(ST_ICON, status)) return '';
-    const icon = `<img class="ps-i" src="/${ST_ICON[status]}.png" alt="" draggable="false">`;
+    if (!Object.hasOwn(P_STATUS, status)) return '';
+    const icon = status === 'submitted' ? '<img class="ps-i" src="/plane-11.png" alt="" draggable="false">' : '';
+    if (!icon && cls === 'np-st') return '';
     if (cls === 'np-st') return `<span class="np-st ps-${status}" title="${P_STATUS[status]}" role="img" aria-label="${P_STATUS[status]}">${icon}</span>`;
     return `<span class="${cls} ps-${status}">${icon}${P_STATUS[status]}</span>`;
   }
