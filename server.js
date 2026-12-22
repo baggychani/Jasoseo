@@ -13,11 +13,12 @@ const { createChatGPT, AiError, CALLBACK_PATH } = require('./chatgpt');
 const { createProjectStore } = require('./project-store');
 const { projectPdf } = require('./project-pdf');
 const { createDeviceSync } = require('./device-sync');
+const { createUpdater, releaseStore } = require('./auto-update');
 const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
 const { safeId, httpError, today, logTime, createDailyBackup } = require('./data-files');
 
-const SERVER_REVISION = 10; // 지원서 PDF 직접 내려받기
+const SERVER_REVISION = 11; // GitHub 정식 릴리스 자동 업데이트
 const PORT = Number(process.env.PORT) || 4321;
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
@@ -345,7 +346,7 @@ async function api(req, res, pathname, query) {
 
   // 실행기(launch.ps1)가 "진짜 이 앱 서버가 떠 있는지" 확인하는 용도
   if (parts[0] === 'ping' && m === 'GET') {
-    return send(res, 200, { ok: true, app: 'Jasoseol', revision: SERVER_REVISION });
+    return send(res, 200, { ok: true, app: 'Jasoseol', revision: SERVER_REVISION, autoUpdate: !!updater });
   }
 
   if (parts[0] === 'info' && m === 'GET') {
@@ -428,6 +429,24 @@ const FREE_API = new Set(['ping', 'info', 'sync', 'ai']);
 const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const LOCAL_ORIGINS = new Set([...LOCAL_HOSTS].map((h) => `http://${h}`));
 
+// 감시자가 다시 띄울 수 있는 설치본만 갱신한다. 수동 실행과 테스트 서버는 그대로 둔다.
+const releases = releaseStore(ROOT);
+const updater = process.env.JASOSEOL_WATCHED === '1' && !FIXED_DATA && !process.env.PORT
+  ? createUpdater({ store: releases, log, restart: restartForUpdate }) : null;
+function restartForUpdate(release) {
+  server.close(async () => {
+    try {
+      await sync.drain();
+      await releases.apply(release);
+      log('자동 업데이트 완료', release.tag);
+    } catch (e) {
+      log('업데이트 보류', e.message);
+    } finally {
+      process.exitCode = 42;
+    }
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://localhost');
   try {
@@ -442,6 +461,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (!hostOk || (req.headers.origin && !LOCAL_ORIGINS.has(String(req.headers.origin).toLowerCase()))) {
       return send(res, 403, { error: '이 컴퓨터의 앱 화면에서만 쓸 수 있어요' });
+    }
+    updater?.activity();
+    if (pathname === '/api/update/window' && req.method === 'POST') {
+      const id = searchParams.get('id');
+      if (!/^[a-z0-9]{1,48}$/.test(id || '')) throw httpError(400, '잘못된 창 번호');
+      return send(res, 200, { enabled: !!updater, pending: updater?.presence(id, searchParams.has('closed')) });
     }
     if (pathname.startsWith('/api/')) {
       const parts = pathname.split('/').filter(Boolean).slice(1);
@@ -485,6 +510,7 @@ server.once('close', sync.dispose);
   .then((ok) => {
     server.listen(PORT, '127.0.0.1', () => {
       log(`자소설 실행 중 → http://localhost:${PORT}`);
+      updater?.start(process.env.JASOSEOL_UPDATE_DELAY === '1');
       setTimeout(() => { expireTrash(); attachments.pregenThumbs().catch(() => {}).then(cleanThumbs); }, 3000);
       const { on, provider, me } = sync.info();
       log(`데이터 폴더: ${stores.root}${on ? ` (기기 연동: ${provider}, 이 컴퓨터 ${me})` : ''}${ok ? '' : ' — 아직 찾을 수 없음'}`);

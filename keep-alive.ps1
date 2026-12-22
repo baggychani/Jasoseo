@@ -37,6 +37,7 @@ $node = (Get-Command node.exe -CommandType Application -ErrorAction SilentlyCont
 if (-not $node) { $node = 'C:\Program Files\nodejs\node.exe' }
 $serverScript = '"' + (Join-Path $root 'server.js') + '"'
 
+$env:JASOSEOL_WATCHED = '1'
 $fails = 0
 while ($true) {
  try {
@@ -59,6 +60,12 @@ while ($true) {
   Merge-RunLogs
   Write-Log "서버 종료 (코드 $code)"
 
+  if ($code -eq 42) {
+    # 업데이트 시도 후 즉시 다시 시작한다. 다음 확인은 한 시간 뒤에 한다.
+    $env:JASOSEOL_UPDATE_DELAY = '1'
+    $fails = 0
+    continue
+  }
   if ($code -eq 3) {
     # 포트를 다른 프로세스가 이미 쓰는 중 → 그게 꺼질 때까지 기다렸다가 다시 시도
     Start-Sleep -Seconds 30

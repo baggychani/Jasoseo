@@ -1,0 +1,111 @@
+'use strict';
+
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const run = promisify(execFile);
+const REPO = 'baggychani/Jasoseo';
+const REMOTE = 'https://github.com/' + REPO + '.git';
+const HOUR = 60 * 60 * 1000;
+
+async function latestTag(request = fetch) {
+  const response = await request('https://api.github.com/repos/' + REPO + '/releases/latest', {
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Jasoseol-updater' },
+    redirect: 'error', signal: AbortSignal.timeout(12000),
+  });
+  if (response.status === 404) return null; // 아직 정식 릴리스가 없음
+  if (!response.ok) throw new Error('GitHub HTTP ' + response.status);
+  const release = await response.json();
+  if (release.draft !== false || release.prerelease !== false) return null;
+  return release.tag_name;
+}
+
+function releaseStore(cwd) {
+  async function git(...args) {
+    const { stdout } = await run('git', ['-c', 'credential.interactive=false', ...args], {
+      cwd, windowsHide: true, timeout: 90000,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+    });
+    return stdout.trimEnd();
+  }
+
+  async function cleanHead() {
+    if (await git('rev-parse', '--show-prefix') ||
+        await git('branch', '--show-current') !== 'main' ||
+        !/^https:\/\/github\.com\/baggychani\/Jasoseo(?:\.git)?\/?$/i.test(await git('config', '--get', 'remote.origin.url'))) {
+      throw new Error('공식 저장소의 main 설치본에서만 업데이트합니다.');
+    }
+    if (await git('status', '--porcelain', '--untracked-files=normal')) {
+      throw new Error('로컬 변경이 있어 업데이트를 보류합니다.');
+    }
+    return git('rev-parse', 'HEAD');
+  }
+
+  async function prepare(tag) {
+    if (typeof tag !== 'string' || !tag || tag.length > 255 || /[:*\0]/.test(tag)) {
+      throw new Error('릴리스 태그 형식 오류');
+    }
+    const base = await cleanHead();
+    const ref = 'refs/tags/' + tag;
+    await git('check-ref-format', ref);
+    // 사용자가 관리하는 태그, FETCH_HEAD, 작업 폴더를 바꾸지 않고 커밋만 받는다.
+    const target = 'refs/jasoseol/latest';
+    await git('fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
+      REMOTE, '+' + ref + ':' + target);
+    const commit = await git('rev-parse', '--verify', target + '^{commit}');
+    if (base === commit) return null;
+    const ancestor = await git('merge-base', base, commit);
+    if (ancestor === commit) return null;
+    if (ancestor !== base) throw new Error('현재 작업과 릴리스의 이력이 갈라져 업데이트를 보류합니다.');
+    const files = (await git('ls-tree', '-r', '--name-only', '-z', commit)).split('\0');
+    if (!['server.js', 'auto-update.js', 'keep-alive.ps1', 'public/index.html'].every(f => files.includes(f)) ||
+        files.some(f => /^(?:data(?:[-.][^/]*)?\/|logs\/|(?:config|chatgpt)\.json|.*\.lnk$)/i.test(f))) {
+      throw new Error('릴리스 파일 구성이 올바르지 않습니다.');
+    }
+    return { tag, base, commit };
+  }
+
+  async function apply({ base, commit }) {
+    if (await cleanHead() !== base) throw new Error('준비 후 설치본이 변경됐습니다.');
+    await git('-c', 'merge.autoStash=false', 'merge', '--ff-only', '--no-overwrite-ignore', commit);
+  }
+  return { prepare, apply };
+}
+
+// 기기 연동 잠금과 독립적으로 창마다 사용 여부를 확인한다. 강제 종료된 창은 3분 뒤 만료된다.
+function createUpdater({ store, log, restart, latest = latestTag, now = Date.now }) {
+  const windows = new Map();
+  let lastRequest = now(), pending = null, busy = false;
+  function activity() { lastRequest = now(); }
+  function presence(id, closed) {
+    if (closed) windows.delete(id);
+    else windows.set(id, now());
+    activity();
+    return pending?.tag || null;
+  }
+  async function check() {
+    if (busy) return;
+    busy = true;
+    try {
+      const tag = await latest();
+      pending = tag ? await store.prepare(tag) : null;
+      if (pending) log('업데이트 준비 완료', tag);
+    } catch (e) {
+      pending = null;
+      log('업데이트 확인 보류', e.message);
+    } finally { busy = false; }
+  }
+  function tick() {
+    for (const [id, seen] of windows) if (now() - seen >= 180000) windows.delete(id);
+    if (busy || !pending || windows.size || now() - lastRequest < 10000) return;
+    busy = true;
+    restart(pending);
+  }
+  function start(delayFirstCheck) {
+    if (!delayFirstCheck) setTimeout(check, 3000).unref();
+    setInterval(check, HOUR).unref();
+    setInterval(tick, 2000).unref();
+  }
+  return { activity, presence, check, tick, start };
+}
+
+module.exports = { latestTag, releaseStore, createUpdater };

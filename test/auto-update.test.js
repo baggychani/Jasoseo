@@ -1,0 +1,118 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { latestTag, releaseStore, createUpdater } = require('../auto-update');
+
+test('GitHub의 최신 정식 릴리스만 선택하고 없거나 접속하지 못하면 구분한다', async () => {
+  const latest = (changes = {}) => latestTag(async url => {
+    assert.equal(url, 'https://api.github.com/repos/baggychani/Jasoseo/releases/latest');
+    return Response.json({ tag_name: 'v2', draft: false, prerelease: false, ...changes });
+  });
+  assert.equal(await latest(), 'v2');
+  assert.equal(await latest({ draft: true }), null);
+  assert.equal(await latest({ prerelease: true }), null);
+  assert.equal(await latestTag(async () => new Response(null, { status: 404 })), null);
+  await assert.rejects(latestTag(async () => new Response(null, { status: 403 })), /403/);
+});
+
+test('여러 창과 마지막 저장을 기다리고, 끊긴 창은 만료시키며 한 번만 재시작한다', async () => {
+  let now = 0, offline = true;
+  const restarts = [];
+  const updater = createUpdater({
+    now: () => now, log() {}, restart: job => restarts.push(job),
+    latest: async () => { if (offline) throw new Error('offline'); return 'v2'; },
+    store: { prepare: async tag => ({ tag }) },
+  });
+  await updater.check();
+  now += 20000;
+  updater.tick();
+  assert.deepEqual(restarts, []);
+  offline = false;
+  await updater.check();
+  assert.equal(updater.presence('one'), 'v2');
+  updater.presence('two');
+  updater.presence('one', true);
+  now += 170000;
+  updater.tick();
+  updater.activity();
+  now += 10000;
+  updater.presence('three');
+  updater.presence('three', true);
+  now += 9000;
+  updater.tick();
+  updater.activity();
+  now += 9000;
+  updater.tick();
+  assert.deepEqual(restarts, []);
+  now += 1000;
+  updater.tick();
+  updater.tick();
+  assert.deepEqual(restarts, [{ tag: 'v2' }]);
+});
+
+// 네트워크에 접속하지 않고 실제 Git으로 원격 릴리스와 별도의 설치본을 만든다.
+async function fixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseol update '));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const source = path.join(root, 'remote');
+  const app = path.join(root, 'app');
+  const remote = 'https://github.com/baggychani/Jasoseo.git';
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.org',
+    '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args],
+  { cwd, windowsHide: true, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const publish = async (tag, file = 'server.js') => {
+    await fs.writeFile(path.join(source, file), tag);
+    git(source, 'add', '-f', file);
+    git(source, 'commit', '-qm', tag);
+    git(source, 'tag', '-a', tag, '-m', tag);
+  };
+  git(root, 'init', '-q', '-b', 'main', source);
+  await fs.mkdir(path.join(source, 'public'));
+  for (const file of ['public/index.html', 'keep-alive.ps1', 'auto-update.js', 'data-files.js']) {
+    await fs.writeFile(path.join(source, file), '');
+  }
+  await fs.writeFile(path.join(source, '.gitignore'), 'data/\nconfig.json\nlogs/\n');
+  git(source, 'add', '.');
+  await publish('v1');
+  git(root, 'clone', '-q', source, app);
+  git(app, 'remote', 'set-url', 'origin', remote);
+  git(app, 'config', 'url.' + source.replaceAll('\\', '/') + '.insteadOf', remote);
+  await publish('v2');
+  return { store: releaseStore(app), app, publish, git: (...args) => git(app, ...args) };
+}
+
+test('태그까지만 적용하고 개인 파일, 설정과 로컬 태그를 보존하며 이전 버전으로 돌아가지 않는다', async t => {
+  const { app, store, publish, git } = await fixture(t);
+  await publish('future');
+  await fs.mkdir(path.join(app, 'data'));
+  await fs.writeFile(path.join(app, 'data', 'draft'), '작성 중');
+  await fs.writeFile(path.join(app, 'config.json'), '{}');
+  const read = file => fs.readFile(path.join(app, file), 'utf8');
+  const job = await store.prepare('v2');
+  assert.equal(await read('server.js'), 'v1');
+  await store.apply(job);
+  assert.equal(await read('server.js'), 'v2');
+  assert.equal(await read('data/draft'), '작성 중');
+  assert.equal(await read('config.json'), '{}');
+  assert.equal(git('tag'), 'v1');
+  assert.equal(await store.prepare('v2'), null);
+  assert.equal(await store.prepare('v1'), null);
+});
+
+test('변경된 작업 폴더, 개인 설정을 포함한 릴리스, 잘못된 태그와 다른 브랜치를 거부한다', async t => {
+  const { app, store, publish, git } = await fixture(t);
+  await assert.rejects(store.prepare('v2:main'), /태그/);
+  await publish('bad', 'config.json');
+  await assert.rejects(store.prepare('bad'), /파일 구성/);
+  const job = await store.prepare('v2');
+  await fs.writeFile(path.join(app, 'server.js'), '내 작업');
+  await assert.rejects(store.apply(job), /로컬 변경/);
+  await assert.rejects(store.prepare('v2'), /로컬 변경/);
+  assert.equal(await fs.readFile(path.join(app, 'server.js'), 'utf8'), '내 작업');
+  git('switch', '-c', 'dev');
+  await assert.rejects(store.prepare('v2'), /main/);
+});

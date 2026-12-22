@@ -351,6 +351,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     connect: body => switchData(() => syncConnect(body)),
     disconnect: useLocal => switchData(() => syncDisconnect(useLocal)),
     dispose() { clearInterval(heartbeat); clearTimeout(releaseTimer); },
+    async drain() { await writeQueue; await release(); },
   };
 }
 

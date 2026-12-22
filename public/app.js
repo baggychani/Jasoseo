@@ -4,7 +4,7 @@
    자소설 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.5.0'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.6.0'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -944,7 +944,38 @@ window.addEventListener('hashchange', e => {
 });
 
 // ---------- 시작 ----------
+// 연동을 쓰지 않거나 다른 기기가 잠금을 보유한 창도 업데이트 도중 다시 시작하지 않는다.
+function watchUpdates() {
+  const url = '/api/update/window?id=' + uid();
+  let timer;
+  async function report() {
+    try {
+      const res = await fetch(url, { method: 'POST' });
+      if (!res.ok) return;
+      const { enabled, pending } = await res.json();
+      if (!enabled) clearInterval(timer);
+      S.updateNotice = pending ? '모든 창을 닫으면 ' + pending + ' 업데이트' : '';
+      const notice = $('#update-notice');
+      if (notice) {
+        notice.textContent = S.updateNotice;
+        notice.hidden = !S.updateNotice;
+      }
+    } catch { /* 일시적인 연결 실패는 다음 확인 때 재시도 */ }
+  }
+  function start() {
+    timer = setInterval(report, 30000);
+    report();
+  }
+  window.addEventListener('pagehide', () => {
+    clearInterval(timer);
+    navigator.sendBeacon(url + '&closed');
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) start(); });
+  start();
+}
+
 async function init() {
+  watchUpdates();
   applyEditorPrefs();
   try {
     const [projects, mats, specs, info] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/specs/state'), api('GET', '/info')]);
