@@ -63,6 +63,7 @@ Type: filesandordirs; Name: "{#LocalRoot}\Jasoseol\updates"
 [Code]
 var
   Previous: String;
+  OldLinks: TArrayOfString;
   Installed: Boolean;
 
 function IsUpdate: Boolean;
@@ -84,6 +85,7 @@ begin
     ' -App "' + ExpandConstant('{app}') + '"' +
     ' -Data "' + ExpandConstant('{#LocalRoot}\Jasoseol') + '"' +
     ' -Startup "' + ExpandConstant('{#Startup}') + '"' +
+    ' -Desktop "' + ExpandConstant('{#Desktop}') + '"' +
     ' -Result "' + ResultFile + '"', ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) then
     Code := -1;
   Text := '';
@@ -92,16 +94,23 @@ begin
   if Code <> 0 then begin
     if Text = '' then Text := '설치를 준비하지 못했습니다.';
     Result := Text;
-  end else
+  end else begin
     Previous := Text;
+    OldLinks := Lines;
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  I: Integer;
 begin
   if CurStep = ssPostInstall then begin
     Installed := True;
-    // 저장소로 쓰던 때의 자동 시작은 새 항목으로 대신한다.
-    DeleteFile(ExpandConstant('{#Startup}\자소서 작업실 서버.lnk'));
+    // 옛 설치본을 가리키던 바로가기만 지운다. 같은 이름은 이미 새 바로가기로 바뀌었다.
+    for I := 1 to GetArrayLength(OldLinks) - 1 do
+      if (CompareText(OldLinks[I], ExpandConstant('{#Startup}\자소설 서버.lnk')) <> 0) and
+         (CompareText(OldLinks[I], ExpandConstant('{#Desktop}\자소설.lnk')) <> 0) then
+        DeleteFile(OldLinks[I]);
   end;
 end;
 
@@ -110,8 +119,12 @@ var
   Code: Integer;
 begin
   // 복사 도중 실패하면 쓰던 자소설을 다시 켠다.
-  if (Previous <> '') and not Installed then
-    Exec(ExpandConstant('{sys}\wscript.exe'), '"' + Previous + '\hidden.vbs" keep-alive.ps1', Previous, SW_HIDE, ewNoWait, Code);
+  if (Previous = '') or Installed then Exit;
+  if FileExists(Previous + '\hidden.vbs') then
+    Exec(ExpandConstant('{sys}\wscript.exe'), '"' + Previous + '\hidden.vbs" keep-alive.ps1', Previous, SW_HIDE, ewNoWait, Code)
+  else if FileExists(Previous + '\keep-alive.ps1') then
+    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + Previous + '\keep-alive.ps1"', Previous, SW_HIDE, ewNoWait, Code);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
