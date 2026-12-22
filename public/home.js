@@ -36,12 +36,16 @@ const { renderHome, renderNav } = (() => {
     }).join('');
   }
 
+  const updateButton = compact => `<button id="update-notice" class="btn primary upd-notice ${compact ? 'compact' : ''}" data-act="update-open"
+    title="${esc(S.updateNotice || '')}" ${S.updateNotice ? '' : 'hidden'}>${compact ? '업데이트' : esc(S.updateNotice || '')}</button>`;
+
   function renderNav() {
     if (S.prefs.navHidden) {
       $('#nav').innerHTML = `
       <div class="nav-rail">
         <div class="rail-head"><button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 펼치기 (Ctrl+B)" aria-label="메뉴 펼치기">${ICON_PANEL_L}</button></div>
         ${navLinks(true)}
+        ${updateButton(true)}
         <span class="save-ind"></span>
       </div>`;
       return;
@@ -72,7 +76,7 @@ const { renderHome, renderNav } = (() => {
           <button class="foot-btn" data-act="theme-toggle" title="${S.prefs.theme === 'dark' ? '밝은 화면으로' : '어두운 화면으로'}">${S.prefs.theme === 'dark' ? NAV_I.sun : NAV_I.moon}<span>${S.prefs.theme === 'dark' ? '라이트' : '다크'}</span></button>
         </div>
         <div class="nav-credit">© 2026 배기찬 · v${APP_VERSION}</div>
-        <div id="update-notice" class="nav-credit" role="status" ${S.updateNotice ? '' : 'hidden'}>${esc(S.updateNotice || '')}</div>
+        ${updateButton(false)}
       </div>`;
   }
 

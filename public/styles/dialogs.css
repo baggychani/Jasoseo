@@ -128,6 +128,15 @@ del { background: var(--del); text-decoration: line-through; text-decoration-col
 .sy-acts { display: flex; gap: 6px; justify-content: center; margin-top: 18px; }
 .sy-fine { display: block; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
 
+/* 업데이트 창: 기기 연동 가림막보다 위 */
+.upd-wall { z-index: 90; }
+.upd-wall .sywall-card:focus { outline: 0; }
+.upd-icon { display: block; width: 48px; height: 48px; margin: 0 auto 14px; }
+.upd-notice { width: 100%; margin-top: 8px; justify-content: center; }
+.upd-notice.compact { width: 50px; margin: auto 0 8px; padding: 6px 0; font-size: 11px; }
+.nav-rail .upd-notice.compact:not([hidden]) + .save-ind { margin-top: 0; }
+.upd-notice[hidden] { display: none; }
+
 /* ---------- 휴지통 · 확인 창 ---------- */
 .danger-t { color: var(--bad); }
 .phrase { font-weight: 700; color: var(--bad); background: var(--bad-soft); padding: 1px 6px; border-radius: 5px; user-select: all; }

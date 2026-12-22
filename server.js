@@ -351,7 +351,7 @@ async function api(req, res, pathname, query) {
 
   // 실행기(launch.ps1)가 "진짜 이 앱 서버가 떠 있는지" 확인하는 용도
   if (parts[0] === 'ping' && m === 'GET') {
-    return send(res, 200, { ok: true, app: 'Jasoseol', revision: SERVER_REVISION, autoUpdate: !!updater });
+    return send(res, 200, { ok: true, app: 'Jasoseol', revision: SERVER_REVISION, autoUpdate: !!updater, version: VERSION, boot: BOOT });
   }
 
   if (parts[0] === 'info' && m === 'GET') {
@@ -436,8 +436,19 @@ const LOCAL_ORIGINS = new Set([...LOCAL_HOSTS].map((h) => `http://${h}`));
 
 // 감시자가 다시 띄울 수 있는 설치본만 갱신한다. 수동 실행과 테스트 서버는 그대로 둔다.
 const releases = INSTALL ? setupStore({ version: INSTALL.version, dir: path.join(HOME, 'updates') }) : releaseStore(ROOT);
+// 설치하지 못한 이유는 다시 켜진 서버가 한 번 읽어 화면에 알린다.
+const UPDATE_FAILURE = path.join(HOME, 'update-failure.json');
+function takeUpdateFailure() {
+  try {
+    const failure = JSON.parse(fs.readFileSync(UPDATE_FAILURE, 'utf8'));
+    fs.rmSync(UPDATE_FAILURE);
+    return failure;
+  } catch { return null; }
+}
+const BOOT = crypto.randomUUID();
+const VERSION = /APP_VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(PUBLIC, 'app.js'), 'utf8'))?.[1] || '';
 const updater = process.env.JASOSEOL_WATCHED === '1' && !FIXED_DATA && !process.env.PORT
-  ? createUpdater({ store: releases, log, restart: restartForUpdate }) : null;
+  ? createUpdater({ store: releases, log, restart: restartForUpdate, failure: takeUpdateFailure() }) : null;
 function restartForUpdate(release) {
   server.close(async () => {
     try {
@@ -446,10 +457,13 @@ function restartForUpdate(release) {
       log('자동 업데이트 완료', release.tag);
     } catch (e) {
       log('업데이트 보류', e.message);
+      try { fs.writeFileSync(UPDATE_FAILURE, JSON.stringify({ tag: release.tag, error: e.message })); } catch (err) { log('업데이트 실패 기록 못 함', err.message); }
     } finally {
       process.exitCode = 42;
     }
   });
+  // 끝나지 않는 연결(ChatGPT 답변 등) 때문에 멈춰 있지 않게 한다. 저장은 그 전에 끝난다.
+  setTimeout(() => server.closeAllConnections(), 10000).unref();
 }
 
 const server = http.createServer(async (req, res) => {
@@ -471,7 +485,11 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/update/window' && req.method === 'POST') {
       const id = searchParams.get('id');
       if (!/^[a-z0-9]{1,48}$/.test(id || '')) throw httpError(400, '잘못된 창 번호');
-      return send(res, 200, { enabled: !!updater, pending: updater?.presence(id, searchParams.has('closed')) });
+      return send(res, 200, { enabled: !!updater, ...updater?.presence(id, searchParams.has('closed')) });
+    }
+    if (pathname === '/api/update/apply' && req.method === 'POST') {
+      const refused = updater ? updater.apply(searchParams.get('id')) : '이 설치본은 자동으로 업데이트할 수 없어요.';
+      return refused ? send(res, 409, { error: refused }) : send(res, 200, { ok: true });
     }
     if (pathname.startsWith('/api/')) {
       const parts = pathname.split('/').filter(Boolean).slice(1);

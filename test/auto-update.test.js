@@ -33,7 +33,7 @@ test('여러 창과 마지막 저장을 기다리고, 끊긴 창은 만료시키
   assert.deepEqual(restarts, []);
   offline = false;
   await updater.check();
-  assert.equal(updater.presence('one'), 'v2');
+  assert.equal(updater.presence('one').pending, 'v2');
   updater.presence('two');
   updater.presence('one', true);
   now += 170000;
@@ -52,6 +52,47 @@ test('여러 창과 마지막 저장을 기다리고, 끊긴 창은 만료시키
   updater.tick();
   updater.tick();
   assert.deepEqual(restarts, [{ tag: 'v2' }]);
+});
+
+test('창을 열면 바로 확인하되 자주 묻지 않고, 다른 창이 없을 때만 바로 설치한다', async () => {
+  let now = 0, calls = 0, tag = null;
+  const restarts = [];
+  const create = failure => createUpdater({
+    now: () => now, log() {}, restart: job => restarts.push(job.tag), failure,
+    latest: async () => { calls++; return tag; }, store: { prepare: async t => ({ tag: t }) },
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const updater = create();
+  assert.deepEqual(updater.presence('a'), { pending: null, checking: true, failed: null });
+  assert.match(updater.apply('a'), /준비/);
+  await settle();
+  for (const id of ['b', 'c', 'd']) { updater.presence(id); updater.presence(id, true); }
+  assert.equal(calls, 1);
+  tag = 'v3';
+  now += 180000;
+  updater.presence('a');
+  assert.equal(calls, 1);
+  updater.presence('b');
+  await settle();
+  assert.equal(calls, 2);
+  assert.equal(updater.presence('b').pending, 'v3');
+  assert.match(updater.apply('b'), /다른 자소설 창/);
+  updater.presence('a', true);
+  assert.equal(updater.apply('b'), null);
+  assert.match(updater.apply('b'), /준비/);
+  assert.deepEqual(restarts, ['v3']);
+
+  // 방금 실패한 버전은 창을 닫아도 되풀이하지 않지만, 직접 누르면 다시 시도한다.
+  const retry = create({ tag: 'v3', error: '이유' });
+  retry.presence('a');
+  await settle();
+  assert.equal(retry.presence('a').failed, '이유');
+  retry.presence('a', true);
+  now += 20000;
+  retry.tick();
+  assert.equal(restarts.length, 1);
+  assert.equal(retry.apply('a'), null);
+  assert.equal(restarts.length, 2);
 });
 
 // 네트워크에 접속하지 않고 실제 Git으로 원격 릴리스와 별도의 설치본을 만든다.
