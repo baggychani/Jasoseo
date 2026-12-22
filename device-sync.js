@@ -66,7 +66,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   const machine = { id: machineId, name: process.env.JASOSEOL_NAME || os.hostname() };
   const { readLock, writeLock, requireOwner, claim } = createDeviceLock(machine);
   const session = {
-    on: connected, held: false, myHash: null, fresh: false, lastActive: 0, other: null, state: 'idle',
+    on: connected, held: false, myHash: null, fresh: false, lastActive: 0, other: null, state: 'idle', reason: null,
   };
   let writeQueue = Promise.resolve();
   function enqueue(fn) {
@@ -84,7 +84,8 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   function syncInfo() {
     return {
       on: session.on, dir: session.on ? currentDir() : null, local: localDir, provider: session.on ? providerOf(currentDir()) : null,
-      state: session.on ? session.state : 'local', held: session.held, me: machine.name,
+      state: session.on ? session.state : 'local', reason: session.state === 'waiting' ? session.reason : null, held: session.held, me: machine.name,
+      localCopy: session.on && (session.state === 'missing' || (session.state === 'waiting' && session.reason === 'projects')) ? hasLocalCopy() : null,
       other: session.other && { name: session.other.name, at: session.other.at },
       mirrorError: session.mirrorError || null, mirrorAt: session.mirrorAt || null,
       conflicts: session.on ? conflictsOf(currentDir()) : [],
@@ -99,15 +100,23 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   }
   async function acquireNow(force) {
     if (!session.on) return null;
-    if (!fs.existsSync(currentDir())) { session.state = 'missing'; return syncInfo(); }
-    // 드라이브가 아직 내려오지 않은 빈 경로에 잠금이나 새 데이터를 만들지 않는다.
-    if (!fs.existsSync(path.join(currentDir(), 'projects')) || !fs.existsSync(path.join(currentDir(), 'files'))) {
-      session.state = 'waiting';
-      return syncInfo();
+    const root = currentDir();
+    if (!fs.existsSync(root)) { session.state = 'missing'; return syncInfo(); }
+    const wait = reason => { Object.assign(session, { state: 'waiting', reason }); return syncInfo(); };
+    // 드라이브가 아직 내려오지 않은 빈 경로에 잠금이나 새 데이터를 만들지 않는다. 직접 인수해도 마찬가지다.
+    if (!fs.existsSync(path.join(root, 'projects'))) return wait('projects');
+    const noFiles = !fs.existsSync(path.join(root, 'files'));
+    if (!force && noFiles && await expectsFiles(root)) return wait('files');
+    // 덜 받은 폴더를 직접 연 경우, 그 내용으로 바뀌기 전의 이 컴퓨터 사본을 따로 남긴다.
+    if (force && session.state === 'waiting' && fs.existsSync(localDir)) {
+      await fsp.cp(localDir, path.join(backupsDir, 'before-open-' + stamp() + '-' + newId()), { recursive: true });
+      await pruneBackups(backupsDir, 'before-open', log);
     }
-    const result = await claim(currentDir(), force);
+    const result = await claim(root, force);
     session.other = result.other;
-    if (result.state) { session.state = result.state; return syncInfo(); }
+    if (result.state) { Object.assign(session, { state: result.state, reason: 'changes' }); return syncInfo(); }
+    // 구 버전 폴더에 없는 보조 폴더는 잠금을 잡은 뒤에만 만든다.
+    if (noFiles) for (const name of ['history', 'files', 'backups', 'trash']) await fsp.mkdir(path.join(root, name), { recursive: true });
     session.held = true;
     session.state = 'ok';
     session.lastActive = Date.now();
@@ -117,6 +126,22 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     return null;
   }
 
+  // files가 없는 폴더가 첨부 기능 이전 버전의 것인지, 아직 덜 받은 것인지 구분한다.
+  // 첨부를 쓴 흔적이 있거나 이 컴퓨터 사본보다 지원서가 적으면 덜 받은 것으로 본다.
+  async function expectsFiles(root) {
+    const lock = readLock(root);
+    if (fs.existsSync(path.join(root, storage.MARKER)) || fs.existsSync(path.join(root, 'specs.json')) ||
+        lock?.filesHash || lock?.filesDigest) return true;
+    const names = async dir => { try { return await fsp.readdir(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
+    if ((await names(path.join(localDir, 'files'))).length) return true;
+    if (lock && lock.id !== machine.id && lock.hash) return false; // 지원서를 다 받았는지는 claim이 지문으로 확인한다.
+    const there = new Set(await names(path.join(root, 'projects')));
+    return (await names(path.join(localDir, 'projects'))).some(name => name.endsWith('.json') && !there.has(name));
+  }
+
+  const hasLocalCopy = () => {
+    try { return fs.readdirSync(path.join(localDir, 'projects')).some(name => name.endsWith('.json')); } catch { return false; }
+  };
   async function dropLock() {
     const hash = await fingerprint(currentDir());
     const { filesHash, filesDigest } = await storage.attachmentHashes(currentDir());
@@ -269,14 +294,20 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     return syncInfo();
   }
 
-  async function syncDisconnect(useLocal) {
+  async function syncDisconnect(useLocal, empty) {
     if (!session.on) return syncInfo();
     let missing = false;
     try { await fsp.stat(currentDir()); }
     catch (e) { if (e.code === 'ENOENT') missing = true; else throw e; }
+    // 지원서 폴더가 없으면 쓸 수 없는 폴더다. 그쪽에는 아무것도 쓰지 않고 연결만 끊는다.
+    if (!missing && !fs.existsSync(path.join(currentDir(), 'projects'))) missing = true;
     if (!missing && useLocal) throw httpError(409, '동기화 폴더가 다시 연결됐습니다. 연동 상태를 다시 확인해 주세요.');
     if (missing) {
       if (!useLocal) throw httpError(409, '동기화 폴더를 찾지 못했습니다. 마지막 로컬 사본을 사용할지 확인해 주세요.');
+      // 사본이 없는 컴퓨터는 사용자가 확인한 경우에만 빈 상태로 연다.
+      if (empty && !hasLocalCopy()) {
+        for (const name of ['projects', 'history', 'files', 'backups', 'trash']) await fsp.mkdir(path.join(localDir, name), { recursive: true });
+      }
       const local = await storage.inspect(localDir);
       if (!local.entries.some(e => e.key === 'projects')) throw httpError(409, '사용할 수 있는 로컬 사본이 없습니다.');
     } else {
@@ -349,7 +380,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     info: syncInfo, candidates: () => session.on ? [] : syncCandidates(),
     write, withData, preview, active, releaseSoon, takeover,
     connect: body => switchData(() => syncConnect(body)),
-    disconnect: useLocal => switchData(() => syncDisconnect(useLocal)),
+    disconnect: (useLocal, empty) => switchData(() => syncDisconnect(useLocal, empty)),
     dispose() { clearInterval(heartbeat); clearTimeout(releaseTimer); },
     async drain() { await writeQueue; await release(); },
   };

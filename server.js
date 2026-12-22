@@ -125,7 +125,7 @@ async function syncApi(req, res, parts, m) {
   if (r === 'pick') return send(res, 200, await pickFolder());
   if (r === 'preview') return send(res, 200, await sync.preview(body.path));
   if (r === 'connect') return send(res, 200, await sync.connect(body));
-  if (r === 'disconnect') return send(res, 200, await sync.disconnect(body.useLocal === true));
+  if (r === 'disconnect') return send(res, 200, await sync.disconnect(body.useLocal === true, body.empty === true));
   if (r === 'takeover') return send(res, 200, await sync.takeover());
   if (r === 'release') { sync.releaseSoon(); return send(res, 200, { ok: true }); }
   if (r === 'active') return send(res, 200, sync.active());

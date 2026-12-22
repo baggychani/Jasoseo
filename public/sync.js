@@ -185,7 +185,7 @@ async function openSyncModal() {
     $('[data-off]', box).addEventListener('gc-confirm', e => {
       if (e.currentTarget.disabled || !box.isConnected) return;
       busy();
-      switchTo(() => disconnectSync(missing));
+      switchTo(() => disconnectSync(missing, s.localCopy === false));
     });
   };
 
@@ -193,8 +193,8 @@ async function openSyncModal() {
 }
 
 // 마지막 한 올이 끊긴 뒤 두 조각이 제자리로 돌아올 때까지 화면을 유지한다.
-async function disconnectSync(useLocal) {
-  await Promise.all([syncJ('POST', '/disconnect', { useLocal }), new Promise(resolve => setTimeout(resolve, 600))]);
+async function disconnectSync(useLocal, empty) {
+  await Promise.all([syncJ('POST', '/disconnect', { useLocal, empty }), new Promise(resolve => setTimeout(resolve, 600))]);
 }
 
 function providerOfPath(p = '') {
@@ -253,8 +253,13 @@ async function reloadAfterSave() {
 }
 
 function renderWall(info) {
-  const waitedLong = Date.now() - syWallSince > 20000;
+  const waitedLong = Date.now() - syWallSince > 10000;
   const prov = esc(info.provider || providerOfPath(info.dir));
+  // 길게 누르는 버튼이 있는 화면은 다시 그리지 않는다. 주기적인 상태 확인이 누르고 있는 버튼을 없앤다.
+  const view = [info.state, info.reason, info.dir, info.localCopy].join('|');
+  if ($('[data-off]', syWall)?.dataset.view === view) return;
+  const leave = info.localCopy === false
+    ? '연결을 끊으면 폴더는 그대로 두고 빈 상태로 열립니다.' : '연결을 끊으면 이 컴퓨터의 마지막 사본으로 열립니다.';
   let icon = prov === 'Google Drive' ? DRIVE_LOGO : SY_I.cloud, body;
   if (info.state === 'busy') {
     icon = SY_I.laptop;
@@ -263,25 +268,29 @@ function renderWall(info) {
       <div class="sy-live"><i></i>기다리는 중${info.other?.at ? ` · ${syncAgo(info.other.at)} 확인` : ''}</div>
       <div class="sy-acts"><button class="btn" data-take>여기서 쓰기</button></div>
       <small class="sy-fine">그쪽에서 아직 저장되지 않은 내용은 그쪽 브라우저에 임시본으로 남아요</small>`;
+  } else if (info.state === 'waiting' && info.reason === 'projects') {
+    body = `<h2>폴더에 지원서가 아직 없어요</h2>
+      <p>${prov} 동기화가 끝나면 바로 열려요.</p>
+      <p class="sy-wpath"><code class="sy-path">${esc(info.dir || '')}</code></p>
+      <p>${leave}</p>
+      <div class="sy-acts"><button class="btn primary" data-retry>다시 확인</button>${SY_DISCONNECT}</div>`;
   } else if (info.state === 'waiting') {
     body = `<h2>데이터를 받는 중이에요</h2>
-      <p>${prov}가 다른 컴퓨터의 변경을 내려받으면 바로 열려요.</p>
+      <p>${info.reason === 'files' ? '첨부 파일 폴더가 아직 내려오지 않았어요.'
+        : `${info.other?.name ? `<b>${esc(info.other.name)}</b>에서` : '다른 컴퓨터에서'} 고친 내용이 아직 다 내려오지 않았어요.`}</p>
       <div class="sy-live"><i></i>동기화 기다리는 중</div>
       ${waitedLong ? '<div class="sy-acts"><button class="btn ghost" data-take>기다리지 않고 열기</button></div>' : ''}`;
   } else if (info.state === 'missing') {
-    // 같은 경고를 다시 그리면 주기적인 상태 확인이 누르고 있는 버튼을 없앤다.
-    const previous = $('[data-off]', syWall);
-    if (previous && previous.dataset.dir === (info.dir || '')) return;
     icon = prov === 'Google Drive' ? DRIVE_LOGO : SY_I.warn;
     body = `<h2>동기화 폴더를 찾을 수 없어요</h2>
       <p>${prov} 앱이 켜져 있고 로그인돼 있는지 확인해 주세요.</p>
       <p class="sy-wpath"><code class="sy-path">${esc(info.dir || '')}</code></p>
-      <p>연결을 끊으면 이 컴퓨터의 마지막 사본으로 열립니다.</p>
+      <p>${leave}</p>
       <div class="sy-acts"><button class="btn primary" data-retry>다시 확인</button>${SY_DISCONNECT}</div>`;
   } else body = '<h2>여는 중…</h2>';
   syWall.innerHTML = `<div class="sywall-card"><span class="sy-big ${info.state === 'missing' ? 'warn' : ''}">${icon}</span>${body}</div>`;
   const off = $('[data-off]', syWall);
-  if (off) off.dataset.dir = info.dir || '';
+  if (off) Object.assign(off.dataset, { view, empty: info.localCopy === false ? '1' : '' });
 }
 
 // 3초마다 다시 확인. 이 창을 보고 있을 때만 잡으러 감
@@ -309,7 +318,7 @@ async function onWallClick(e) {
   b.disabled = true;
   try {
     const off = b.hasAttribute('data-off');
-    if (off) await disconnectSync(true);
+    if (off) await disconnectSync(true, b.dataset.empty === '1');
     else await syncJ('POST', '/takeover', { useLocal: false });
     clearInterval(syWallTimer);
     if (off) location.reload(); // 데이터 폴더가 바뀜 → 그대로 다시 엶

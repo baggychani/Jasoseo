@@ -10,7 +10,8 @@ const { newId, httpError } = require('./data-files');
 const LOCK_STALE = 150 * 1000;
 
 // 데이터 지문: 지원서·소재·수정 기록 파일 이름과 내용 (백업·휴지통·잠금 파일은 뺌)
-async function fingerprint(dir) {
+// 자격·스펙이 생기기 전 버전의 지문에는 specs.json이 없다.
+async function fingerprint(dir, lists = ['materials.json', 'specs.json']) {
   const h = crypto.createHash('sha1');
   const walk = async (rel) => {
     let ents;
@@ -27,7 +28,7 @@ async function fingerprint(dir) {
     }
   };
   for (const top of ['projects', 'history']) await walk(top);
-  for (const f of ['materials.json', 'specs.json']) {
+  for (const f of lists) {
     h.update(f + '\0');
     h.update(await fsp.readFile(path.join(dir, f)).catch(err => {
       if (err.code === 'ENOENT') return Buffer.alloc(0);
@@ -36,6 +37,9 @@ async function fingerprint(dir) {
   }
   return h.digest('hex').slice(0, 20);
 }
+
+const matchesOldHash = async (dir, hash) =>
+  !fs.existsSync(path.join(dir, 'specs.json')) && await fingerprint(dir, ['materials.json']) === hash;
 
 function createDeviceLock(machine) {
   function readLock(dir) {
@@ -76,8 +80,9 @@ function createDeviceLock(machine) {
     const cur = await fingerprint(dir);
     let filesDigest;
     if (!force && other && !other.held) {
-      if (other.hash && cur !== other.hash) return { state: 'waiting', other };
-      const actual = await storage.attachmentHashes(dir);
+      if (other.hash && cur !== other.hash && !await matchesOldHash(dir, other.hash)) return { state: 'waiting', other };
+      // 첨부 기능이 없던 버전의 폴더에는 files가 없다. 첨부 지문이 남아 있으면 아직 덜 받은 것이다.
+      const actual = fs.existsSync(path.join(dir, 'files')) ? await storage.attachmentHashes(dir) : {};
       filesDigest = actual.filesDigest;
       if ((other.filesHash && other.filesHash !== actual.filesHash) ||
           (other.filesDigest && other.filesDigest !== filesDigest)) return { state: 'waiting', other };
