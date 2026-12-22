@@ -1,0 +1,44 @@
+/* 브라우저에서 읽는 종이와 PDF 인쇄본의 공통 서식 */
+.xfer-paper {
+  --paper-ink: #191b20;
+  --paper-secondary: #51545d;
+  --paper-line: #bcc0c8;
+  --paper-accent: #3451b2;
+  box-sizing: border-box;
+  color: var(--paper-ink);
+  background: white;
+  font: 400 16px/1.6 "Pretendard Variable", "Malgun Gothic", sans-serif;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.012em;
+}
+.xfer-paper :is(h2, h3, p) { margin: 0; }
+.xfer-title { padding-bottom: 1.25em; border-bottom: 2px solid currentColor; }
+.xfer-title h2 { font-size: 2.6em; line-height: 1.25; font-weight: 630; letter-spacing: -.04em; }
+.xfer-title p { margin-top: .22em; font-size: 1.45em; font-weight: 500; line-height: 1.45; letter-spacing: -.02em; }
+.xfer-title div { margin-top: .68em; line-height: 1.5; font-size: 1.08em; }
+.xfer-title svg { width: 1.14em; height: 1.14em; vertical-align: -.16em; margin-right: .5em; color: var(--paper-secondary); }
+.xfer-title .xfer-url { font-size: .94em; color: var(--paper-secondary); word-break: break-all; }
+.xfer-question { position: relative; padding: 1.45em 0 2em 3.5em; }
+.xfer-question:first-of-type { padding-top: 1.8em; }
+.xfer-question + .xfer-question { border-top: 1px solid var(--paper-line); }
+.xfer-index { position: absolute; left: 0; font-size: 1.52em; font-weight: 560; line-height: 1.35; color: var(--paper-accent); }
+.xfer-subject { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25em 1em; }
+.xfer-subject h3 { font-size: 1.3em; font-weight: 590; line-height: 1.5; letter-spacing: -.025em; }
+.xfer-subject span { color: var(--paper-secondary); font-size: .91em; margin-left: auto; }
+.xfer-prompt, .xfer-answer, .xfer-subject h3 { white-space: pre-wrap; }
+.xfer-prompt { margin-top: .3em !important; line-height: 1.65; }
+.xfer-answer { margin-top: 1em; line-height: 1.85; letter-spacing: 0; }
+.xfer-lines i { display: block; height: 1.55em; border-bottom: 1px solid var(--paper-line); }
+
+@media print {
+  @page { size: A4; margin: 18mm 17mm 19mm; }
+  html:has(.xfer-paper), body:has(.xfer-paper) { margin: 0; padding: 0; background: white; height: auto; }
+  .xfer-paper { font-size: 10.5pt; font-variant-numeric: normal; print-color-adjust: exact; }
+  .xfer-title, .xfer-intro, .xfer-lines { break-inside: avoid; }
+  .xfer-title, .xfer-intro { break-after: avoid; }
+  .xfer-question:has(.xfer-lines) { break-inside: avoid; }
+  .xfer-answer, .xfer-prompt { orphans: 3; widows: 3; }
+}

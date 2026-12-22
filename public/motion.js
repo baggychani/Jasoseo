@@ -1,28 +1,33 @@
 'use strict';
 
 const AppMotion = (() => {
-  let switching = false;
+  let active;
+  const skipTransition = () => active?.skipTransition();
 
   async function transition(name, update) {
     const root = document.documentElement;
     root.classList.add(name);
-    switching = true;
     let result;
     const apply = () => result ??= Promise.resolve().then(update);
     try {
-      const effect = document.startViewTransition(apply);
-      effect.ready.catch(() => {}); // 가려진 탭에서는 애니메이션만 건너뛴다.
-      await effect.finished;
+      active = document.startViewTransition(apply);
+      active.ready.catch(() => {}); // 가려진 탭에서는 애니메이션만 건너뛴다.
+      await active.finished;
     } catch {
       await apply();
     } finally {
       root.classList.remove(name);
-      switching = false;
+      active = null;
     }
   }
 
   function sheet(name, update) {
-    if (switching || !document.startViewTransition ||
+    // 종이가 놓이는 도중 바로 뒤로 가면 이전 스냅샷을 붙들지 않는다.
+    if (active) {
+      skipTransition();
+      return update();
+    }
+    if (!document.startViewTransition ||
         matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
     return transition(name, update);
   }
@@ -31,7 +36,7 @@ const AppMotion = (() => {
 
   // 이전 화면은 고정하고 새 화면을 버튼의 중심에서 가장 먼 모서리까지 펼친다.
   async function switchTheme(button, update) {
-    if (switching) return;
+    if (active) return;
     if (!document.startViewTransition || !CSS.registerProperty ||
         matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
 
@@ -54,5 +59,5 @@ const AppMotion = (() => {
     }
   }
 
-  return { switchTheme, liftSheet, placeSheet };
+  return { switchTheme, liftSheet, placeSheet, skipTransition };
 })();

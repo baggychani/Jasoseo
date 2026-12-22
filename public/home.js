@@ -152,7 +152,10 @@ const { renderHome, renderNav } = (() => {
           </button>
           <h1 class="home-greeting"></h1>
         </div>
-        <button class="btn primary" data-act="new-project">+ 새 지원서</button>
+        <div class="home-actions">
+          <a class="btn" href="#/import">${UPLOAD_I}가져오기</a>
+          <button class="btn primary" data-act="new-project">+ 새 지원서</button>
+        </div>
       </header>
       ${S.broken?.length ? `
       <div class="banner warn">

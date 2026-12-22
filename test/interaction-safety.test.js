@@ -82,7 +82,7 @@ test('설정은 원래 지원서에만 저장한다. 순서 이동은 양식과 
   assert.equal(p.name, 'edited');
 });
 
-test('복사 실패와 저장 충돌을 성공으로 알리지 않고, 첨삭 메모를 닫기 전 확인한다', async () => {
+test('복사 실패와 첨삭 취소를 알리고, 내보내기는 저장 충돌 중에도 먼저 미리보기를 연다', async () => {
   const { ctx, run, nodes, root, S, actions } = page();
   await ctx.copyText('text');
   assert.match(nodes['#toast'].textContent, /복사하지 못했습니다/);
@@ -99,7 +99,8 @@ test('복사 실패와 저장 충돌을 성공으로 알리지 않고, 첨삭 �
   ctx.download = name => { file = name; };
   await run("ACTIONS['export-project']()");
   assert.equal(exports, 0);
-  assert.match(file, /임시/);
+  assert.equal(file, undefined);
+  assert.equal(ctx.location.hash, '#/export/A');
 });
 
 test('스펙 입력의 Tab 순서와 자동 만료일 갱신, 직접 입력한 만료일 보존', () => {

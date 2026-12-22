@@ -35,7 +35,6 @@ const ProjectForms = (() => {
     });
     form.addEventListener('change', ({ target }) => {
       if (target.name === 'unit') syncLimitForm(form);
-      if (target.name === 'dl-hour') fv(form, 'dl-min').disabled = !target.value;
     });
     syncLimitForm(form);
     return form;
@@ -106,11 +105,36 @@ const ProjectForms = (() => {
       mins.push(m);
       mins.sort();
     }
+    // Chromium의 날짜 입력은 max의 연도 자릿수에 맞춰 다음 칸으로 넘어간다.
     return `<div class="dl-row">
-      <input name="dl-date" type="date" value="${esc(date)}" aria-label="마감 날짜">
+      <input name="dl-date" type="date" min="0001-01-01" max="9999-12-31" value="${esc(date)}" aria-label="마감 날짜" ${h ? 'required' : ''}>
       <select name="dl-hour" aria-label="마감 시">${opt('', '시간 없음', h)}${[...Array(24)].map((_, i) => opt(pad(i), `${pad(i)}시`, h)).join('')}</select>
       <select name="dl-min" aria-label="마감 분" ${h ? '' : 'disabled'}>${mins.map((x) => opt(x, `${x}분`, m || '00')).join('')}</select>
     </div>`;
+  }
+
+  function syncDeadline(form) {
+    const date = fv(form, 'dl-date'), hour = fv(form, 'dl-hour'), minute = fv(form, 'dl-min');
+    minute.disabled = !hour.value;
+    date.required = !!hour.value;
+    let error = '';
+    if (date.required && !date.value) error = '마감 시각을 지정하려면 날짜도 입력해 주세요.';
+    else if (!JasoDeadline.isValid(readDeadline(form))) error = '마감 날짜와 시각을 확인해 주세요. 연도는 네 자리로 입력해 주세요.';
+    date.setCustomValidity(error);
+    return date;
+  }
+
+  function bindDeadline(form) {
+    const update = ({ target }) => {
+      if (target.name?.startsWith('dl-')) syncDeadline(form);
+    };
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+  }
+
+  function validateDeadline(form) {
+    // 일부만 입력한 날짜는 value가 비어 있어도 브라우저의 badInput 검사를 통과하지 못한다.
+    return syncDeadline(form).reportValidity();
   }
 
   function readDeadline(form) {
@@ -155,6 +179,7 @@ const ProjectForms = (() => {
           </div>
         </div>
       </form>`, saveProjectSettings);
+    bindDeadline(form);
     bindProjectDelete(form, p);
   }
 
@@ -278,5 +303,5 @@ const ProjectForms = (() => {
       if (S.route.qid !== qid) renderProject();
     },
   });
-  return { projectFields, readProjectFields, limitFields, readLimit, syncLimitForm };
+  return { projectFields, readProjectFields, bindDeadline, validateDeadline, limitFields, readLimit, syncLimitForm };
 })();

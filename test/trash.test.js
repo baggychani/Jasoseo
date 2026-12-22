@@ -165,6 +165,12 @@ test('영구 삭제하면 지금 없는 PDF의 미리보기 캐시를 지우고 
     const res = await fetch(`${url}/api/projects/${project.id}/files?name=${encodeURIComponent(name)}`, { method: 'POST', body: '%PDF-1.4 ' + name });
     assert.equal(res.status, 200);
   }
+  // Windows는 업로드 직후 비동기로 썸네일을 만든다. 렌더링 중에는 임시 그림을
+  // 정리하지 않으므로 같은 작업의 응답을 기다린다. 가짜 PDF라 결과는 404다.
+  await Promise.all(['keep.pdf', 'gone.pdf'].map(async name => {
+    const response = await fetch(`${url}/api/projects/${project.id}/thumb/${name}`);
+    assert.equal(response.status, 404);
+  }));
   // 서버와 같은 규칙으로 남아 있는 PDF의 캐시 이름을 만든다.
   const src = path.join(dataDir, 'files', project.id, 'keep.pdf');
   const st = await fsp.stat(src);

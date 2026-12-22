@@ -4,7 +4,7 @@
    자소설 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.4.1'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.5.0'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -355,10 +355,13 @@ function normalizeProject(p) {
 // ---------- 라우팅 ----------
 async function route({ placeSheet = false } = {}) {
   await EditorSave.leaveCurrent();
-  const prevView = S.route?.view;
+  const prevView = $('#main').dataset.view;
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'p' && parts[1]) S.route = { view: 'project', pid: parts[1], qid: parts[2] };
   else if (parts[0] === 'new') S.route = { view: 'new' };
+  else if (['export', 'import', 'reuse'].includes(parts[0])) {
+    S.route = { view: 'transfer', mode: parts[0], pid: parts[0] === 'import' ? null : parts[1] };
+  }
   else if (parts[0] === 'materials') S.route = { view: 'materials', mid: parts[1] };
   else if (parts[0] === 'specs') S.route = { view: 'specs', sid: parts[1] };
   else if (parts[0] === 'search') S.route = { view: 'search' };
@@ -368,12 +371,21 @@ async function route({ placeSheet = false } = {}) {
   document.body.classList.remove('focus');
   // 자격·스펙 안에서 항목만 바꿀 때는 목록·검색칸은 두고 오른쪽만 바꿈 (깜빡임 없이)
   if (prevView === 'specs' && S.route.view === 'specs' && $('#spec-detail')) { softSpecs(); renderNav(); return; }
+  const next = S.route;
   const show = () => {
+    if (S.route !== next) return AppMotion.skipTransition(); // 첫 프레임 전에 다른 주소로 이동
     render();
     $('#main').scrollTop = 0;
   };
-  if (placeSheet && S.route.view === 'new') return AppMotion.placeSheet(show);
-  if (prevView === 'new' && S.route.view !== 'project') return AppMotion.liftSheet(show);
+  // 전체 화면 안에서 내보내기 → 양식 재사용처럼 이동할 때는 종이를 다시 놓지 않는다.
+  const wasSheet = prevView === 'new' || prevView === 'transfer';
+  const isSheet = next.view === 'new' || next.view === 'transfer';
+  if (prevView && !wasSheet && (next.view === 'transfer' || (placeSheet && next.view === 'new'))) {
+    return AppMotion.placeSheet(show);
+  }
+  if (!isSheet && (prevView === 'transfer' || (prevView === 'new' && next.view !== 'project'))) {
+    return AppMotion.liftSheet(show);
+  }
   show();
 }
 
@@ -384,6 +396,7 @@ function render() {
   applyLayout();
   if (v === 'project') renderProject();
   else if (v === 'new') renderNewProject();
+  else if (v === 'transfer') renderTransfer();
   else if (v === 'materials') renderMaterials();
   else if (v === 'specs') renderSpecs();
   else if (v === 'search') renderSearch();
@@ -434,7 +447,8 @@ function renderProject() {
       <div class="ph-actions" ${draft ? 'inert' : ''}>
         ${p.url ? `<a class="btn ghost" href="${esc(p.url)}" target="_blank" rel="noopener">지원 페이지 ↗</a>` : ''}
         <button class="btn ghost" data-act="read-project">전체 읽기</button>
-        <button class="btn ghost" data-act="export-project">텍스트 내보내기</button>
+        <button class="btn ghost" data-act="export-project">내보내기</button>
+        <a class="btn ghost" href="#/reuse/${p.id}" title="이 양식으로 새 지원서 만들기">양식 재사용</a>
         <button class="btn ghost" data-act="project-settings">지원서 설정</button>
       </div>
     </header>
@@ -696,34 +710,6 @@ window.addEventListener('beforeunload', e => {
 
 function fv(form, name) { return form.elements.namedItem(name); }
 
-function exportProjectText(p, { version, exportedAt }) {
-  const d = new Date(exportedAt);
-  const date = [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())];
-  const time = [d.getHours(), d.getMinutes(), d.getSeconds()].map(pad);
-  const offset = -d.getTimezoneOffset();
-  const zone = `UTC${offset < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
-  const number = version ? `v${String(version).padStart(4, '0')}` : '';
-  const lines = [];
-  lines.push(`${p.name}${p.role ? ' — ' + p.role : ''}`);
-  lines.push(`내보낸 시각: ${date.join('-')} ${time.join(':')} (${zone})`);
-  lines.push(`내보내기 버전: ${number || '미부여 (임시 내보내기)'}`);
-  if (p.deadline) lines.push(`마감: ${fmtDeadline(p.deadline)}`);
-  lines.push('');
-  p.questions.forEach((q, i) => {
-    lines.push('='.repeat(40));
-    lines.push(`${i + 1}. ${q.title}`);
-    if (q.prompt) lines.push(q.prompt);
-    const v = measure(q.content, q.limit);
-    lines.push(`(${fmt(v)}${q.limit.max ? ' / ' + fmt(q.limit.max) : ''} ${UNIT_LABEL[q.limit.unit]})`);
-    lines.push('');
-    lines.push(normText(q.content));
-    lines.push('');
-  });
-  const name = p.name.replace(/[\\/:*?"<>|]/g, '_');
-  const suffix = number || `임시_${time[2]}${String(d.getMilliseconds()).padStart(3, '0')}`;
-  download(`${name}_${date.join('')}_${time.slice(0, 2).join('')}_${suffix}.txt`, lines.join('\r\n'));
-}
-
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
@@ -772,21 +758,9 @@ const ACTIONS = {
     setSaveState(S.saveState);
   }),
   sync: () => openSyncModal(),
-  'export-project': async () => {
+  'export-project': () => {
     const p = curProject();
-    if (!p) return;
-    let snapshot = structuredClone(p);
-    let metadata;
-    try {
-      await requireSaved();
-      if (p !== curProject()) return;
-      snapshot = structuredClone(p);
-      metadata = await api('POST', `/projects/${p.id}/exports`, { updatedAt: p.updatedAt });
-    } catch {
-      metadata = { exportedAt: Date.now() };
-      toast('번호 없이 임시 사본을 내보냈습니다', 'error');
-    }
-    exportProjectText(snapshot, metadata);
+    if (p) location.hash = '#/export/' + p.id;
   },
   'copy-answer': () => copyText(normText(curQuestion()?.content || '')),
   'copy-text': (el) => {
@@ -894,6 +868,13 @@ document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.defaultPrevented) return;
   const saveKey = (e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyS' || e.key.toLowerCase() === 's');
   if (saveKey && e.repeat) { e.preventDefault(); return; }
+  if (S.route?.view === 'transfer' && !$('#modal-root').children.length) {
+    if (saveKey) {
+      e.preventDefault();
+      toast('미리보기를 확인한 뒤 화면의 버튼을 눌러 주세요.');
+    } else if (e.key === 'Escape' && !e.repeat) $('.xfer-back')?.click();
+    return;
+  }
   if (S.route?.view === 'new' && !$('#modal-root').children.length) {
     if (saveKey) {
       e.preventDefault();

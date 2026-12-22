@@ -11,12 +11,13 @@ const { pickFolder, openFolder } = require('./folder-window');
 const { createAttachmentStore } = require('./attachment-store');
 const { createChatGPT, AiError, CALLBACK_PATH } = require('./chatgpt');
 const { createProjectStore } = require('./project-store');
+const { projectPdf } = require('./project-pdf');
 const { createDeviceSync } = require('./device-sync');
 const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
 const { safeId, httpError, today, logTime, createDailyBackup } = require('./data-files');
 
-const SERVER_REVISION = 9; // 서버에서 목록 복구 완료, 보관 기간 단축 확인
+const SERVER_REVISION = 10; // 지원서 PDF 직접 내려받기
 const PORT = Number(process.env.PORT) || 4321;
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
@@ -184,6 +185,16 @@ async function api(req, res, pathname, query) {
   const m = req.method;
   const force = query.get('force') === '1';
   const parts = pathname.split('/').filter(Boolean).slice(1); // 'api' 제거
+
+  if (parts[0] === 'project-pdf' && parts.length === 1 && m === 'POST') {
+    if (!/^application\/json\s*(?:;|$)/i.test(req.headers['content-type'] || '')) throw httpError(415, 'JSON 요청이 필요합니다.');
+    const ac = new AbortController();
+    res.once('close', () => { if (!res.writableFinished) ac.abort(); });
+    const pdf = await projectPdf(await readBody(req), ac.signal);
+    if (ac.signal.aborted) return;
+    res.setHeader('Content-Disposition', 'attachment; filename="jasoseo.pdf"');
+    return send(res, 200, pdf, 'application/pdf');
+  }
 
   if (parts[0] === 'projects' && parts.length === 1) {
     if (m === 'GET') return send(res, 200, await projectStore.listProjects());

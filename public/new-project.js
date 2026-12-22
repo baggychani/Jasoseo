@@ -8,7 +8,7 @@ ACTIONS['new-project'] = () => {
 };
 
 const renderNewProject = (() => {
-  const { projectFields, readProjectFields, limitFields, readLimit, syncLimitForm } = ProjectForms;
+  const { projectFields, readProjectFields, bindDeadline, validateDeadline, limitFields, readLimit, syncLimitForm } = ProjectForms;
   const { parseQuestions, parseLimit, byteSamples, detectByteRule } = JasoWriting;
   const check = navSvg('<path d="m3 8 3.2 3.3L13 4.7"/>');
   const arrow = navSvg('<path d="M2 8h11M8.5 3l5 5-5 5"/>');
@@ -232,7 +232,7 @@ const renderNewProject = (() => {
       if (saving || index === step) return;
       if (!step && index > 0) {
         name.setCustomValidity(name.value.trim() ? '' : '기관·회사명을 입력해 주세요.');
-        if (!name.reportValidity() || !fv(form, 'url').reportValidity()) return;
+        if (!name.reportValidity() || !validateDeadline(form) || !fv(form, 'url').reportValidity()) return;
       }
       form.classList.add('np-stepping');
       show(index);
@@ -248,7 +248,7 @@ const renderNewProject = (() => {
     }
 
     name.oninput = () => name.setCustomValidity('');
-    fv(form, 'dl-hour').onchange = e => { fv(form, 'dl-min').disabled = !e.target.value; };
+    bindDeadline(form);
     paste.oninput = preview;
     for (const tab of tabs) tab.onclick = () => go(Number(tab.dataset.step));
     prev.onclick = () => go(step - 1);

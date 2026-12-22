@@ -5,6 +5,7 @@ const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { moveComments } = require('./public/writing');
+const JasoDeadline = require('./public/deadline');
 const { readJSON, writeJSONAtomic, newId, safeId, httpError, stamp, createDailyBackup } = require('./data-files');
 
 const AUTO_SNAPSHOT_GAP_MS = 3 * 60 * 1000;
@@ -225,6 +226,11 @@ function createProjectStore({ dirs, log, daily = createDailyBackup(dirs, log) })
       if (!broken && (prev?.id !== p.id || !Array.isArray(prev.questions))) {
         throw httpError(409, '기존 지원서 형식을 확인할 수 없어 원본을 유지했습니다.');
       }
+    }
+
+    // 이전 버전에서 저장한 마감은 본문 편집이나 보관본 복원을 막지 않는다.
+    if (!opts.restore && p.deadline !== undefined && p.deadline !== prev?.deadline && !JasoDeadline.isValid(p.deadline)) {
+      throw httpError(400, '마감은 네 자리 연도의 올바른 날짜와 시각으로 입력해 주세요.');
     }
 
     if (opts.restore) {

@@ -1,0 +1,145 @@
+/* 내보내기·가져오기·양식 재사용. 새 지원서와 .np 머리글, 입력, 버튼을 공유한다. */
+#app:has(> #main[data-view="transfer"]) { display: block; height: 100dvh; }
+#app:has(> #main[data-view="transfer"]) > :is(#nav, .rz) { display: none; }
+#main[data-view="transfer"] { height: 100%; background: var(--bg); scrollbar-gutter: auto; }
+.xfer { display: grid; height: 100%; grid-template-rows: auto minmax(0, 1fr); }
+.xfer-bar { background: var(--surface); overflow: hidden; scrollbar-gutter: stable both-edges; }
+.xfer-bar:not(:has(nav)) { grid-template-columns: 1fr auto; }
+.xfer-stage:has(.xfer-drop) { display: block; overflow: auto; background: var(--surface); }
+.xfer-drop { max-width: 772px; }
+.xfer-drop section:first-child h2 { margin-bottom: 0; }
+.xfer-drop .xfer-alert:not(:empty) { margin-top: 14px; }
+.xfer.dragging .drop { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
+.xfer.dragging .xfer-stage:not(:has(.xfer-drop)) { outline: 3px dashed var(--accent); outline-offset: -8px; }
+
+/* 넓은 창에서도 양쪽 내용을 한눈에 볼 수 있게 가운데 경계선을 기준으로 정렬한다. */
+.xfer-stage {
+  --inset: clamp(24px, 3vw, 44px);
+  --paper-width: 772px;
+  display: grid; min-height: 0; grid-template-columns: max(338px, 50% - 220px) minmax(0, 1fr);
+}
+.xfer-rail {
+  min-height: 0; overflow: auto; scrollbar-gutter: stable; scroll-padding-bottom: 136px;
+  padding: 32px calc(var(--inset) - 10px) 0 var(--inset);
+  background: var(--surface); border-right: 1px solid var(--border);
+}
+.xfer-rail > * { width: min(100%, 308px); margin-left: auto; }
+.xfer-settings fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.xfer-settings legend, .xfer-settings h2, .xfer-toolbar h2 {
+  padding: 0; font-size: 16px; font-weight: 650; line-height: 1.5; letter-spacing: -.015em;
+}
+.xfer-settings legend, .xfer-settings h2 { margin: 0 0 14px; }
+.xfer-settings .xfer-options { margin-top: 22px; }
+.xfer-settings .xfer-formats, .xfer-input-file { padding-bottom: 20px; border-bottom: 1px solid var(--border); }
+.xfer-formats label, .xfer-options label {
+  display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer;
+}
+.xfer-formats label { padding: 0 12px; border-radius: 8px; min-height: 44px; }
+.xfer-formats label + label { margin-top: 3px; }
+.xfer-formats label:hover { background: var(--surface-2); }
+.xfer-formats label:has(:checked) { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.xfer-formats input[type=radio], .xfer-options input {
+  flex: none; width: 16px; height: 16px; accent-color: var(--accent); margin: 0; padding: 0; cursor: inherit;
+}
+.xfer-formats input[type=radio]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.xfer-formats .ni { width: 18px; height: 18px; stroke-width: 1.25; }
+.xfer-settings small { margin-left: auto; color: var(--text-2); font-size: 12.5px; font-weight: 400; }
+.xfer-options legend { margin-bottom: 8px; }
+.xfer-options label:has(:disabled) { cursor: default; }
+.xfer-options label:has(:disabled:not(:checked)) { color: var(--muted); }
+.xfer-options input:checked:disabled {
+  appearance: none; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--sunken);
+  display: grid; place-items: center;
+}
+.xfer-options input:checked:disabled::before {
+  content: ""; width: 7px; height: 4px; border: solid var(--text-2); border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.xfer-help, .xfer-caution, .xfer-alert, .xfer-input-file span { font-size: 13px; line-height: 1.65; color: var(--text-2); }
+.xfer-help { margin: 14px 0 0; }
+.xfer-caution { color: var(--ochre); margin: 8px 0 0; }
+.xfer-alert { color: var(--bad); }
+.xfer-rail footer { flex-direction: column; margin-top: 20px; }
+.xfer-rail footer .btn { width: 100%; }
+.xfer-rail footer .xfer-copy { font-size: 14px; font-weight: 500; gap: 8px; height: 36px; margin-top: 8px; }
+.xfer-rail .xfer-alert:not(:empty), .xfer-print { margin-bottom: 10px; }
+.xfer-rail .mat-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.xfer-rail .dl-row { display: grid; grid-template-columns: 1fr 1fr; }
+.xfer-rail .dl-row input { grid-column: 1 / -1; }
+.xfer-rail .dl-row select { width: 100%; }
+.xfer-input-file h2 + p { margin: 0 0 4px; word-break: break-all; font-size: 14px; color: var(--text); }
+.xfer-input-file .link-btn { display: block; margin-top: 10px; color: var(--accent); font-size: 13px; }
+
+.xfer-preview { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.xfer-toolbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+  margin: 0 var(--inset); padding: 28px 0 16px; max-width: var(--paper-width);
+}
+.xfer-summary { margin-right: auto; font-size: 13px; color: var(--text-2); }
+.xfer-zoom {
+  display: flex; align-items: center; background: var(--surface); font-size: 13px;
+  border-radius: 7px; border: 1px solid var(--border-strong); font-variant-numeric: tabular-nums;
+}
+.xfer-zoom button { border: none; border-radius: 6px; background: transparent; height: 30px; min-width: 32px; padding: 0; }
+.xfer-zoom button:nth-child(2) { border-inline: 1px solid var(--border); border-radius: 0; min-width: 54px; }
+.xfer-zoom button:disabled { opacity: .38; cursor: default; }
+.xfer-zoom button:hover:not(:disabled) { background: var(--sunken); }
+.xfer-scroller { flex: 1; overflow: auto; scrollbar-gutter: stable; padding: 12px var(--inset) 40px; margin-top: -12px; }
+.xfer-scroller:focus-visible { outline-offset: -3px; }
+.xfer-sheet { max-width: var(--paper-width); container-type: inline-size; }
+.xfer-preview iframe { flex: 1; border: 0; width: 100%; }
+.xfer-paper .xfer-default { font-size: .85em; margin-top: 2em; color: var(--paper-secondary); text-align: right; }
+.xfer-sheet .xfer-text { margin: 0; white-space: pre-wrap; line-height: 1.85; }
+
+/* 화면의 글꼴과 배율은 앱을 따르고 인쇄에는 문서의 원래 서식을 쓴다. */
+@media screen {
+  .xfer-sheet .xfer-paper {
+    background: var(--surface); --paper-ink: var(--text); --paper-secondary: var(--text-2); --paper-accent: var(--accent);
+    --paper-line: var(--border);
+    font-family: var(--sans); font-size: calc(15px * var(--xfer-scale, 1));
+    padding: 5.6% 7.2% 8%; min-height: 117cqw;
+    border: 1px solid var(--border); box-shadow: 0 3px 12px rgb(20 23 35 / 7%);
+  }
+  .xfer-title h2 { font-size: 1.8em; font-weight: 700; }
+  .xfer-title p { font-size: 1.13em; }
+  .xfer-title div, .xfer-title .xfer-url { font-size: .9em; color: var(--text-2); }
+  .xfer-question { padding-left: 2.65em; }
+  .xfer-index { font-size: 1.2em; }
+  .xfer-subject h3 { font-size: 1.1em; font-weight: 650; }
+  .xfer-subject span { font-size: .86em; }
+  .xfer-prompt { font-size: .96em; color: var(--text-2); }
+}
+@container (max-width: 540px) {
+  .xfer-paper .xfer-subject { flex-direction: column; padding-left: 2.4em; }
+  .xfer-paper .xfer-subject span { margin-left: 0; }
+  .xfer-paper .xfer-question { padding-left: 0; }
+  .xfer-paper .xfer-prompt { margin-top: .8em !important; }
+}
+@media screen and (max-width: 820px) {
+  .xfer-stage { display: block; overflow: auto; --inset: 20px; }
+  .xfer-rail { padding: 22px var(--inset) 0; border-right: 0; border-bottom: 1px solid var(--border); overflow: visible; }
+  .xfer-rail > * { width: min(100%, 590px); margin-inline: auto; }
+  .xfer-rail footer { position: static; margin-top: 14px; padding: 14px 0; }
+  .xfer-settings .xfer-formats, .xfer-input-file { padding-bottom: 14px; }
+  .xfer-settings .xfer-options { margin-top: 14px; }
+  .xfer-scroller { margin: 0; padding: 0 12px 28px; overflow: visible; scrollbar-gutter: auto; }
+  .xfer-toolbar { gap: 8px; margin: 0; padding: 16px 12px; }
+  .xfer-toolbar h2 { font-size: 14px; }
+  .xfer-summary { font-size: 12.5px; }
+  .xfer-preview iframe { flex: none; height: 80dvh; }
+  .xfer-sheet .xfer-paper { padding: 7% 6%; }
+  .xfer-title h2 { font-size: 1.6em; }
+}
+@media screen and (min-width: 380px) and (max-width: 820px) {
+  .xfer-options { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; }
+  .xfer-options label { gap: 6px; min-height: 40px; }
+  .xfer-options small { margin-left: 0; font-size: 12px; }
+}
+@media print {
+  body:has(.xfer) > :not(#app), .xfer-bar, .xfer-rail, .xfer-toolbar, .xfer-preview iframe { display: none !important; }
+  #app:has(.xfer), #main[data-view="transfer"], .xfer, .xfer-stage, .xfer-preview, .xfer-scroller, .xfer-sheet {
+    display: block !important; height: auto !important; overflow: visible; padding: 0; margin: 0; width: auto; container-type: normal;
+  }
+  .xfer-sheet .xfer-paper { padding: 0; min-height: 0; box-shadow: none; font-size: 10.5pt; background: white;
+    --paper-ink: #191b20; --paper-secondary: #51545d; --paper-line: #bcc0c8; --paper-accent: #3451b2; }
+}

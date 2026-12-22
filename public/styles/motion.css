@@ -62,7 +62,7 @@ input, textarea, [contenteditable="true"], .review-text, .read-answer, .note-cop
 /* 새 종이는 휘어진 아랫단이 먼저 닿고 모서리가 뒤따라 펴진다.
    스냅샷만 변형해 실제 입력 화면의 크기와 스크롤 범위는 유지한다. */
 .placing-sheet { --paper-time: 1.08s; }
-.placing-sheet #main[data-view="new"] { view-transition-name: project-paper; }
+.placing-sheet #main:is([data-view="new"], [data-view="transfer"]) { view-transition-name: project-paper; }
 .placing-sheet::view-transition-old(root) {
   mix-blend-mode: normal;
   animation: sheet-light var(--paper-time) ease-in reverse both;
@@ -99,6 +99,29 @@ input, textarea, [contenteditable="true"], .review-text, .read-answer, .note-cop
   0%, 38% { clip-path: ellipse(175% 260% at 68% -160%); filter: brightness(.94); }
   72% { clip-path: ellipse(215% 240% at 36% -140%); filter: brightness(1.02); }
   100% { clip-path: ellipse(300% 300% at 50% -195%); filter: brightness(1); }
+}
+
+/* 파일을 열면 설정과 문서가 차례로 나타난다. 옵션을 바꿀 때는 본문만 갱신한다. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .xfer-stage, .xfer-formats label { transition: background-color .18s; }
+  .xfer-bar .np-number { transition: background-color .2s, color .2s; }
+  .xfer-bar .done .ni { animation: np-check .26s ease-out; }
+  .xfer-drop .drop-ic { transition: transform .24s cubic-bezier(.2,.75,.3,1); }
+  .xfer.dragging .drop-ic { transform: translateY(-6px); }
+  .xfer-rail:has(.xfer-input-file) { animation: detail-open .28s cubic-bezier(.2,.75,.3,1) backwards; }
+  .xfer-stage:has(.xfer-input-file) .xfer-sheet {
+    animation: xfer-arrive .36s .06s cubic-bezier(.2,.75,.3,1) backwards;
+  }
+  .xfer-sheet .xfer-refresh { animation: xfer-refresh .22s ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xfer .xfer-drop .drop-ic { transform: none; transition: none; }
+}
+@keyframes xfer-arrive {
+  from { opacity: 0; transform: translateY(18px); }
+}
+@keyframes xfer-refresh {
+  from { opacity: .55; transform: translateY(4px); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
