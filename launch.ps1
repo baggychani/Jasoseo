@@ -19,7 +19,7 @@ function Show-LaunchError($message) {
 }
 
 if (-not (Test-Up)) {
-  if (-not (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+  if (-not (Test-Path -LiteralPath (Join-Path $root 'runtime\node.exe')) -and -not (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue)) {
     Show-LaunchError '자소설을 시작하려면 Node.js가 필요합니다. https://nodejs.org 에서 설치해 주세요.'
     exit 1
   }

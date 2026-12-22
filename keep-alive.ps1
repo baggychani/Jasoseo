@@ -33,7 +33,9 @@ function Merge-RunLogs {
   }
 }
 
-$node = (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+# exe로 설치했으면 함께 들어 있는 Node.js를 쓴다.
+$node = Join-Path $root 'runtime\node.exe'
+if (-not (Test-Path -LiteralPath $node)) { $node = (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
 if (-not $node) { $node = 'C:\Program Files\nodejs\node.exe' }
 $serverScript = '"' + (Join-Path $root 'server.js') + '"'
 

@@ -3,6 +3,7 @@ data/
 data-*/
 logs/
 node_modules/
+dist/
 # 컴퓨터마다 다른 설정(데이터 폴더 위치)
 config.json
 *.lnk

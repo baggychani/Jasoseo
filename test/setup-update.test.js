@@ -1,0 +1,79 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const { isNewer, readInstall, setupStore } = require('../setup-update');
+
+const base = 'https://github.com/baggychani/Jasoseo/releases/download/v1.0.1/';
+
+async function fixture(t, { data = Buffer.from('설치 파일'), asset = {}, exit = 0 } = {}) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseol setup '));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const dir = path.join(root, 'updates');
+  const calls = [], runs = [];
+  const digest = 'sha256:' + crypto.createHash('sha256').update('설치 파일').digest('hex');
+  const store = setupStore({
+    version: '1.0.0', dir,
+    request: async url => {
+      calls.push(url);
+      if (url.startsWith('https://api.github.com/')) {
+        return Response.json({ assets: [{ name: 'Jasoseol-Setup.exe', size: Buffer.byteLength('설치 파일'), digest,
+          browser_download_url: base + 'Jasoseol-Setup.exe', ...asset }] });
+      }
+      return new Response(data);
+    },
+    run: file => { runs.push(file); const child = new EventEmitter(); setImmediate(() => child.emit('exit', exit)); return child; },
+  });
+  return { store, dir, calls, runs };
+}
+
+test('버전은 숫자로 비교하고 더 높은 정식 버전만 새 버전으로 본다', () => {
+  for (const tag of ['v1.0.1', 'v1.0.10', 'v1.1.0', '2.0.0']) assert.equal(isNewer(tag, '1.0.0'), true, tag);
+  for (const tag of ['v1.0.0', 'v0.9.9', 'v1.0', 'latest', 'v1.0.1-beta', null]) assert.equal(isNewer(tag, '1.0.0'), false, String(tag));
+  assert.equal(isNewer('v1.0.9', '1.0.10'), false);
+});
+
+test('저장소에서 실행하면 설치본으로 보지 않는다', async t => {
+  assert.equal(readInstall(path.resolve(__dirname, '..')), null);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseol setup '));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, 'installed.json'), '{"version":"1.0.0"}');
+  assert.deepEqual(readInstall(root), { version: '1.0.0' });
+});
+
+test('확인한 설치 파일은 한 번만 받고, 바뀌었거나 설치에 실패하면 알린다', async t => {
+  const { store, dir, calls, runs } = await fixture(t);
+  assert.equal(await store.prepare('v1.0.0'), null);
+  assert.equal(calls.length, 0);
+  const job = await store.prepare('v1.0.1');
+  assert.equal(calls.length, 2);
+  await store.prepare('v1.0.1');
+  assert.equal(calls.length, 3);
+  await store.apply(job);
+  assert.deepEqual(runs, [job.file]);
+  await fs.writeFile(job.file, '다른 파일');
+  await assert.rejects(store.apply(job), /바뀌었/);
+  assert.equal(runs.length, 1);
+  await store.prepare('v1.0.0');
+  await assert.rejects(fs.access(dir));
+
+  const failed = await fixture(t, { exit: 1 });
+  await assert.rejects(failed.store.apply(await failed.store.prepare('v1.0.1')), /종료 코드 1/);
+});
+
+test('검증값이 다르거나 없고, 다른 주소이거나 설치 파일이 없는 릴리스는 받지 않는다', async t => {
+  for (const options of [
+    { data: Buffer.from('설치 파읽') }, { data: Buffer.alloc(1000) }, { asset: { digest: null } },
+    { asset: { name: 'other.exe' } }, { asset: { browser_download_url: 'https://example.org/Jasoseol-Setup.exe' } },
+    { asset: { size: 1024 ** 3 } },
+  ]) {
+    const { store, dir, runs } = await fixture(t, options);
+    await assert.rejects(store.prepare('v1.0.1'));
+    assert.deepEqual((await fs.readdir(dir).catch(() => [])).filter(f => f.endsWith('.exe')), []);
+    assert.equal(runs.length, 0);
+  }
+});

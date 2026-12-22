@@ -13,7 +13,17 @@
 - 자동 시작을 아예 없애려면: `Win+R` → `shell:startup` → `자소설 서버` 또는 기존 `자소서 작업실 서버` 바로가기 삭제
 - 서버 기록: `logs/server.log`, 오류: `logs/server.err.log`
 
-## 자동 업데이트
+## 설치
+
+[릴리스 페이지](https://github.com/baggychani/Jasoseo/releases/latest)에서 `Jasoseol-Setup.exe`를 받아 실행하세요. Node.js와 Git은 필요 없습니다. 64비트 Windows 10·11용입니다.
+
+- 글과 설정은 `%LOCALAPPDATA%\Jasoseol`에 저장하며, 업데이트하거나 프로그램을 제거해도 지우지 않습니다.
+- 새 정식 릴리스가 나오면 설치 파일을 받아 검증값을 확인하고, 자소설 창을 모두 닫은 뒤 자동으로 설치합니다.
+- 저장소를 복제해 쓰던 PC에서 실행하면 설정과 글을 복사해 이어 씁니다. 원래 폴더는 그대로 남습니다.
+
+설치 파일 만들기: `public/app.js`의 `APP_VERSION`을 올려 커밋하고 `packaging\build.ps1`을 실행합니다(Inno Setup 6 필요). `dist\Jasoseol-Setup.exe`를 같은 버전의 태그(`v1.0.0` 형식) 릴리스에 첨부하세요.
+
+## 저장소로 설치한 PC의 자동 업데이트
 
 공식 저장소를 Git으로 복제하고 `install.bat`으로 설치하면, 감시자가 서버를 시작할 때와 이후 한 시간마다 [GitHub의 최신 정식 릴리스](https://github.com/baggychani/Jasoseo/releases)를 확인합니다. 일반 푸시, 초안, 사전 릴리스는 적용하지 않습니다. 별도 설치 파일이나 GitHub 로그인은 필요 없습니다.
 

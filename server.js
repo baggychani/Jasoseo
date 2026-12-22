@@ -14,20 +14,25 @@ const { createProjectStore } = require('./project-store');
 const { projectPdf } = require('./project-pdf');
 const { createDeviceSync } = require('./device-sync');
 const { createUpdater, releaseStore } = require('./auto-update');
+const { readInstall, setupStore } = require('./setup-update');
 const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
 const { safeId, httpError, today, logTime, createDailyBackup } = require('./data-files');
 
-const SERVER_REVISION = 11; // GitHub 정식 릴리스 자동 업데이트
+const SERVER_REVISION = 12; // 설치 파일(exe) 설치와 업데이트
 const PORT = Number(process.env.PORT) || 4321;
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
+// exe로 설치하면 글과 설정을 프로그램 폴더 밖에 둔다. 업데이트하거나 제거해도 남는다.
+const INSTALL = readInstall(ROOT);
+const HOME = INSTALL && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jasoseol') : ROOT;
+fs.mkdirSync(HOME, { recursive: true });
 
 // ---------- 설정 (config.json: 컴퓨터마다 따로, .gitignore) ----------
 // { "machineId": "...", "dataDir": "G:\\내 드라이브\\자소서데이터" }
 // 시험용 환경변수: JASOSEOL_CONFIG(설정 파일), JASOSEOL_LOCAL(이 컴퓨터 데이터 폴더), JASOSEOL_NAME(컴퓨터 이름),
 //                 JASOSEOL_DATA(연동 없이 이 폴더를 바로 씀)
-const CONFIG_FILE = process.env.JASOSEOL_CONFIG ? path.resolve(process.env.JASOSEOL_CONFIG) : path.join(ROOT, 'config.json');
+const CONFIG_FILE = process.env.JASOSEOL_CONFIG ? path.resolve(process.env.JASOSEOL_CONFIG) : path.join(HOME, 'config.json');
 function loadConfig() {
   try {
     return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8').replace(/^\uFEFF/, ''));
@@ -45,7 +50,7 @@ const CONFIG = loadConfig();
 if (!CONFIG.machineId) { CONFIG.machineId = crypto.randomUUID(); saveConfig(); }
 
 // 이 컴퓨터의 데이터 폴더. 기기 연동 중에는 동기화 폴더의 최신 사본을 여기 둠(동기화 폴더가 망가져도 남게).
-const LOCAL_DATA = process.env.JASOSEOL_LOCAL ? path.resolve(process.env.JASOSEOL_LOCAL) : path.join(ROOT, 'data');
+const LOCAL_DATA = process.env.JASOSEOL_LOCAL ? path.resolve(process.env.JASOSEOL_LOCAL) : path.join(HOME, 'data');
 const LOCAL_BACKUPS = path.join(path.dirname(LOCAL_DATA), 'data-backups'); // 연결·끊기 전에 바뀌는 쪽을 보관
 const FIXED_DATA = process.env.JASOSEOL_DATA ? path.resolve(process.env.JASOSEOL_DATA) : '';
 
@@ -430,7 +435,7 @@ const LOCAL_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const LOCAL_ORIGINS = new Set([...LOCAL_HOSTS].map((h) => `http://${h}`));
 
 // 감시자가 다시 띄울 수 있는 설치본만 갱신한다. 수동 실행과 테스트 서버는 그대로 둔다.
-const releases = releaseStore(ROOT);
+const releases = INSTALL ? setupStore({ version: INSTALL.version, dir: path.join(HOME, 'updates') }) : releaseStore(ROOT);
 const updater = process.env.JASOSEOL_WATCHED === '1' && !FIXED_DATA && !process.env.PORT
   ? createUpdater({ store: releases, log, restart: restartForUpdate }) : null;
 function restartForUpdate(release) {
