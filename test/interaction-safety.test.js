@@ -48,7 +48,7 @@ test('설정은 원래 지원서에만 저장한다. 순서 이동은 양식과 
     dataset: { form: 'question', qid: 'q' }, isConnected: true,
     addEventListener(k, fn) { if (k === 'submit') submit = fn; },
     closest: key => key === '.modal-back' ? button : null, querySelector: () => button, querySelectorAll: () => [],
-    elements: { namedItem: () => ({ value: 'edited', checked: false }) },
+    elements: { namedItem: () => ({ value: 'edited', checked: false, setCustomValidity: noop }) },
     requestSubmit: () => submit({ preventDefault: noop }),
   };
   nodes['#modal-root form[data-form]'] = form;

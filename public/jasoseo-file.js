@@ -83,15 +83,31 @@ const JasoseoFile = (() => {
     return { unit, min: unit === 'none' ? 0 : min, max: unit === 'none' ? 0 : max, enc, nl };
   }
 
+  // 분량의 최소가 최대보다 크면 기준으로 쓸 수 없으므로 최대만 남긴다.
+  function usableLimit(limit) {
+    return limit.max > 0 && limit.min > limit.max ? { ...limit, min: 0 } : limit;
+  }
+
+  // 예전에 잘못 저장된 값 때문에 내 지원서를 꺼내지 못하는 일이 없게, 내보낼 때 빼는 항목을 알린다.
+  function repairs(p) {
+    const base = copyLimit(p.defaultLimit);
+    const limits = [base, ...p.questions.map(q => copyLimit(q.limit, base))];
+    return {
+      deadline: !deadline.isValid(p.deadline ?? ''),
+      limit: limits.some(limit => usableLimit(limit) !== limit),
+    };
+  }
+
   function pack(p, { answers = false, link = false } = {}) {
     checkQuestions(p?.questions);
     const defaultLimit = copyLimit(p.defaultLimit);
+    const due = p.deadline ?? '';
     const project = {
-      name: p.name, role: p.role ?? '', deadline: p.deadline ?? '',
+      name: p.name, role: p.role ?? '', deadline: deadline.isValid(due) ? due : '',
       ...(link === true && p.url ? { url: p.url } : {}),
-      defaultLimit,
+      defaultLimit: usableLimit(defaultLimit),
       questions: p.questions.map(q => ({
-        title: q.title ?? '', prompt: q.prompt ?? '', limit: copyLimit(q.limit, defaultLimit),
+        title: q.title ?? '', prompt: q.prompt ?? '', limit: usableLimit(copyLimit(q.limit, defaultLimit)),
         ...(answers === true ? { content: q.content ?? '' } : {}),
       })),
     };
@@ -123,7 +139,7 @@ const JasoseoFile = (() => {
     };
   }
 
-  return { MAX_BYTES, pack, parse, toProject };
+  return { MAX_BYTES, pack, repairs, parse, toProject };
 })();
 
 if (typeof module !== 'undefined') module.exports = JasoseoFile;

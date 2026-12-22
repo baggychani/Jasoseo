@@ -25,6 +25,13 @@ const ProjectForms = (() => {
     backdrop.addEventListener('mousedown', event => {
       if (event.target === backdrop) event.preventDefault();
     });
+    // 최소가 최대보다 큰 분량은 저장하지 않는다. 숨은 칸이 저장을 막지 않게 제한 없음이면 비운다.
+    const checkLimit = () => {
+      const { unit, min, max } = readLimit(form);
+      fv(form, 'max').setCustomValidity(unit !== 'none' && max && min > max ? '최대 분량은 최소 분량보다 작을 수 없어요.' : '');
+    };
+    form.addEventListener('input', checkLimit);
+    form.addEventListener('change', checkLimit);
     form.addEventListener('submit', event => {
       event.preventDefault();
       const target = targetOf(form);
@@ -37,6 +44,7 @@ const ProjectForms = (() => {
       if (target.name === 'unit') syncLimitForm(form);
     });
     syncLimitForm(form);
+    checkLimit();
     return form;
   }
 

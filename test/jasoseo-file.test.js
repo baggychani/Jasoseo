@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { MAX_BYTES, pack, parse, toProject } = require('../public/jasoseo-file');
+const { MAX_BYTES, pack, parse, repairs, toProject } = require('../public/jasoseo-file');
 const { startServer } = require('../test-support/server');
 
 const base = { unit: 'bytes', min: 10, max: 1200, enc: 'euckr', nl: 2 };
@@ -86,6 +86,24 @@ test('문항이 없거나 일부 설정만 저장한 예전 지원서도 읽는�
   assert.deepEqual(p.questions[0].limit, p.defaultLimit);
   assert.deepEqual(p.questions[1].limit, { ...p.defaultLimit, unit: 'none', max: 0 });
   assert.equal(p.questions[2].limit.min, 250);
+});
+
+test('예전에 잘못 저장된 마감과 분량이 있어도 내보내고 원본은 바꾸지 않는다', () => {
+  const p = structuredClone(source);
+  p.deadline = '20261-12-30T10:00';
+  p.defaultLimit = { ...base, min: 1500 };
+  p.questions[1].limit = { ...chars, min: 900 };
+  const before = structuredClone(p);
+  const file = pack(p, full);
+  assert.equal(file.project.deadline, '');
+  assert.deepEqual(file.project.defaultLimit, { ...base, min: 0 });
+  assert.deepEqual(file.project.questions[0].limit, { ...base, min: 0 });
+  assert.deepEqual(file.project.questions[1].limit, chars);
+  assert.equal(file.project.questions[0].content, source.questions[0].content);
+  assert.deepEqual(parse(JSON.stringify(file)), file);
+  assert.deepEqual(p, before);
+  assert.deepEqual(repairs(p), { deadline: true, limit: true });
+  assert.deepEqual(repairs(source), { deadline: false, limit: false });
 });
 
 test('백업, 잘못된 구조, 숨은 답변·메모, 잘못된 날짜와 분량은 미리보기 전에 거른다', () => {

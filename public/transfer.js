@@ -255,11 +255,15 @@ const renderTransfer = (() => {
       pageCheck.hidden = format !== 'pdf' || !navigator.pdfViewerEnabled;
       const answers = !reuse && fv(form, 'answers').checked;
       const link = !reuse && fv(form, 'link').checked;
-      caution.hidden = !exporting || !(answers || link);
-      caution.textContent = [
+      const fixed = JasoseoFile.repairs(source);
+      const notes = [
         answers ? '작성한 답변이 파일에 포함돼요.' : '',
         link ? '개인 전용 주소가 아닌지 확인해 주세요.' : '',
-      ].filter(Boolean).join(' ');
+        fixed.deadline ? '잘못 저장된 마감일은 빼고 내보내요.' : '',
+        fixed.limit ? '최소가 최대보다 큰 분량은 최대만 표시해요.' : '',
+      ].filter(Boolean);
+      caution.hidden = !exporting || !notes.length;
+      caution.textContent = notes.join(' ');
       summary.textContent = [
         `문항 ${source.questions.length}개`,
         answers ? `답변 ${answerCount}개 포함` : '양식만',
