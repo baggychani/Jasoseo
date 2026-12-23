@@ -22,8 +22,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 CreateUninstallRegKey={#RegKey}
-UninstallDisplayIcon={app}\public\app.ico
-SetupIconFile={#Stage}\public\app.ico
+UninstallDisplayIcon={app}\public\app-2.ico
+SetupIconFile={#Stage}\public\app-2.ico
 WizardStyle=modern
 DisableWelcomePage=yes
 DisableDirPage=yes
@@ -45,12 +45,12 @@ Source: "prepare.ps1"; Flags: dontcopy
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{#Desktop}\자소설"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app.ico"
-Name: "{#Programs}\자소설"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app.ico"
-Name: "{#Startup}\자소설 서버"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" keep-alive.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app.ico"
+Name: "{#Desktop}\자소설"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-2.ico"
+Name: "{#Programs}\자소설"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-2.ico"
+Name: "{#Startup}\자소설 서버"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" keep-alive.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-2.ico"
 
 [Run]
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; Flags: nowait; Check: not IsUpdate
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1 -NewWindow"; WorkingDir: "{app}"; Flags: nowait; Check: not IsUpdate
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" keep-alive.ps1"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
 
 [UninstallRun]

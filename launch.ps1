@@ -1,5 +1,7 @@
 ﻿# 자소설 실행기 (DailyHindi의 launch.ps1 방식)
 # 서버가 떠 있는지 확인 → 없으면 감시자(keep-alive.ps1)를 숨겨서 띄움 → 응답하면 앱 창 열기
+# -NewWindow: 설치를 마친 직후. 열려 있던 창은 옛 버전 화면이므로 앞으로 가져오지 않고 새 창을 연다.
+param([switch]$NewWindow)
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $port = 4321
 $url = "http://127.0.0.1:$port/"
@@ -43,30 +45,7 @@ if (-not (Test-Up)) {
   }
 }
 
-# 같은 브라우저 프로세스에 일반 창과 앱 창이 함께 있어 MainWindowHandle만으로는 찾을 수 없다.
-function Find-JasoseolWindow {
-  $handle = [IntPtr]::Zero
-  while ($true) {
-    $handle = [Jaso.AppWindow]::FindWindowEx([IntPtr]::Zero, $handle, 'Chrome_WidgetWin_1', '자소설')
-    if ($handle -eq [IntPtr]::Zero) { return $handle }
-    if (-not [Jaso.AppWindow]::IsWindowVisible($handle)) { continue }
-    $processId = 0
-    [void][Jaso.AppWindow]::GetWindowThreadProcessId($handle, [ref]$processId)
-    $owner = Get-Process -Id $processId -ErrorAction SilentlyContinue
-    if ($owner.ProcessName -in 'chrome', 'msedge') { return $handle }
-  }
-}
-
-function Set-JasoseolIcon($handle) {
-  # 아이콘을 바꾸지 못해도 자소설은 그대로 열려야 한다.
-  try {
-    . (Join-Path $root 'window-icon.ps1')
-    $command = "`"$env:SystemRoot\System32\wscript.exe`" `"$(Join-Path $root 'hidden.vbs')`" launch.ps1"
-    Set-TaskbarIcon $handle (Join-Path $root 'public\app.ico') 'Jasoseol' '자소설' $command
-  } catch {
-    Add-Content -LiteralPath (Join-Path $logDir 'server.log') -Value "$(Get-Date -Format s) [launch] 작업표시줄 아이콘 지정 실패: $($_.Exception.Message)" -Encoding utf8 -ErrorAction SilentlyContinue
-  }
-}
+. (Join-Path $root 'window-icon.ps1')
 
 function Open-JasoseolWindow($browser) {
   # 첫 창에 제목이 나타날 때까지 연속 클릭으로 들어온 실행 요청을 하나로 묶는다.
@@ -74,16 +53,9 @@ function Open-JasoseolWindow($browser) {
   $gate = [Threading.Mutex]::new($false, "Local\JasoseolLaunch-$port", [ref]$created)
   try {
     if (-not $created) { return }
-    Add-Type -Namespace Jaso -Name AppWindow -MemberDefinition @'
-[DllImport("user32.dll", CharSet = CharSet.Unicode)]
-public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
-[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
-[DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hwnd, out int processId);
-[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
-[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
-[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
-'@
+    $old = @()
     $handle = Find-JasoseolWindow
+    while ($NewWindow -and $handle -ne [IntPtr]::Zero) { $old += $handle; $handle = Find-JasoseolWindow $old }
     if ($handle -ne [IntPtr]::Zero) {
       if ([Jaso.AppWindow]::IsIconic($handle)) { [void][Jaso.AppWindow]::ShowWindowAsync($handle, 9) } # SW_RESTORE
       [void][Jaso.AppWindow]::SetForegroundWindow($handle)
@@ -94,7 +66,7 @@ public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cla
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
       Start-Sleep -Milliseconds 150
-      $handle = Find-JasoseolWindow
+      $handle = Find-JasoseolWindow $old
     } while ($handle -eq [IntPtr]::Zero -and $timer.Elapsed.TotalSeconds -lt 15)
     if ($handle -ne [IntPtr]::Zero) { Set-JasoseolIcon $handle }
   } finally {
