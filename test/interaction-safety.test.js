@@ -21,7 +21,7 @@ function page() {
   nodes['#toast'] = {};
   const ctx = vm.createContext({
     document, window: { addEventListener: document.addEventListener, innerWidth: 1200 }, navigator: {},
-    JasoWriting: {}, requestAnimationFrame: noop, setTimeout: noop, clearTimeout: noop,
+    JasoWriting: {}, NAV_I: {}, requestAnimationFrame: noop, setTimeout: noop, clearTimeout: noop,
     structuredClone, deleteButton: () => '', markDirty: noop, saveNow: noop, location: { hash: '#/p/A/q' },
     FormData: class { get() { return null; } },
   });

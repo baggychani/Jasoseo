@@ -1,6 +1,6 @@
 'use strict';
 
-// 첨부 한 개는 파일명을 확인한 뒤 삭제한다. 항목 자체를 지우는 버튼만 길게 누른다.
+// 첨부 한 개는 파일명을 확인한 뒤 삭제한다. 지원서도 물어본 뒤 삭제하고, 그 밖의 항목은 버튼을 길게 누른다.
 const AttachmentControls = (() => {
   function folder(action) {
     return `<button type="button" class="icon-btn attachment-folder" data-act="${action}" aria-label="폴더 열기" title="폴더 열기">${NAV_I.folder}</button>`;

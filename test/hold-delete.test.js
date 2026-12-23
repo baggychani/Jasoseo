@@ -39,8 +39,8 @@ test('삭제는 1.5초 연속 누를 때 한 번만 실행하고 이탈·창 전
   assert.equal(calls, 2);
 });
 
-for (const [variant, duration] of [['shred', 1500], [null, 2000], ['last-thread', 4000]]) {
-  test(`${variant || '차오르는 버튼'}은 ${duration}ms 연속으로 누를 때만 확정하고, 취소·화면 전환·창 닫기 때는 실행하지 않는다`,
+for (const [variant, duration] of [['shred', 1500], ['last-thread', 4000]]) {
+  test(`${variant}은 ${duration}ms 연속으로 누를 때만 확정하고, 취소·화면 전환·창 닫기 때는 실행하지 않는다`,
     () => checkHold(variant, duration));
 }
 
