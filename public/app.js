@@ -4,7 +4,7 @@
    자소설 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.0.4'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.1.0'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -355,6 +355,7 @@ function normalizeProject(p) {
 // ---------- 라우팅 ----------
 async function route({ placeSheet = false } = {}) {
   await EditorSave.leaveCurrent();
+  HomeUndo.clear();
   const prevView = $('#main').dataset.view;
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'p' && parts[1]) S.route = { view: 'project', pid: parts[1], qid: parts[2] };
@@ -771,16 +772,21 @@ const ACTIONS = {
   'font-toggle': (el) => { S.prefs.font = S.prefs.font === 'serif' ? 'sans' : 'serif'; savePrefs(); applyEditorPrefs(); el.textContent = S.prefs.font === 'serif' ? '명조' : '고딕'; },
   'font-size': (el) => { S.prefs.size = Math.min(24, Math.max(13, S.prefs.size + Number(el.dataset.d))); savePrefs(); applyEditorPrefs(); },
 
-  'project-delete': async el => {
+  'project-delete': async (el, _event, tear = null) => {
     const p = curProject();
     if (!p || p.id !== el.dataset.pid) return;
     await saveNow();
     if (!el.isConnected || curProject() !== p) return;
     if (S.dirty.has(p.id) || S.conflict || S.recoveryDrafts.has(p.id)) throw new Error('미저장 내용이 있어 삭제를 취소했습니다.');
-    await api('DELETE', '/projects/' + p.id);
+    const { key } = await api('DELETE', '/projects/' + p.id);
     S.projects = S.projects.filter(x => x.id !== p.id);
     EditorSave.clearDraft(p.id);
-    await AppMotion.liftSheet(async () => {
+    // 그사이 다른 화면으로 갔다면 찍어 둔 화면을 쓰지 않는다.
+    const here = S.current?.pid === p.id;
+    if (!here) tear?.close(true);
+    const back = { key, pid: p.id, hash: location.hash, scroll: $('#ed')?.scrollTop || 0, tear };
+    let offered = false;
+    await AppMotion.tearSheet(here ? tear : null, async torn => {
       if (el.isConnected) closeModal({ saved: true });
       if (S.current?.pid !== p.id) return renderNav();
       S.current = null;
@@ -788,8 +794,14 @@ const ACTIONS = {
       // 삭제한 주소를 덮어쓰고 메인이 그려진 뒤에만 새 화면을 캡처한다.
       history.replaceState(null, '', '#/');
       await route();
+      if (S.route.view !== 'home') return;
+      offered = true;
+      HomeUndo.offer({ ...back, torn });
     });
-    toast('지원서와 첨부파일을 휴지통으로 옮겼습니다');
+    if (!offered) {
+      tear?.close(true);
+      toast('지원서와 첨부파일을 휴지통으로 옮겼습니다');
+    }
   },
 
 };
@@ -973,7 +985,8 @@ async function init() {
     $('#main').innerHTML = `<div class="page"><h1>서버에 연결할 수 없습니다</h1><p>터미널에서 <code>node server.js</code>(또는 start.bat)를 실행한 뒤 새로고침하세요.</p><p class="muted small">${esc(e.message)}</p></div>`;
     return;
   }
-  route();
+  await route();
+  WhatsNew.showAfterUpdate();
 }
 
 // 지연 로드한 각 화면이 명령과 렌더 함수를 등록한 뒤 한 번만 시작한다.

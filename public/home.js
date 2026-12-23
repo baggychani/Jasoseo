@@ -1,7 +1,7 @@
 'use strict';
 
 // 홈과 왼쪽 내비게이션이 같은 지원서 순서와 상태 표시를 사용한다.
-const { renderHome, renderNav } = (() => {
+const { renderHome, renderNav, HomeUndo } = (() => {
   // 고정한 지원서가 맨 위, 그다음 작성 중(마감 순) → 끝난 것(최근 순)
   function sortProjects(list) {
     const active = (p) => p.status === 'writing' || p.status === 'hold';
@@ -39,11 +39,13 @@ const { renderHome, renderNav } = (() => {
   const updateButton = compact => `<button id="update-notice" class="btn primary upd-notice ${compact ? 'compact' : ''}" data-act="update-open"
     title="${esc(S.updateNotice || '')}" ${S.updateNotice ? '' : 'hidden'}>${compact ? '업데이트' : esc(S.updateNotice || '')}</button>`;
 
+  const LOGO = '<img class="logo" alt="" src="/icon.svg" srcset="/logo.png 2x" draggable="false">';
+
   function renderNav() {
     if (S.prefs.navHidden) {
       $('#nav').innerHTML = `
       <div class="nav-rail">
-        <div class="rail-head"><button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 펼치기 (Ctrl+B)" aria-label="메뉴 펼치기">${ICON_PANEL_L}</button></div>
+        <div class="rail-head"><button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 펼치기 (Ctrl+B)" aria-label="메뉴 펼치기">${LOGO}</button></div>
         ${navLinks(true)}
         ${updateButton(true)}
         <span class="save-ind"></span>
@@ -53,7 +55,7 @@ const { renderHome, renderNav } = (() => {
     const ps = sortProjects(S.projects);
     $('#nav').innerHTML = `
       <div class="brand-row">
-        <a class="brand" href="#/"><img class="logo" alt="" src="/icon.svg" srcset="/logo.png 2x"><span class="bn">자소설</span></a>
+        <a class="brand" href="#/">${LOGO}<span class="bn">자소설</span></a>
         <button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 접기 (Ctrl+B)" aria-label="메뉴 접기">${toolIcon('foldLeft')}</button>
       </div>
       <nav class="nav-links">${navLinks(false)}</nav>
@@ -75,7 +77,7 @@ const { renderHome, renderNav } = (() => {
           <button class="foot-btn" data-act="show-info" title="데이터가 저장되는 폴더">${NAV_I.folder}<span>데이터</span></button>
           <button class="foot-btn" data-act="theme-toggle" title="${S.prefs.theme === 'dark' ? '밝은 화면으로' : '어두운 화면으로'}">${S.prefs.theme === 'dark' ? NAV_I.sun : NAV_I.moon}<span>${S.prefs.theme === 'dark' ? '라이트' : '다크'}</span></button>
         </div>
-        <div class="nav-credit">© 2026 배기찬 · v${APP_VERSION}</div>
+        <div class="nav-credit">© 2026 배기찬 · <button data-act="whats-new" title="새로워진 점 보기" aria-label="버전 ${APP_VERSION}, 새로워진 점 보기">v${APP_VERSION}</button></div>
         ${updateButton(false)}
       </div>`;
   }
@@ -129,13 +131,66 @@ const { renderHome, renderNav } = (() => {
       greetingUntil = next.getTime();
       greetingText = lines[Math.floor(Math.random() * lines.length)];
     }
-    el.textContent = greetingText;
+    el.textContent = undo ? '후련하게 버렸어요. 다음 글로 가 볼까요?' : greetingText;
     const scene = homeScene(end);
     if (kongi.getAttribute('scene') !== scene) kongi.setAttribute('scene', scene);
     greetingTimer = setTimeout(updateHomeGreeting, next - now);
   }
 
+  // ---------- 지원서를 버린 직후 ----------
+  // 다른 화면으로 가면 route()가 치우고 원래 인사말로 돌아온다.
+  let undo = null;
+  const HomeUndo = {
+    offer(info) {
+      undo = info;
+      renderHome();
+    },
+    clear() {
+      undo?.tear?.close(true);
+      undo = null;
+    },
+  };
+
+  async function undoDelete(button) {
+    const item = undo;
+    if (!item || button.disabled) return;
+    button.disabled = true;
+    let project;
+    try {
+      await requireSaved();
+      ({ project } = await api('POST', '/trash/restore', { kind: 'project', key: item.key }));
+      if (!project) throw new Error('지원서를 읽지 못했습니다.');
+    } catch (e) {
+      button.disabled = false;
+      return toast('복구하지 못했습니다: ' + e.message, 'error');
+    }
+    if (!findProject(project.id)) S.projects.push(normalizeProject(project));
+    ProjectFiles.changed(project.id);
+    const done = `‘${project.name}’을(를) 복구했습니다`;
+    // 기다리는 사이 다른 화면으로 갔다면 그 화면을 그대로 둔다.
+    if (undo !== item) {
+      renderNav();
+      return toast(done);
+    }
+    undo = null; // 종이는 joinSheet가 다 붙인 뒤 치운다.
+    const app = $('#app');
+    app.inert = true;
+    try {
+      await AppMotion.joinSheet(item.tear, async () => {
+        if (S.route.view !== 'home') return renderNav();
+        history.replaceState(null, '', item.hash);
+        await route();
+        const editor = $('#ed');
+        if (editor) editor.scrollTop = item.scroll;
+      });
+    } finally {
+      if (!$('#modal-root').children.length) app.inert = false;
+    }
+    toast(done);
+  }
+
   function renderHome() {
+    if (undo && findProject(undo.pid)) HomeUndo.clear(); // 다른 창에서 이미 복구했다.
     // 고정 순서 등 목록만 다시 그릴 때는 콩이의 현재 장면을 유지한다.
     const currentKongi = $('.home-kongi');
     const ps = sortProjects(S.projects);
@@ -152,7 +207,11 @@ const { renderHome, renderNav } = (() => {
           <button class="home-kongi" type="button" data-act="play-kongi" aria-label="콩이와 놀기">
             <jaso-kongi aria-hidden="true"></jaso-kongi>
           </button>
-          <h1 class="home-greeting"></h1>
+          <div>
+            <h1 class="home-greeting"></h1>
+            ${undo ? `<p class="home-undo" role="status">${undo.torn ? '찢은' : '버린'} 글은 휴지통에 넣어 두었어요.
+              <button class="btn small" data-act="project-undo">${undo.torn ? '다시 붙이기' : '되돌리기'}</button></p>` : ''}
+          </div>
         </div>
         <div class="home-actions">
           <a class="btn" href="#/import">${UPLOAD_I}가져오기</a>
@@ -230,6 +289,7 @@ const { renderHome, renderNav } = (() => {
 
 
   Object.assign(ACTIONS, {
+    'project-undo': undoDelete,
     'play-kongi': el => $('jaso-kongi', el).playClick(),
     pin: (el, e) => {
       e.preventDefault();
@@ -244,5 +304,5 @@ const { renderHome, renderNav } = (() => {
     'toggle-nav': () => togglePanel('nav'),
   });
 
-  return { renderHome, renderNav };
+  return { renderHome, renderNav, HomeUndo };
 })();

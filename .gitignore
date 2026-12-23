@@ -6,6 +6,7 @@ node_modules/
 dist/
 # 컴퓨터마다 다른 설정(데이터 폴더 위치)
 config.json
+sync-seen.json
 *.lnk
 data.mirror-*/
 # ChatGPT 로그인 토큰 (이 컴퓨터에만)

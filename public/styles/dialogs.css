@@ -5,19 +5,17 @@
 .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
 .modal-head h3 { font-size: 17px; }
 .modal-foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); flex-wrap: wrap; }
-/* 모달의 아래쪽 여백과 합쳐 파쇄 조각이 떨어질 공간을 남긴다. */
-.project-foot { padding-bottom: 18px; }
+/* 설정창 위에 겹치는 확인 창. 뒤를 어둡게 하는 막도 창과 함께 사라지도록 그림자로 그린다. */
+.confirm-box { position: fixed; inset: 0; margin: auto; width: calc(100% - 48px); max-width: 400px; height: fit-content; border: 0; color: inherit; box-shadow: 0 0 0 200vmax rgba(15, 12, 5, .3), var(--shadow-lg); }
+.confirm-box::backdrop { background: none; }
+.btn.delete-solid, .btn.delete-solid:hover { background: var(--delete-water); border-color: transparent; color: #fff; }
+.btn.delete-solid:hover { filter: brightness(.9); }
+.btn.delete-solid .ni { width: 16px; height: 16px; }
 .project-actions { display: flex; gap: 8px; margin-left: auto; }
 gc-delete-button {
   flex: none; font-size: 13px;
   --gc-text: var(--text); --gc-surface: var(--surface); --gc-focus: var(--accent);
   --gc-danger: var(--delete-ink); --gc-fill: #db324a;
-}
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .modal-back:has(.project-foot) {
-    -webkit-backdrop-filter: var(--delete-filter, none);
-    backdrop-filter: var(--delete-filter, none);
-  }
 }
 .form-sub { font-size: 13px; margin: 6px 0 10px; }
 .limit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
@@ -136,6 +134,23 @@ del { background: var(--del); text-decoration: line-through; text-decoration-col
 .upd-notice.compact { width: 50px; margin: auto 0 8px; padding: 6px 0; font-size: 11px; }
 .nav-rail .upd-notice.compact:not([hidden]) + .save-ind { margin-top: 0; }
 .upd-notice[hidden] { display: none; }
+
+/* ---------- 새로워진 점 ---------- */
+.wn-top { text-align: center; }
+.wn-kongi { display: block; width: 144px; aspect-ratio: 6 / 5; margin: 0 auto 4px; padding: 0; border: 0; border-radius: 12px; background: none; }
+.wn-kongi jaso-kongi, .wn-kongi canvas { display: block; width: 100%; height: 100%; }
+.wn-top h3 { font: 600 22px/1.4 var(--display); }
+.wn-ver { margin: 18px 0 0; font-size: 12.5px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.wn-list { list-style: none; margin: 0; padding: 0; }
+.wn-list li { padding: 10px 0; }
+.wn-list li + li { border-top: 1px solid var(--border); }
+.wn-list b { display: block; font-size: 14.5px; font-weight: 600; }
+.wn-list span { display: block; margin-top: 2px; font-size: 13px; line-height: 1.6; color: var(--text-2); }
+/* 여러 버전이 쌓여 길어져도 확인 버튼은 늘 보이게 한다. */
+.wn-top ~ .modal-foot { position: sticky; bottom: -20px; margin-bottom: -20px; padding-bottom: 20px; background: var(--surface); }
+.wn-old { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.wn-old summary { width: fit-content; font-size: 13px; color: var(--muted); cursor: pointer; }
+.wn-old summary:hover { color: var(--text); }
 
 /* ---------- 휴지통 · 확인 창 ---------- */
 .danger-t { color: var(--bad); }

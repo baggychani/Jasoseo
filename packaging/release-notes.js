@@ -1,0 +1,37 @@
+'use strict';
+
+// 지금 버전의 릴리스 설명을 출력한다: node packaging/release-notes.js
+// 앱의 '새로워진 점'과 같은 public/changes.json을 쓴다.
+const fs = require('node:fs');
+const path = require('node:path');
+const PUBLIC = path.join(__dirname, '..', 'public');
+
+function appVersion() {
+  const version = /APP_VERSION = '(\d+\.\d+\.\d+)'/.exec(fs.readFileSync(path.join(PUBLIC, 'app.js'), 'utf8'))?.[1];
+  if (!version) throw new Error('APP_VERSION을 읽지 못했습니다.');
+  return version;
+}
+
+function readChanges() {
+  return JSON.parse(fs.readFileSync(path.join(PUBLIC, 'changes.json'), 'utf8'));
+}
+
+function releaseNotes(version = appVersion(), changes = readChanges()) {
+  const entry = changes.find(c => c.version === version);
+  if (!entry?.items?.length) throw new Error(`public/changes.json에 ${version}의 바뀐 점이 없습니다.`);
+  return `## 새로워진 점
+
+${entry.items.map(i => `- **${i.title}** ${i.text}`).join('\n')}
+
+## 설치와 업데이트
+
+64비트 Windows 10·11용입니다. 아래 **Jasoseol-Setup.exe**를 받아 실행하세요. 쓰던 버전 위에 설치해도 글과 설정은 그대로 남습니다.
+
+파란 "Windows의 PC 보호" 창이 나오면 **추가 정보 → 실행**을 누릅니다. 서명 인증서가 없는 앱이라 나올 수 있는 안내입니다.
+
+이미 쓰고 있다면 자소설을 열고 **지금 업데이트**를 눌러도 됩니다.
+`;
+}
+
+module.exports = { appVersion, readChanges, releaseNotes };
+if (require.main === module) process.stdout.write(process.argv[2] === '--version' ? appVersion() : releaseNotes());
