@@ -41,6 +41,9 @@ async function fingerprint(dir, lists = ['materials.json', 'specs.json']) {
 const matchesOldHash = async (dir, hash) =>
   !fs.existsSync(path.join(dir, 'specs.json')) && await fingerprint(dir, ['materials.json']) === hash;
 
+// 잠금은 쓸 때마다 시각이 바뀌므로, 모두 같으면 새 표시가 아니라 이미 본 표시다.
+const sameLock = (a, b) => !!a && !!b && ['id', 'at', 'held', 'hash'].every(k => a[k] === b[k]);
+
 function createDeviceLock(machine) {
   function readLock(dir) {
     const file = path.join(dir, storage.LOCK);
@@ -73,18 +76,21 @@ function createDeviceLock(machine) {
 
   // 최초 연결, 일반 사용, 연결 해제 모두 같은 검사로 잠금을 잡는다.
   // force는 사용자가 가림막에서 직접 인수한 경우에만 허용한다.
-  async function claim(dir, force = false) {
+  // known은 이 컴퓨터가 마지막으로 넘겨받은 다른 기기의 표시와, 그 뒤 직접 내려놓을 때의 지문이다.
+  async function claim(dir, force = false, known = null) {
     const before = readLock(dir);
     const other = before && before.id !== machine.id ? before : null;
     if (!force && other?.held && Date.now() - other.at < LOCK_STALE) return { state: 'busy', other };
     const cur = await fingerprint(dir);
     let filesDigest;
     if (!force && other && !other.held) {
-      if (other.hash && cur !== other.hash && !await matchesOldHash(dir, other.hash)) return { state: 'waiting', other };
+      // 이미 넘겨받은 옛 표시를 드라이브가 되돌려 놓을 수 있다. 데이터가 이 컴퓨터가 마지막에 남긴 그대로일 때만 받아들인다.
+      const replayed = sameLock(other, known?.lock) && !!known.hash && cur === known.hash;
+      if (!replayed && other.hash && cur !== other.hash && !await matchesOldHash(dir, other.hash)) return { state: 'waiting', other };
       // 첨부 기능이 없던 버전의 폴더에는 files가 없다. 첨부 지문이 남아 있으면 아직 덜 받은 것이다.
       const actual = fs.existsSync(path.join(dir, 'files')) ? await storage.attachmentHashes(dir) : {};
       filesDigest = actual.filesDigest;
-      if ((other.filesHash && other.filesHash !== actual.filesHash) ||
+      if (replayed ? known.filesDigest !== filesDigest : (other.filesHash && other.filesHash !== actual.filesHash) ||
           (other.filesDigest && other.filesDigest !== filesDigest)) return { state: 'waiting', other };
     }
     const latest = readLock(dir);
@@ -97,4 +103,4 @@ function createDeviceLock(machine) {
   return { readLock, writeLock, requireOwner, claim };
 }
 
-module.exports = { createDeviceLock, fingerprint };
+module.exports = { createDeviceLock, fingerprint, sameLock };
