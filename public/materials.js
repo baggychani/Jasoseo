@@ -234,16 +234,7 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
 
   function matOverviewHtml() {
     if (!S.materials.length) return `<div class="es">
-      <div class="es-art" aria-hidden="true">
-        <div class="ma-card ma-b2"></div>
-        <div class="ma-card ma-b1"></div>
-        <div class="ma-card ma-front">
-          <i class="sk sk-title"></i>
-          <i class="sk sk-meta"></i>
-          ${['상황', '한 일', '결과', '배운 점'].map((t, i) => `<div class="ma-row s${i + 1}"><span>${t}</span><i class="sk"></i></div>`).join('')}
-          <div class="ma-tags"><span>#봉사</span><span>#리더십</span></div>
-        </div>
-      </div>
+      <img class="ma-art" src="/materials-empty-360.png" srcset="/materials-empty-720.png 2x, /materials-empty-1080.png 3x" width="360" height="259" alt="" draggable="false">
       <h2 class="es-h">경험을 한 장씩 모아 두세요</h2>
       <p class="es-p">활동, 프로젝트, 아르바이트처럼 자소서에 쓸 만한 경험을 적어 두면<br>문항을 쓸 때 골라서 꺼내 쓸 수 있어요.</p>
       <button class="cta" data-act="new-material">${PLUS_I}첫 소재 만들기</button>

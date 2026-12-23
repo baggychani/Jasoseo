@@ -86,17 +86,12 @@ const curSpec = () => (S.route.view === 'specs' ? S.specs.find((x) => x.id === S
 S.specFilter = { q: '', collapsed: new Set() };
 
 // 분류 그림은 보관함, 목록, 추가 메뉴, 상세 화면, 파일 모음에서 공유한다.
-const SPEC_ICON = {
-  cert: 'specs-13',
-  lang: 'language-05',
-  award: 'trophy-05',
-  edu: 'book-05',
-  activity: 'briefcase-07',
-  school: 'graduation-11',
-};
-function kindIcon(kind, cls = '') {
-  const key = Object.hasOwn(SPEC_ICON, kind) ? kind : 'cert';
-  return `<img class="kind-ic ${cls} k-${key}" src="/${SPEC_ICON[key]}.png" alt="" draggable="false">`;
+// 크기마다 따로 그린 그림이 있어, 보여 줄 크기와 화면 배율에 꼭 맞는 것을 쓴다.
+const KIND_PX = { sm: 20, md: 24, lg: 32, xl: 40 };
+function kindIcon(kind, size = 'md') {
+  const key = Object.hasOwn(SPEC_KINDS, kind) ? kind : 'cert';
+  const file = x => `/kind-${key}-${KIND_PX[size] * x}.png`;
+  return `<img class="kind-ic ${size}" src="${file(1)}" srcset="${[1.5, 2, 3].map(x => `${file(x)} ${x}x`).join(', ')}" alt="" draggable="false">`;
 }
 const specKindOf = (x) => (SPEC_KINDS[x?.kind] ? x.kind : 'cert');
 
@@ -194,7 +189,7 @@ function softSpecs() {
 function specCardHtml(x) {
   const badge = expiryBadge(SpecExpiry.daysLeft(x), { alertOnly: true });
   return `<a class="mcard scard ${S.route.sid === x.id ? 'active' : ''}" href="#/specs/${esc(x.id)}" data-sid="${esc(x.id)}">
-    ${kindIcon(specKindOf(x))}
+    ${kindIcon(specKindOf(x), 'sm')}
     <span class="spc-body">
       <span class="spc-top"><span class="mc-title">${esc(x.name || '(이름 없음)')}</span>${badge}</span>
       ${specSub(x) ? `<span class="mc-meta">${esc(specSub(x))}</span>` : ''}
@@ -264,6 +259,7 @@ function specLeftHtml(x) {
 function renderSpecDetail(sid) {
   const el = $('#spec-detail');
   if (!el) return;
+  el.inert = false; // 파일 모음을 기다리다 다른 항목으로 옮긴 경우
   for (const link of $$('[data-spec-view]')) {
     const current = link.dataset.specView === 'files' ? sid === SPEC_FILES_SID : sid !== SPEC_FILES_SID;
     if (current) link.setAttribute('aria-current', 'page');
@@ -319,7 +315,7 @@ function specOverviewHtml() {
         <div class="sa-grid">${['자격번호', '취득일', '등급', '만료일'].map((t) => `<div><span>${t}</span><i class="sk"></i></div>`).join('')}</div>
         <div class="sa-file">${CLIP_I}<span>원본.pdf</span></div>
       </div>
-      ${['lang', 'award', 'edu', 'activity', 'school'].map((k, i) => `<span class="sa-float f${i + 1}">${kindIcon(k)}</span>`).join('')}
+      ${['lang', 'award', 'edu', 'activity', 'school'].map((k, i) => `<span class="sa-float f${i + 1}">${kindIcon(k, 'xl')}</span>`).join('')}
     </div>
     <h2 class="es-h">수상부터 자격증까지 한곳에 모아두세요</h2>
     <p class="es-p">번호·날짜·점수를 칸마다 나눠 적고 원본 파일도 함께 보관해요.<br>만료가 다가오는 항목은 미리 보여 드려요.</p>

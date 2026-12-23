@@ -75,7 +75,7 @@ const SpecFiles = (() => {
     if (extract) extract.hidden = !list?.some(SpecExtract.supported);
     if (!list) { // 처음 여는 항목: 개수만큼 빈 카드 (자리가 튀지 않게)
       const c = S.specFiles[id] || 0;
-      el.innerHTML = `<div class="fgrid">${'<div class="fcard fc-skel"><div class="fc-prev"></div><div class="fc-foot"><i class="sk"></i></div></div>'.repeat(c)}</div>`;
+      el.innerHTML = `<div class="fgrid">${'<div class="fcard fc-skel late"><div class="fc-prev"></div><div class="fc-foot"><i class="sk"></i></div></div>'.repeat(c)}</div>`;
       return;
     }
     if (!list.length) {

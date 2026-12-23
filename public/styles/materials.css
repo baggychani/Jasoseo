@@ -93,24 +93,8 @@
 .add-btn { gap: 5px; padding: 0 12px 0 9px; border-radius: 8px; font-weight: 600; }
 .add-btn svg { flex: none; }
 
-/* 소재 창고 그림: 겹친 소재 카드 */
-.ma-card { position: absolute; left: 50%; top: 50%; width: 236px; height: 192px; margin: -96px 0 0 -118px; border: 1px solid var(--border); border-radius: 15px; background: var(--surface-2); }
-.ma-b2 { transform: translate(-38px, 12px) rotate(-9deg); }
-.ma-b1 { transform: translate(34px, 6px) rotate(7deg); box-shadow: var(--shadow); }
-.ma-front { background: var(--surface); padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 8px; text-align: left; box-shadow: 0 14px 36px rgba(30, 25, 10, .11), 0 2px 4px rgba(30, 25, 10, .05); }
-.ma-front .sk-title { width: 64%; height: 10px; background: var(--text); opacity: .78; }
-.ma-front .sk-meta { width: 38%; margin-bottom: 6px; }
-.ma-row { display: flex; align-items: center; gap: 8px; }
-.ma-row span { flex: none; width: 48px; padding: 2px 0; border-radius: 6px; font-size: 10.5px; font-weight: 400; text-align: center; color: var(--kc); background: var(--kc-soft); }
-.ma-row .sk { flex: 1; }
-.ma-row.s1 { --kc: var(--accent); --kc-soft: var(--accent-soft); }
-.ma-row.s2 { --kc: var(--sky); --kc-soft: var(--sky-soft); }
-.ma-row.s3 { --kc: var(--ok); --kc-soft: var(--ok-soft); }
-.ma-row.s4 { --kc: var(--sub); --kc-soft: var(--sub-soft); }
-.ma-row.s2 .sk { margin-right: 22%; }
-.ma-row.s3 .sk { margin-right: 8%; }
-.ma-row.s4 .sk { margin-right: 34%; }
-.ma-tags { margin-top: auto; display: flex; gap: 8px; font-size: 10.5px; font-weight: 700; color: var(--accent); }
+/* 소재 창고 빈 화면 그림 */
+.ma-art { width: 360px; max-width: 100%; height: auto; margin-bottom: 26px; }
 
 /* 있을 때: 숫자 카드 + 구역 */
 /* 위아래·좌우 가운데. 내용이 길면 위에서부터 (min-height라 넘치면 그냥 스크롤) */

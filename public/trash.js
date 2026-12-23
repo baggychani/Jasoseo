@@ -32,6 +32,8 @@ const renderTrash = (() => {
     return { kind: id.slice(0, i), key: id.slice(i + 1) };
   }
   function renderTrash() {
+    // 기기 연동으로 새로 그릴 때는 화면을 비우지 않고 목록만 바꾼다.
+    if (!prepared && $('.page.trash')) return void loadTrash();
     selected.clear();
     previewId = null;
     lastAnchor = null;
@@ -73,7 +75,9 @@ const renderTrash = (() => {
     });
     listEl.addEventListener('click', onListClick);
     listEl.addEventListener('change', onListChange);
-    loadTrash();
+    const read = prepared ?? undefined;
+    prepared = null;
+    loadTrash(false, read);
   }
 
   function onSelectAll(e) {
@@ -211,25 +215,37 @@ const renderTrash = (() => {
     }
   }
 
+  function readTrash() {
+    const read = { data: null, error: null };
+    // 보관 기간이 지난 항목을 먼저 정리한다. 실패해도(다른 기기가 사용 중 등) 목록은 보여 준다.
+    read.done = api('POST', '/trash/expire', {}).catch(() => {})
+      .then(() => api('GET', '/trash'))
+      .then(data => { read.data = data; }, error => { read.error = error; });
+    return read;
+  }
+
+  // 화면을 바꾸기 전에 목록부터 읽는다. 금방 끝나면 스켈레톤 없이 완성된 화면으로 바로 넘어간다.
+  let prepared = null;
+  function prepare() {
+    const read = prepared = readTrash();
+    return Promise.race([read.done, new Promise(resolve => setTimeout(resolve, 400))]);
+  }
+
   let requestId = 0;
-  async function loadTrash(lift = false) {
+  async function loadTrash(lift = false, read = readTrash()) {
     const request = ++requestId;
     const el = $('#trash-list');
     if (!el) return;
-    let t;
-    // 보관 기간이 지난 항목을 먼저 정리한다. 실패해도(다른 기기가 사용 중 등) 목록은 보여 준다.
-    await api('POST', '/trash/expire', {}).catch(() => {});
-    if (request !== requestId) return;
-    try { t = await api('GET', '/trash'); } catch (e) {
-      if (request === requestId && el.isConnected) {
-        el.innerHTML = `<p class="trash-error">휴지통을 불러오지 못했습니다: ${esc(e.message)}</p>`;
-        $('.page.trash').classList.remove('is-empty');
-        syncSelectionUI();
-        $('#trash-sel-count').textContent = '';
-      }
+    if (!read.data && !read.error) await read.done;
+    if (request !== requestId || !el.isConnected) return;
+    if (read.error) {
+      el.innerHTML = `<p class="trash-error">휴지통을 불러오지 못했습니다: ${esc(read.error.message)}</p>`;
+      $('.page.trash').classList.remove('is-empty');
+      syncSelectionUI();
+      $('#trash-sel-count').textContent = '';
       return;
     }
-    if (request !== requestId || !el.isConnected) return;
+    const t = read.data;
     const draw = () => { if (request === requestId && el.isConnected) drawTrash(el, t); };
     if (lift) return AppMotion.liftSheet(draw);
     draw();
@@ -406,5 +422,5 @@ const renderTrash = (() => {
     },
   });
 
-  return renderTrash;
+  return Object.assign(renderTrash, { prepare });
 })();
