@@ -513,7 +513,7 @@
       this.#output.value = '취소되었습니다.';
       const from = this.#value;
       const start = performance.now();
-      const duration = from && !plain.matches && this.getAttribute('cancel') !== 'instant' ? 420 : 0;
+      const duration = from && this.#draw && this.getAttribute('cancel') !== 'instant' ? 420 : 0;
       const rewind = now => {
         const t = duration ? clamp((now - start) / duration, 0, 1) : 1;
         this.#paint(from * (1 - ease(t, 0, 1)));

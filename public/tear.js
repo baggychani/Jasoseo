@@ -1,5 +1,5 @@
 // 화면 찢기. 화면 그림을 두 조각의 종이로 만들어 말고 떨어뜨린다. (Three.js: public/vendor/three)
-// 지원서를 삭제할 때만 쓰므로 motion.js가 삭제 버튼을 누르기 시작할 때 처음 불러온다.
+// 지원서를 삭제할 때만 쓰므로 삭제할지 묻는 동안 처음 불러온다.
 import { snapshot, warm } from './snapshot.js';
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -211,7 +211,7 @@ const rip = (t) => { const k = [[0, 0], [.1, .025], [.36, .36], [.47, .42], [.74
 
 const ratio = () => Math.min(devicePixelRatio || 1, 2);
 
-// 버튼을 누르는 동안 미리 불러 두어 다 찼을 때 바로 찢는다.
+// 묻는 동안 미리 불러 두어 확인하면 바로 찢는다.
 let preparing = null;
 export function prepare() {
   return preparing ??= (async () => {
@@ -267,11 +267,11 @@ function lay(picture) {
 
 async function play(picture, update, signal) {
   lay(picture);
-  // 설정창이 걷히면 그 자리에 찍어 둔 화면이 그대로 있고, 그 아래에서 홈을 그린다.
-  const modal = document.querySelector('#modal-root .modal-back');
+  // 확인 창과 설정창이 함께 걷히면 그 자리에 찍어 둔 화면이 그대로 있고, 그 아래에서 홈을 그린다.
+  const dialogs = [...document.getElementById('modal-root').children];
   document.getElementById('app').after(G.canvas);
   G.canvas.style.zIndex = 49;
-  await modal?.animate({ opacity: [1, 0] }, { duration: 140, fill: 'forwards' }).finished;
+  await Promise.all(dialogs.map(el => el.animate({ opacity: [1, 0] }, { duration: 140, fill: 'forwards' }).finished));
   await update();
   G.canvas.style.zIndex = 60;
   if (!signal.aborted) await run(signal);
@@ -279,7 +279,7 @@ async function play(picture, update, signal) {
 
 function run(signal) {
   const total = TEAR + FALL - LAP;
-  let t = 0, last = 0, frames = 0, spent = 0;
+  let t = 0, last = 0, frames = 0, spent = 0, slow = 0;
   return new Promise((resolve, reject) => {
     signal.addEventListener('abort', resolve, { once: true });
     const step = now => {
@@ -288,9 +288,11 @@ function run(signal) {
         if (last) {
           t += Math.min(now - last, 80);
           // 기기가 버거워하면 움직이는 동안만 해상도를 낮추고, 그래도 끊길 정도면 바로 홈을 보여준다.
-          if (++frames <= 8) spent += now - last;
-          if (frames >= 3 && spent / Math.min(frames, 8) > 150) return resolve();
-          if (frames === 8 && spent / 8 > 30) fit(ratio() * .6);
+          // 첫 장면을 준비하느라 한두 번 멈칫하는 것은 세지 않는다.
+          const took = now - last;
+          if (took > 150 && ++slow >= 5) return resolve();
+          if (++frames > 2 && frames <= 10) spent += took;
+          if (frames === 10 && spent / 8 > 30) fit(ratio() * .6);
         }
         last = now;
         S.wob = Math.sin(t * .02) * Math.exp(-Math.abs(t - TEAR) / 260);
