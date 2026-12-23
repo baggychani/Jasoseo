@@ -134,8 +134,9 @@ body.no-anim #app, body.no-anim .proj-body { transition: none; }
 .nav-rail { height: 100%; }
 .nav-rail .save-ind { margin-top: auto; font-size: 0; }
 .nav-rail { row-gap: 8px; padding-top: 0; }
-/* 접기 버튼은 지원서 제목 줄 높이 안 가운데, 메뉴는 그 아래 가로줄부터 (--head-h: app.js syncHeadH) */
-.nav-rail .rail-head { flex: none; height: var(--head-h, 80px); margin-bottom: 13px; display: grid; place-items: center; }
+/* 로고 버튼은 펼친 메뉴의 로고와 같은 자리(16, 23), 메뉴는 지원서 제목 줄 아래 가로줄부터 (--head-h: app.js syncHeadH) */
+.nav-rail .rail-head { flex: none; height: var(--head-h, 80px); margin-bottom: 13px; padding-top: 18px; display: grid; place-items: start center; }
+.rail-head .panel-btn { width: 36px; height: 36px; margin-right: 1px; padding: 0; border-radius: 8px; }
 .nav-rail .rail-tab { width: 48px; padding: 7px 0 6px; gap: 4px; font-size: 12px; text-decoration: none; }
 .rail-tab { width: 34px; border: 0; background: none; padding: 6px 0 5px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; line-height: 1; color: var(--muted); white-space: nowrap; }
 .rail-tab .ni { width: 16px; height: 16px; }
@@ -365,7 +366,7 @@ mark { background: var(--warn-soft); color: inherit; padding: 0 1px; border-radi
   .rz { display: none !important; }
   .nav-rail { flex-direction: row; height: auto; padding: 6px 10px; }
   .nav-rail .save-ind { margin: 0 0 0 auto; }
-  .nav-rail .rail-head { height: auto; margin: 0 6px 0 0; }
+  .nav-rail .rail-head { height: auto; margin: 0 6px 0 0; padding: 0; }
   .nav-rail .rail-tab { width: auto; flex-direction: row; gap: 5px; padding: 5px 9px; font-size: 12px; }
   #nav { border-right: 0; border-bottom: 1px solid var(--border); max-height: none; }
   .nav-projects { flex: none; }
