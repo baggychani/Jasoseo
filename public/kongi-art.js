@@ -25,6 +25,7 @@ function rng(s) {
     return s / 4294967296;
   };
 }
+const KONGI_EYE = '#FFFDEA';
 const deep = '#151925',
   ink = '#202433',
   cobalt = '#344cc9',
@@ -572,16 +573,16 @@ function drawFace(look, nod, { blink = 0, nap = 0, peek = 0, smile = true, laugh
           [dx + sign * 7, dy + 5 * laugh],
         ],
         4,
-        cream,
+        KONGI_EYE,
         21,
         0.3,
       );
     } else if (open > 0.15) {
-      oval(dx, dy, 5.55 + 2.6 * alarm, (11.45 + 2 * alarm) * open, sign * 0.035, cream);
-      oval(dx - 0.36, dy - 0.6, 4.9, 11.1 * open, -sign * 0.06, '#fffdea', 0.91);
+      oval(dx, dy, 5.55 + 2.6 * alarm, (11.45 + 2 * alarm) * open, sign * 0.035, KONGI_EYE);
+      oval(dx - 0.36, dy - 0.6, 4.9, 11.1 * open, -sign * 0.06, KONGI_EYE, 0.91);
     } else {
       const h = nap ? 6 : -5.7;
-      gesture(cubic([dx - 7.6, dy], [dx - 3.4, dy + h], [dx + 4, dy + h], [dx + 8.2, dy - 0.5], 11), 3.8, cream, 77, 0.3);
+      gesture(cubic([dx - 7.6, dy], [dx - 3.4, dy + h], [dx + 4, dy + h], [dx + 8.2, dy - 0.5], 11), 3.8, KONGI_EYE, 77, 0.3);
     }
     for (let j = 0; j < 3; j++) {
       const px = sign * 32 + (j - 1) * 4.5;

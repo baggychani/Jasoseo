@@ -129,7 +129,32 @@ del { background: var(--del); text-decoration: line-through; text-decoration-col
 /* 업데이트 창: 기기 연동 가림막보다 위 */
 .upd-wall { z-index: 90; }
 .upd-wall .sywall-card:focus { outline: 0; }
-.upd-icon { display: block; width: 48px; height: 48px; margin: 0 auto 14px; }
+.upd-icon { display: grid; width: 48px; height: 48px; margin: 0 auto 14px; }
+.upd-icon::before, .upd-icon::after { grid-area: 1 / 1; background: url("/logo.png") center / contain no-repeat; }
+.upd-icon::before { content: ""; }
+@media (prefers-reduced-motion: no-preference) {
+  /* 두 말풍선 사이의 비스듬한 틈을 따라 나눠, 진행 중에만 한 박자씩 뛰게 한다. */
+  .upd-wall:has(.sy-live) .upd-icon::before {
+    clip-path: polygon(0 0, 58.5% 0, 38% 100%, 0 100%);
+    transform-origin: 25% 65%;
+    animation: upd-hop 1.55s ease-in-out infinite;
+  }
+  .upd-wall:has(.sy-live) .upd-icon::after {
+    content: "";
+    clip-path: polygon(58.5% 0, 100% 0, 100% 100%, 38% 100%);
+    transform-origin: 75% 65%;
+    --hop-angle: 4deg;
+    animation: upd-hop 1.55s .24s ease-in-out infinite;
+  }
+  @keyframes upd-hop {
+    0%, 42%, 100% { transform: none; }
+    16% { transform: translateY(-5px) rotate(var(--hop-angle, -4deg)); }
+    31% { transform: translateY(1px); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .upd-wall .sy-live i { animation: none; }
+}
 .upd-notice { width: 100%; margin-top: 8px; justify-content: center; }
 .upd-notice.compact { width: 50px; margin: auto 0 8px; padding: 6px 0; font-size: 11px; }
 .nav-rail .upd-notice.compact:not([hidden]) + .save-ind { margin-top: 0; }
