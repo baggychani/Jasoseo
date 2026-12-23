@@ -165,6 +165,7 @@ function readBody(req) {
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
@@ -197,9 +198,13 @@ async function api(req, res, pathname, query) {
     if (!/^application\/json\s*(?:;|$)/i.test(req.headers['content-type'] || '')) throw httpError(415, 'JSON 요청이 필요합니다.');
     const ac = new AbortController();
     res.once('close', () => { if (!res.writableFinished) ac.abort(); });
-    const pdf = await projectPdf(await readBody(req), ac.signal);
+    const body = await readBody(req);
+    const pdf = await projectPdf(body, ac.signal, {
+      limits: query.get('limits') !== '0', lines: query.get('lines') !== '0', pages: query.get('pages') === '1',
+    });
     if (ac.signal.aborted) return;
-    res.setHeader('Content-Disposition', 'attachment; filename="jasoseo.pdf"');
+    const filename = require('./public/transfer-document').filename(body, 'pdf', today());
+    res.setHeader('Content-Disposition', `attachment; filename="jasoseo.pdf"; filename*=UTF-8''${encodeURIComponent(filename.toWellFormed()).replaceAll("'", '%27')}`);
     return send(res, 200, pdf, 'application/pdf');
   }
 
@@ -490,10 +495,11 @@ const server = http.createServer(async (req, res) => {
       const id = searchParams.get('id');
       if (!/^[a-z0-9]{1,48}$/.test(id || '')) throw httpError(400, '잘못된 창 번호');
       windowIcon?.(id, searchParams.has('closed'));
-      return send(res, 200, { enabled: !!updater, ...updater?.presence(id, searchParams.has('closed')) });
+      if (searchParams.has('retry')) updater?.check();
+      return send(res, 200, { enabled: !!updater, ...updater?.presence(id, searchParams.has('closed'), searchParams.get('ready')) });
     }
     if (pathname === '/api/update/apply' && req.method === 'POST') {
-      const refused = updater ? updater.apply(searchParams.get('id')) : '이 설치본은 자동으로 업데이트할 수 없어요.';
+      const refused = updater ? updater.apply(searchParams.get('id'), searchParams.get('ticket'), searchParams.get('tag')) : '이 설치본은 자동으로 업데이트할 수 없어요.';
       return refused ? send(res, 409, { error: refused }) : send(res, 200, { ok: true });
     }
     if (pathname.startsWith('/api/')) {

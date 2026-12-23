@@ -12,6 +12,14 @@ $created = $false
 $mutex = New-Object System.Threading.Mutex($true, 'Local\JasoseolKeepAlive', [ref]$created)
 if (-not $created) { exit 0 }
 
+# 복사 도중 전원이 꺼진 경우 다음 시작에서 프로그램만 복원한다.
+$homeDir = Join-Path (Split-Path -Parent (Split-Path -Parent $root)) 'Jasoseol'
+$backup = Join-Path $homeDir 'rollback'
+if ((Test-Path -LiteralPath (Join-Path $root 'installed.json')) -and (Test-Path -LiteralPath "$backup\pending.json")) {
+  & "$backup\program\runtime\node.exe" "$backup\recover.js" resume $root $homeDir
+  if ($LASTEXITCODE) { exit 1 }
+}
+
 $logDir = Join-Path $root 'logs'
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $log = Join-Path $logDir 'server.log'

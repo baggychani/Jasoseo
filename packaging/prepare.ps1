@@ -51,6 +51,7 @@ try {
   foreach ($folder in $Startup, $Desktop) {
     foreach ($file in Get-ChildItem -LiteralPath $folder -Filter *.lnk -File -ErrorAction SilentlyContinue) {
       try { $arguments = $shell.CreateShortcut($file.FullName).Arguments } catch { continue }
+      if ($arguments -match 'dev[\\/]launch\.ps1') { continue }
       if ($arguments -notmatch '"([^"]+)\\(?:hidden\.vbs|keep-alive\.ps1|launch\.ps1)"') { continue }
       $root = $Matches[1]
       if ($root -ne $App -and (Test-Jasoseol $root)) { $links += [pscustomobject]@{ Path = $file.FullName; Root = $root } }

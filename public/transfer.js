@@ -4,7 +4,6 @@
 const renderTransfer = (() => {
   const close = navSvg('<path d="m3.5 3.5 9 9m0-9-9 9"/>');
   const check = navSvg('<path d="m3 8 3.2 3.3L13 4.7"/>');
-  const copy = navSvg('<path d="M9 2H6v9h7V5L10 2zM9.5 2v3H13M4 5H2.5v9h7v-1"/>');
   const fileIcon = mark => navSvg(`<path d="M3 1.5h6l4 4v9H3zM9 1.5v4h4"/>${mark}`);
   const formats = [
     ['jasoseo', '지원서 파일', fileIcon('<path d="M5 8h6M5 11h4"/>')],
@@ -35,19 +34,19 @@ const renderTransfer = (() => {
   }
 
   function options(p, importing, canReadAnswers) {
-    const absent = '<small>없음</small>';
+    const limits = !importing || p.defaultLimit.unit !== 'none' || p.questions.some(q => q.limit.unit !== 'none');
+    if (!limits && !p.url && !canReadAnswers) return '';
     return `<fieldset class="xfer-options"><legend>${importing ? '가져올 내용' : '포함할 내용'}</legend>
-      <label><input type="checkbox" checked disabled>지원 정보와 문항</label>
-      <label><input type="checkbox" checked disabled>분량 기준</label>
-      <label><input type="checkbox" name="link" ${!p.url ? 'disabled' : importing ? '' : 'checked'}>지원 페이지 링크${p.url ? '' : absent}</label>
-      <label><input type="checkbox" name="answers" ${canReadAnswers ? '' : 'disabled'}>작성한 답변${canReadAnswers ? '' : absent}</label>
+      ${limits ? '<label><input type="checkbox" name="limits" checked>분량 기준</label>' : ''}
+      ${p.url ? '<label><input type="checkbox" name="link">지원 페이지 링크</label>' : ''}
+      ${canReadAnswers ? '<label><input type="checkbox" name="answers">작성한 답변</label>' : ''}
     </fieldset>`;
   }
 
   function toolbar() {
     return `<header class="xfer-toolbar">
       <h2>미리보기</h2><span class="xfer-summary" role="status"></span>
-      <button class="btn small xfer-page-check" type="button" hidden>쪽 나눔 확인</button>
+      <span class="xfer-count" role="status"></span>
       <div class="xfer-zoom" role="group" aria-label="미리보기 배율">
         <button type="button" aria-label="축소">−</button>
         <button type="button" aria-label="기본 배율로" title="기본 배율로">100%</button>
@@ -56,26 +55,10 @@ const renderTransfer = (() => {
     </header>`;
   }
 
-  function zoom(root) {
-    const buttons = $$('.xfer-zoom button', root);
-    let scale = 100;
-    buttons.forEach((button, i) => button.onclick = () => {
-      scale = i === 1 ? 100 : scale + (i - 1) * 10;
-      buttons[0].disabled = scale <= 70;
-      buttons[2].disabled = scale >= 160;
-      buttons[1].textContent = scale + '%';
-      root.style.setProperty('--xfer-scale', scale / 100);
-    });
-  }
-
-  // TXT에 사용하던 내보내기 번호는 실제 다운로드 때만 발급한다.
+  // 다른 창의 저장을 덮어쓰거나 이전 내용을 파일로 내보내지 않도록 원본 시각을 확인한다.
   async function record(source) {
-    try {
-      await requireSaved();
-      return await api('POST', '/projects/' + source.id + '/exports', { updatedAt: source.updatedAt });
-    } catch {
-      return { exportedAt: Date.now() };
-    }
+    await requireSaved();
+    return api('POST', '/projects/' + source.id + '/exports', { updatedAt: source.updatedAt });
   }
 
   function fileInfo(file, format, meta) {
@@ -83,20 +66,9 @@ const renderTransfer = (() => {
     const date = [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join('');
     const time = [d.getHours(), d.getMinutes(), d.getSeconds()].map(pad).join('');
     const version = meta.version ? 'v' + String(meta.version).padStart(4, '0') : '임시';
-    const name = file.project.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 90).trim();
     const stamp = `내보낸 시각 · ${d.toLocaleString('ko-KR', { timeZoneName: 'shortOffset' })}   내보내기 버전 · ${version}`;
-    const filename = `${name}_${file.answers ? '답변포함' : '양식'}_${date}_${time}_${version}.${format}`;
+    const filename = TransferDocument.filename(file, format, date, meta.version ? version : '임시_' + time);
     return { filename, stamp };
-  }
-
-  async function pdfBlob(file) {
-    const response = await fetch('/api/project-pdf', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(file),
-    });
-    if (!response.ok || !response.headers.get('content-type')?.startsWith('application/pdf')) {
-      throw new Error('PDF를 만들지 못했어요. 인쇄 화면에서 PDF로 저장할 수 있어요.');
-    }
-    return response.blob();
   }
 
   function bindFile(root) {
@@ -177,10 +149,10 @@ const renderTransfer = (() => {
     openFile();
   }
 
-  function workspace(root, mode, source, incoming) {
+  function workspace(root, mode, source, incoming, restore) {
     const stage = $('.xfer-stage', root);
     const exporting = mode === 'export', reuse = mode === 'reuse';
-    const answerCount = source.questions.filter(q => q.content).length;
+    const answerCount = source.questions.filter(q => q.content?.trim()).length;
     const intro = exporting ? formatList() : incoming
       ? `<div class="xfer-input-file">
           <h2 tabindex="-1">선택한 파일</h2><p>${esc(incoming.name)}</p>
@@ -191,79 +163,132 @@ const renderTransfer = (() => {
     const help = exporting ? '메모, 첨삭, 첨부파일과 수정 기록은 제외해요.'
       : reuse ? '문항과 분량 기준을 유지하고 빈 답변으로 시작해요. 원본은 그대로 남아요.'
       : '같은 이름의 지원서가 있어도 별도로 추가해요.';
-    const action = exporting ? NAV_I.download + '파일 내보내기'
+    const action = exporting ? NAV_I.download + '지원서 파일 저장'
       : reuse ? PLUS_I + '새 지원서 만들기' : PLUS_I + '새 지원서로 추가';
     stage.innerHTML = `<form class="np xfer-rail" autocomplete="off">
       <div class="xfer-settings">
         ${intro}
         ${reuse ? '' : options(source, !!incoming, answerCount > 0)}
+        ${exporting ? `<fieldset class="xfer-options xfer-pdf-options" hidden><legend>PDF 설정</legend>
+          <label><input type="checkbox" name="lines">빈 답변에 필기용 줄 표시</label>
+          <label><input type="checkbox" name="pages" checked>페이지 번호 표시</label>
+        </fieldset>` : ''}
         <p class="xfer-help">${help}</p>
         <p class="xfer-caution" hidden></p>
       </div>
       <footer>
         <div class="xfer-alert" role="alert"></div>
+        <button type="button" class="btn xfer-reload" hidden>최신 지원서 다시 불러오기</button>
+        <button type="button" class="btn xfer-temp" hidden>임시 사본 저장</button>
+        <button type="button" class="btn xfer-retry" hidden>PDF 다시 만들기</button>
         <button type="button" class="btn xfer-print" hidden>인쇄 화면에서 PDF 저장</button>
         <button type="submit" class="btn primary">${action}</button>
-        ${exporting ? `<a class="btn ghost xfer-copy" href="#/reuse/${source.id}">${copy}${labels.reuse}</a>` : ''}
       </footer>
     </form>
     <section class="xfer-preview" aria-label="지원서 미리보기">
       ${toolbar()}
       <div class="xfer-scroller" tabindex="0" aria-label="미리보기 본문">
+        <div class="xfer-progress" role="status"></div>
+        <div class="xfer-pages"></div>
         <div class="xfer-sheet"></div>
+        <style class="xfer-print-style" media="print"></style>
       </div>
     </section>`;
 
     const form = $('.xfer-rail', stage), sheet = $('.xfer-sheet', stage);
     const submit = $('button[type=submit]', form), error = $('.xfer-alert', form);
-    const print = $('.xfer-print', form), pageCheck = $('.xfer-page-check', stage);
+    const print = $('.xfer-print', form), retry = $('.xfer-retry', form);
+    const reload = $('.xfer-reload', form), temporary = $('.xfer-temp', form);
     const caution = $('.xfer-caution', form), summary = $('.xfer-summary', stage);
-    const scroller = $('.xfer-scroller', stage);
-    let current, blob, format;
+    const scroller = $('.xfer-scroller', stage), pages = createTransferPages(stage);
+    const checked = name => !!fv(form, name)?.checked;
+    const titles = { jasoseo: '지원서 파일 저장', txt: 'TXT 저장', pdf: 'PDF 저장' };
+    let current, blob, format, settings, stale = false;
     if (incoming) $('.xfer-input-file button', form).onclick = incoming.choose;
     if (reuse) ProjectForms.bindDeadline(form);
-    zoom(stage);
+    if (restore) {
+      fv(form, 'format').value = restore.format;
+      for (const name of ['answers', 'lines', 'pages', 'limits']) {
+        if (fv(form, name)) fv(form, name).checked = restore[name];
+      }
+      if (source.url === restore.url && fv(form, 'link')) fv(form, 'link').checked = restore.link;
+    }
+    const removed = new MutationObserver(() => {
+      if (stage.isConnected && sheet.isConnected) return;
+      removed.disconnect();
+      pages.dispose();
+    });
+    removed.observe($('#main'), { childList: true, subtree: true });
 
     function selection() {
       if (reuse) {
         const { name, role, deadline, url } = ProjectForms.readProjectFields(form);
         return JasoseoFile.pack({ ...source, name, role, deadline, url }, { link: true });
       }
-      return JasoseoFile.pack(source, { answers: fv(form, 'answers').checked, link: fv(form, 'link').checked });
+      return JasoseoFile.pack(source, settings);
     }
 
     function showText(stamp) {
-      const text = TransferDocument.text(current, stamp, measure);
+      const text = TransferDocument.text(current, stamp, measure, settings);
       sheet.innerHTML = '<pre class="xfer-paper xfer-text"></pre>';
       $('pre', sheet).textContent = text;
       return text;
     }
 
-    function displayDocument() {
-      $('.xfer-zoom', stage).hidden = false;
-      pageCheck.textContent = '쪽 나눔 확인';
-      scroller.hidden = false;
-      $('iframe', stage)?.remove();
+    function outdated() {
+      if (stale) return;
+      stale = true;
+      pages.reset();
+      blob = current = null;
+      sheet.replaceChildren();
+      $('.xfer-settings', form).inert = true;
+      submit.disabled = print.hidden = retry.hidden = temporary.hidden = true;
+      reload.hidden = false;
+      summary.textContent = '원본 변경됨';
+      error.textContent = '지원서가 변경됐거나 삭제됐어요. 최신 내용을 확인한 뒤 다시 저장해 주세요.';
     }
+    if (exporting) root.checkSource = latest => {
+      if (!latest || latest.updatedAt !== source.updatedAt) outdated();
+    };
+    reload.onclick = async () => {
+      reload.disabled = true;
+      try {
+        await requireSaved();
+        const latest = normalizeProject(await api('GET', '/projects/' + source.id));
+        if (!root.isConnected) return;
+        Object.assign(findProject(source.id) || {}, latest);
+        const saved = { ...settings, format, url: source.url };
+        workspace(root, mode, structuredClone(latest), null, saved);
+      } catch (e) {
+        error.textContent = e.status === 404 ? '삭제된 지원서입니다. 닫기를 눌러 돌아가세요.' : e.message;
+      } finally { reload.disabled = false; }
+    };
 
     function preview() {
-      displayDocument();
-      print.hidden = true;
+      if (stale) return;
+      print.hidden = retry.hidden = temporary.hidden = true;
       error.textContent = '';
       blob = null;
       format = exporting ? fv(form, 'format').value : 'jasoseo';
-      pageCheck.hidden = format !== 'pdf' || !navigator.pdfViewerEnabled;
-      const answers = !reuse && fv(form, 'answers').checked;
-      const link = !reuse && fv(form, 'link').checked;
+      if (format === 'pdf') stage.dataset.pdf = 'true';
+      else delete stage.dataset.pdf;
+      pages.reset();
+      if (exporting) {
+        $('.xfer-pdf-options', form).hidden = format !== 'pdf';
+        submit.innerHTML = NAV_I.download + titles[format];
+      }
+      const answers = !reuse && checked('answers'), link = !reuse && checked('link');
+      settings = { answers, link, limits: reuse || checked('limits'), lines: checked('lines'), pages: checked('pages') };
+      $('.xfer-print-style', stage).textContent = format === 'pdf' && settings.pages ? TransferDocument.pageNumbers : '';
       const fixed = JasoseoFile.repairs(source);
       const notes = [
         answers ? '작성한 답변이 파일에 포함돼요.' : '',
-        link ? '<strong>개인 전용 주소가 아닌지 확인해 주세요.</strong>' : '',
+        link ? '개인 전용 주소가 아닌지 확인해 주세요.' : '',
         fixed.deadline ? '잘못 저장된 마감일은 빼고 내보내요.' : '',
-        fixed.limit ? '최소가 최대보다 큰 분량은 최대만 표시해요.' : '',
+        settings.limits && fixed.limit ? '최소가 최대보다 큰 분량은 최대만 표시해요.' : '',
       ].filter(Boolean);
       caution.hidden = !exporting || !notes.length;
-      caution.innerHTML = notes.join(' ');
+      caution.textContent = notes.join(' ');
       summary.textContent = [
         `문항 ${source.questions.length}개`,
         answers ? `답변 ${answerCount}개 포함` : '양식만',
@@ -273,82 +298,83 @@ const renderTransfer = (() => {
         current = selection();
         if (format === 'txt') showText('내보낸 시각과 버전은 파일을 받을 때 표시됩니다.');
         else {
-          sheet.innerHTML = TransferDocument.html(current);
-          if (format === 'jasoseo') {
+          sheet.innerHTML = TransferDocument.html(current, settings);
+          if (format === 'jasoseo' && settings.limits) {
             const rule = TransferDocument.rule(current.project.defaultLimit);
             $('.xfer-paper', sheet).insertAdjacentHTML('beforeend', `<footer class="xfer-default">기본 분량 · ${esc(rule)}</footer>`);
           }
+          if (format === 'pdf') pages.load(current, settings, result => {
+            blob = result;
+            submit.disabled = false;
+          }, message => {
+            error.textContent = message;
+            retry.hidden = print.hidden = false;
+          });
         }
       } catch (e) {
         current = null;
         sheet.replaceChildren();
         error.textContent = e.message;
       }
-      submit.disabled = pageCheck.disabled = !current;
+      submit.disabled = !current || format === 'pdf';
     }
 
     if (reuse) form.addEventListener('input', preview);
     else form.addEventListener('change', event => {
-      // 답변 길이가 바뀌어도 화면 위쪽에서 읽던 문항을 놓치지 않는다.
       const reset = event.target.name === 'format';
       const top = scroller.getBoundingClientRect().top;
-      const questions = !reset && scroller.scrollTop > 0 ? $$('.xfer-question', sheet) : [];
+      const questions = !reset && format !== 'pdf' && scroller.scrollTop > 0 ? $('.xfer-question', sheet) : [];
       const index = questions.findIndex(q => q.getBoundingClientRect().bottom > top);
       const offset = index < 0 ? -1 : top - questions[index].getBoundingClientRect().top;
       preview();
-      if (reset) scroller.scrollTo(0, 0);
+      if (reset || format === 'pdf') scroller.scrollTo(0, 0);
       else if (offset >= 0) {
-        const after = $$('.xfer-question', sheet)[index]?.getBoundingClientRect();
+        const after = $('.xfer-question', sheet)[index]?.getBoundingClientRect();
         if (after) scroller.scrollTop += after.top - top + (offset < after.height ? offset : 0);
       }
       $('.xfer-paper', sheet)?.classList.add('xfer-refresh');
     });
-    print.onclick = () => { displayDocument(); window.print(); };
+    retry.onclick = preview;
+    print.onclick = async () => {
+      try {
+        const latest = await api('GET', '/projects/' + source.id);
+        if (!root.isConnected) return;
+        root.checkSource(latest);
+        if (!stale && format === 'pdf') window.print();
+      } catch (e) { if (e.status === 404) outdated(); else error.textContent = e.message; }
+    };
 
-    // 이미 확인한 PDF는 다시 만들지 않고 동일한 바이트를 내려받는다.
-    async function pdf() {
-      try { return blob ??= await pdfBlob(current); }
-      catch (e) { print.hidden = false; throw e; }
-    }
     async function busy(work, label) {
-      if (root.inert || !current || !root.isConnected) return;
+      if (root.inert || !current || !root.isConnected || stale) return;
       root.inert = true;
       error.textContent = '';
       submit.textContent = label;
       try { await work(); }
       catch (e) { error.textContent = e.message; }
-      finally { root.inert = false; submit.innerHTML = action; }
+      finally { root.inert = false; submit.innerHTML = exporting ? NAV_I.download + titles[format] : action; }
     }
 
-    pageCheck.onclick = () => {
-      if ($('iframe', stage)) return displayDocument();
-      busy(async () => {
-        const result = await pdf();
-        if (!root.isConnected) return;
-        const view = document.createElement('iframe');
-        view.title = 'PDF 인쇄본 미리보기';
-        const url = URL.createObjectURL(result);
-        view.src = url + '#view=FitH&navpanes=0';
-        view.onload = () => URL.revokeObjectURL(url);
-        scroller.hidden = true;
-        $('.xfer-zoom', stage).hidden = true;
-        pageCheck.textContent = '문서 보기';
-        $('.xfer-preview', stage).append(view);
-      }, 'PDF 만드는 중…');
-    };
-
-    async function saveFile() {
-      const result = format === 'pdf' ? await pdf() : null;
-      if (!root.isConnected) return;
-      const meta = await record(source);
-      if (!root.isConnected) return;
+    async function saveFile(temp = false) {
+      if (format === 'pdf' && !blob) return;
+      let meta;
+      try {
+        meta = temp ? { exportedAt: Date.now() } : await record(source);
+      } catch (e) {
+        if (e.status === 409 || e.status === 404 || S.conflict) return outdated();
+        if (stale) return;
+        error.textContent = '저장 상태를 확인할 수 없어요. 다시 시도하거나 현재 미리보기를 임시 사본으로 저장하세요.';
+        temporary.hidden = false;
+        return;
+      }
+      if (!root.isConnected || stale) return;
+      temporary.hidden = true;
       const { filename, stamp } = fileInfo(current, format, meta);
       if (format === 'txt') download(filename, showText(stamp));
-      else if (format === 'pdf') download(filename, result, 'application/pdf');
+      else if (format === 'pdf') download(filename, blob, 'application/pdf');
       else download(filename, JSON.stringify(current, null, 2), 'application/json;charset=utf-8');
-      if (!meta.version) toast('저장 상태를 확인할 수 없어 번호 없이 임시 사본을 내보냈습니다.', 'error');
-      else toast(filename + ' 파일을 내보냈습니다.');
+      toast(filename + ' 다운로드를 요청했어요.');
     }
+    temporary.onclick = () => busy(() => saveFile(true), '저장 중…');
 
     async function create() {
       const project = JasoseoFile.toProject(current, { answers: current.answers, link: true });
@@ -363,7 +389,7 @@ const renderTransfer = (() => {
       event.preventDefault();
       if (reuse && !ProjectForms.validateDeadline(form)) return;
       if (reuse) preview();
-      if (exporting) busy(saveFile, format === 'pdf' ? 'PDF 만드는 중…' : '내보내는 중…');
+      if (exporting) busy(saveFile, '저장 중…');
       else busy(create, '추가하는 중…');
     };
     preview();
@@ -373,7 +399,11 @@ const renderTransfer = (() => {
     const { mode, pid } = S.route;
     const main = $('#main');
     // 파일 선택 창·다른 앱에서 돌아왔을 때 가져온 파일과 작성 중인 양식을 유지한다.
-    if ($('.xfer', main)?.dataset.address === location.hash) return;
+    const existing = $('.xfer', main);
+    if (existing?.dataset.address === location.hash) {
+      existing.checkSource?.(findProject(pid));
+      return;
+    }
     const source = findProject(pid);
     if (mode !== 'import' && (!source || S.recoveryDrafts.has(pid))) {
       main.innerHTML = source

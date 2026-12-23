@@ -19,8 +19,8 @@ function browsers() {
   ];
 }
 
-async function printDocument(file) {
-  const { html } = require('./public/transfer-document');
+async function printDocument(file, options) {
+  const { html, pageNumbers } = require('./public/transfer-document');
   const [css, font] = await Promise.all([
     fs.readFile(path.join(__dirname, 'public/styles/transfer-document.css'), 'utf8'),
     fs.readFile(path.join(__dirname, 'public/fonts/PretendardVariable.woff2'), 'base64'),
@@ -32,7 +32,8 @@ async function printDocument(file) {
     * { box-sizing: border-box; }
     body { margin: 0; font-family: 'Pretendard Variable', 'Malgun Gothic', sans-serif; }
     ${css}
-    </style></head><body>${html(file)}</body></html>`;
+    ${options.pages ? pageNumbers : ''}
+    </style></head><body>${html(file, options)}</body></html>`;
 }
 
 async function print(browser, document, signal) {
@@ -60,7 +61,7 @@ async function print(browser, document, signal) {
 }
 
 let busy = false;
-async function projectPdf(body, requestSignal) {
+async function projectPdf(body, requestSignal, options = {}) {
   if (busy) throw httpError(429, '다른 PDF를 만들고 있습니다. 잠시 뒤 다시 시도해 주세요.');
   let file;
   try { file = JasoseoFile.parse(JSON.stringify(body)); }
@@ -68,7 +69,7 @@ async function projectPdf(body, requestSignal) {
   busy = true;
   try {
     const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(20000)]);
-    const document = await printDocument(file);
+    const document = await printDocument(file, options);
     for (const browser of browsers()) {
       if (signal.aborted) break;
       try {

@@ -47,9 +47,14 @@ try {
         if (!$text.Contains($guard)) { throw '시험용 격리를 적용하지 못했습니다.' }
         $text = $text.Replace($guard, "if (!`$Root -or !`$Root.StartsWith('$TestRoot\') -or ")
       }
+      if ($file.Name -eq 'server.js') {
+        $text = $text.Replace("path.join(process.env.LOCALAPPDATA, 'Jasoseol')", "path.join(ROOT, '..', '..', 'Jasoseol')")
+      }
       [IO.File]::WriteAllText($file.FullName, $text, $(if ($file.Extension -eq '.ps1') { $bom } else { $utf8 }))
     }
     [IO.File]::WriteAllText("$stage\public\app.js", ([IO.File]::ReadAllText("$stage\public\app.js") -replace "APP_VERSION = '[^']+'", "APP_VERSION = '$version'"), $utf8)
+    $notes = [IO.File]::ReadAllText("$stage\public\changes.json")
+    [IO.File]::WriteAllText("$stage\public\changes.json", ([regex]::new('"version": "[^"]+"')).Replace($notes, '"version": "' + $version + '"', 1), $utf8)
     $defines += "/DLocalRoot=$TestRoot\Local", "/DDesktop=$TestRoot\Desktop", "/DStartup=$TestRoot\Startup", "/DPrograms=$TestRoot\Programs", '/DRegKey=no'
   }
   $iss = "$work\packaging\jasoseol.iss"

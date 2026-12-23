@@ -1,3 +1,8 @@
+This installer includes PDF.js 6.5.438 (public/vendor/pdfjs).
+Copyright Mozilla Foundation and contributors. Apache License 2.0.
+https://github.com/mozilla/pdf.js
+The full license is included in public/vendor/pdfjs/LICENSE.
+
 This installer includes Node.js (runtime\node.exe), unmodified.
 Full license, including bundled third-party components: https://github.com/nodejs/node/blob/main/LICENSE
 

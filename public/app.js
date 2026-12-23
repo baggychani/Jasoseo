@@ -4,7 +4,7 @@
    자소설 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.1.2'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.2.0'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -991,6 +991,7 @@ async function init() {
     return;
   }
   await route();
+  restoreUpdateForm();
   WhatsNew.showAfterUpdate();
 }
 

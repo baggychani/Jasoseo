@@ -31,10 +31,21 @@ jobs:
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
         run: |
+          set -euo pipefail
           version=$(node packaging/release-notes.js --version)
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
           new=$(node -p 'require("./setup-update").isNewer(process.argv[1], process.argv[2])' "$version" "$latest")
+          if [ "${{ github.event_name }}" = push ]; then
+            git fetch --depth=1 origin "$BEFORE"
+            previous=$(git show "$BEFORE:public/app.js" | sed -n "s/^const APP_VERSION = '\([^']*\)'.*/\1/p")
+            test -n "$previous"
+            if [ "$previous" = "$version" ]; then new=false
+            elif [ "$new" != true ] || [ "$(node -p 'require("./setup-update").isNewer(process.argv[1],process.argv[2])' "$version" "$previous")" != true ]; then
+              echo '::error::이미 사용했거나 이전보다 낮은 버전입니다.'; exit 1
+            fi
+          fi
           printf 'version=%s\nlatest=%s\nnew=%s\n' "$version" "$latest" "$new" | tee -a "$GITHUB_OUTPUT"
 
   test:
@@ -51,12 +62,15 @@ jobs:
           # 기본 임시 폴더는 RUNNER~1처럼 줄인 이름이라 실제 경로와 비교하는 시험이 어긋난다.
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+          JASO_TEST_PDF: '1'
 
   setup:
     name: 설치 파일
     needs: version
     runs-on: windows-latest
     timeout-minutes: 25
+    outputs:
+      sha256: ${{ steps.verify.outputs.sha256 }}
     defaults:
       run:
         shell: powershell
@@ -71,13 +85,19 @@ jobs:
       - name: 만들기
         run: packaging\build.ps1
       - name: 지금 릴리스 위에 설치해 보기
+        id: verify
         env:
           GH_TOKEN: ${{ github.token }}
           LATEST: ${{ needs.version.outputs.latest }}
         run: |
           gh release download $env:LATEST --pattern Jasoseol-Setup.exe --dir previous
           if ($LASTEXITCODE) { throw '지금 릴리스를 받지 못했습니다.' }
+          $digest = (gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:LATEST" | ConvertFrom-Json).assets | Where-Object { $_.name -eq 'Jasoseol-Setup.exe' } | Select-Object -ExpandProperty digest
+          if ($LASTEXITCODE -or $digest -ne ('sha256:' + (Get-FileHash previous\Jasoseol-Setup.exe).Hash)) { throw '이전 릴리스의 SHA-256 불일치' }
+          $sha = (Get-FileHash dist\Jasoseol-Setup.exe).Hash.ToLowerInvariant()
           packaging\test-setup.ps1 -Previous previous\Jasoseol-Setup.exe -Setup dist\Jasoseol-Setup.exe
+          if ($sha -ne (Get-FileHash dist\Jasoseol-Setup.exe).Hash) { throw '시험 후 설치 파일이 변경됐습니다.' }
+          "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - uses: actions/upload-artifact@v7
         with:
           name: Jasoseol-Setup
@@ -99,14 +119,28 @@ jobs:
         with:
           name: Jasoseol-Setup
           path: dist
+      - name: 시험한 설치 파일에 대한 업데이트 서명
+        env:
+          TESTED_SHA256: ${{ needs.setup.outputs.sha256 }}
+          JASOSEOL_RELEASE_KEY: ${{ secrets.JASOSEOL_RELEASE_KEY }}
+        run: node packaging/sign-release.js > notes.md
       - name: 게시
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
+          PREVIOUS: ${{ needs.version.outputs.latest }}
+          TESTED_SHA256: ${{ needs.setup.outputs.sha256 }}
         run: |
-          if [ -n "$(git ls-remote --tags origin "refs/tags/v$VERSION")" ]; then
-            echo "::error::v$VERSION 태그가 이미 있습니다. 다른 버전 번호를 쓰세요."; exit 1
-          fi
-          node packaging/release-notes.js > notes.md
-          # 초안에 설치 파일을 올린 다음 게시하므로 파일 없는 릴리스가 먼저 보이지 않는다.
-          gh release create "v$VERSION" dist/Jasoseol-Setup.exe --target "$GITHUB_SHA" --title "자소설 $VERSION" --notes-file notes.md --latest
+          set -euo pipefail
+          tag="v$VERSION"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$PREVIOUS"
+          test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
+          gh release create "$tag" dist/Jasoseol-Setup.exe --draft --target "$GITHUB_SHA" --title "자소설 $VERSION" --notes-file notes.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.draft and .tag_name==\"$tag\") | .id")
+          base="repos/$GITHUB_REPOSITORY/releases"
+          test "$(gh api "$base/$id" --jq .target_commitish)" = "$GITHUB_SHA"
+          test "$(gh api "$base/$id" --jq '.assets[] | select(.name=="Jasoseol-Setup.exe") | .digest')" = "sha256:$TESTED_SHA256"
+          test "$(gh api "$base/latest" --jq .tag_name)" = "$PREVIOUS"
+          target=$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)
+          test -z "$target" || test "$target" = "$GITHUB_SHA"
+          gh release edit "$tag" --draft=false --latest

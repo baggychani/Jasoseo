@@ -21,15 +21,13 @@ function releaseNotes(version = appVersion(), changes = readChanges()) {
   if (!entry?.items?.length) throw new Error(`public/changes.json에 ${version}의 바뀐 점이 없습니다.`);
   return `## 새로워진 점
 
-${entry.items.map(i => `- **${i.title}** ${i.text}`).join('\n')}
+${entry.items.map(i => `- ${i.title} · ${i.text}`).join('\n')}
 
 ## 설치와 업데이트
 
-64비트 Windows 10·11용입니다. 아래 **Jasoseol-Setup.exe**를 받아 실행하세요. 쓰던 버전 위에 설치해도 글과 설정은 그대로 남습니다.
+64비트 Windows 10·11용입니다. [최신 설치 파일](https://github.com/baggychani/Jasoseo/releases/latest/download/Jasoseol-Setup.exe)을 받아 실행하세요. 쓰던 버전 위에 설치해도 글과 설정은 그대로 남습니다.
 
-파란 "Windows의 PC 보호" 창이 나오면 **추가 정보 → 실행**을 누릅니다. 서명 인증서가 없는 앱이라 나올 수 있는 안내입니다.
-
-이미 쓰고 있다면 자소설을 열고 **지금 업데이트**를 눌러도 됩니다.
+이미 쓰고 있다면 자소설을 열고 ‘지금 업데이트’를 눌러도 됩니다. 설치 파일에 Windows 코드 서명 인증서가 없어 첫 실행 시 보안 안내가 표시될 수 있습니다.
 `;
 }
 

@@ -46,6 +46,7 @@ const WhatsNew = (() => {
     // 복구·업데이트·기기 연동 안내가 먼저다. 그때는 다음에 열 때 보여 준다.
     if ($('#modal-root').children.length || $('.sywall')) return;
     const fresh = unseen(list, seen, APP_VERSION);
+    if (store.get(SEEN, null) === APP_VERSION) return;
     store.set(SEEN, APP_VERSION);
     if (fresh.length) open(list, fresh);
   }

@@ -21,7 +21,7 @@ const TransferDocument = (() => {
     return count + (unit === 'charsNoSpace' ? ' · 공백 제외' : ' · 공백 포함');
   }
 
-  function html({ project: p, answers }) {
+  function html({ project: p, answers }, { limits = true, lines = true } = {}) {
     return `<article class="xfer-paper">
       <header class="xfer-title">
         <h2>${escape(p.name)}</h2>
@@ -34,32 +34,46 @@ const TransferDocument = (() => {
           <span class="xfer-index">${String(i + 1).padStart(2, '0')}</span>
           <div class="xfer-subject">
             <h3>${escape(q.title || '제목 없음')}</h3>
-            <span>${escape(rule(q.limit))}</span>
+            ${limits ? '<span>' + escape(rule(q.limit)) + '</span>' : ''}
           </div>
           ${q.prompt ? `<p class="xfer-prompt">${escape(q.prompt)}</p>` : ''}
         </div>
-        ${answers && q.content ? `<div class="xfer-answer">${escape(q.content)}</div>`
-          : '<div class="xfer-lines" aria-label="빈 답변"><i></i><i></i><i></i><i></i></div>'}
+        ${answers && q.content.trim() ? `<div class="xfer-answer">${escape(q.content)}</div>`
+          : lines ? '<div class="xfer-lines" aria-label="빈 답변"><i></i><i></i><i></i><i></i></div>' : ''}
       </section>`).join('')}
     </article>`;
   }
 
-  function text({ project: p, answers }, stamp, measure) {
+  function text({ project: p, answers }, stamp, measure, { limits = true } = {}) {
     const lines = [[p.name, p.role].filter(Boolean).join(' — '), stamp];
     if (p.deadline) lines.push(dateLabel(p.deadline));
     if (p.url) lines.push(p.url);
-    lines.push('', '기본 분량 · ' + rule(p.defaultLimit));
+    if (limits) lines.push('', '기본 분량 · ' + rule(p.defaultLimit));
     p.questions.forEach((q, i) => {
       lines.push('', '='.repeat(40), `${i + 1}. ${q.title || '제목 없음'}`);
       if (q.prompt) lines.push(q.prompt);
-      const used = answers ? `작성 ${n(measure(q.content, q.limit))}${q.limit.unit === 'bytes' ? '바이트' : '자'} · ` : '';
-      lines.push('(' + used + rule(q.limit) + ')');
+      if (limits) {
+        const used = answers ? `작성 ${n(measure(q.content, q.limit))}${q.limit.unit === 'bytes' ? '바이트' : '자'} · ` : '';
+        lines.push('(' + used + rule(q.limit) + ')');
+      }
       if (answers) lines.push('', q.content || '');
     });
     return lines.join('\n').replace(/\r\n?|\n/g, '\r\n');
   }
 
-  return { html, text, rule };
+  // 날짜·버전·확장자를 유지하고 Windows에서 쓸 수 없는 문자를 정리한다.
+  function filename({ project: p, answers }, format, date, version) {
+    const clean = value => [...(value || '').normalize('NFC')
+      .replace(/[\\/:*?"<>|\u0000-\u001f\u202a-\u202e\u2066-\u2069]+/g, ' ')
+      .replace(/\s+/g, ' ').trim().replace(/^[. ]+|[. ]+$/g, '')].slice(0, 32).join('').trim();
+    const company = clean(p.name) || '지원서', role = clean(p.role);
+    const name = role && role !== company ? company + '_' + role : company;
+    const prefix = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(name) ? '지원서_' : '';
+    return prefix + [name, answers ? '답변포함' : '양식', date, version].filter(Boolean).join('_') + '.' + format;
+  }
+
+  const pageNumbers = '@page { @bottom-center { content: counter(page) " / " counter(pages); font: 9pt "Pretendard Variable", sans-serif; color: #51545d; } }';
+  return { html, text, rule, filename, pageNumbers };
 })();
 
 if (typeof module !== 'undefined') module.exports = TransferDocument;

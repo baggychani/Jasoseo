@@ -16,8 +16,8 @@
 }
 .xfer-paper :is(h2, h3, p) { margin: 0; }
 .xfer-title { padding-bottom: 1.25em; border-bottom: 2px solid currentColor; }
-.xfer-title h2 { font-size: 2.6em; line-height: 1.25; font-weight: 630; letter-spacing: -.04em; }
-.xfer-title p { margin-top: .22em; font-size: 1.45em; font-weight: 500; line-height: 1.45; letter-spacing: -.02em; }
+.xfer-title h2 { font-size: 1.85em; line-height: 1.3; font-weight: 600; letter-spacing: -.035em; }
+.xfer-title p { margin-top: .22em; font-size: 1.2em; font-weight: 500; line-height: 1.45; letter-spacing: -.02em; }
 .xfer-title div { margin-top: .68em; line-height: 1.5; font-size: 1.08em; }
 .xfer-title svg { width: 1.14em; height: 1.14em; vertical-align: -.16em; margin-right: .5em; color: var(--paper-secondary); }
 .xfer-title .xfer-url { font-size: .94em; color: var(--paper-secondary); word-break: break-all; }
@@ -39,6 +39,10 @@
   .xfer-paper { font-size: 10.5pt; font-variant-numeric: normal; print-color-adjust: exact; }
   .xfer-title, .xfer-intro, .xfer-lines { break-inside: avoid; }
   .xfer-title, .xfer-intro { break-after: avoid; }
-  .xfer-question:has(.xfer-lines) { break-inside: avoid; }
+  .xfer-question { padding: 1.15em 0 1.35em 3.25em; }
+  .xfer-question:first-of-type { padding-top: 1.35em; }
+  .xfer-question:not(:has(.xfer-answer)) { break-inside: avoid; }
+  .xfer-subject h3 { font-size: 1.17em; }
+  .xfer-answer { margin-top: .75em; line-height: 1.78; }
   .xfer-answer, .xfer-prompt { orphans: 3; widows: 3; }
 }

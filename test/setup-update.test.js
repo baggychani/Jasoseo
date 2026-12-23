@@ -6,22 +6,26 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { isNewer, readInstall, setupStore } = require('../setup-update');
+const { isNewer, readInstall, setupStore, manifest } = require('../setup-update');
+const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 
 const base = 'https://github.com/baggychani/Jasoseo/releases/download/v1.0.1/';
 
-async function fixture(t, { data = Buffer.from('설치 파일'), asset = {}, exit = 0 } = {}) {
+async function fixture(t, { data = Buffer.from('설치 파일'), asset = {}, badSignature = false, exit = 0 } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseol setup '));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const dir = path.join(root, 'updates');
   const calls = [], runs = [];
   const digest = 'sha256:' + crypto.createHash('sha256').update('설치 파일').digest('hex');
-  const store = setupStore({
+  const signature = crypto.sign(null, manifest(badSignature ? 'v1.0.2' : 'v1.0.1', Buffer.byteLength('설치 파일'), digest.slice(7)), privateKey);
+  const store = setupStore({ publicKey,
     version: '1.0.0', dir,
     request: async url => {
       calls.push(url);
       if (url.startsWith('https://api.github.com/')) {
-        return Response.json({ assets: [{ name: 'Jasoseol-Setup.exe', size: Buffer.byteLength('설치 파일'), digest,
+        return Response.json({ tag_name: 'v1.0.1', prerelease: false, draft: false,
+          body: '<!-- jasoseol-ed25519:' + signature.toString('base64') + ' -->',
+          assets: [{ name: 'Jasoseol-Setup.exe', size: Buffer.byteLength('설치 파일'), digest,
           browser_download_url: base + 'Jasoseol-Setup.exe', ...asset }] });
       }
       return new Response(data);
@@ -67,7 +71,7 @@ test('확인한 설치 파일은 한 번만 받고, 바뀌었거나 설치에 �
 
 test('검증값이 다르거나 없고, 다른 주소이거나 설치 파일이 없는 릴리스는 받지 않는다', async t => {
   for (const options of [
-    { data: Buffer.from('설치 파읽') }, { data: Buffer.alloc(1000) }, { asset: { digest: null } },
+    { badSignature: true }, { data: Buffer.from('설치 파읽') }, { data: Buffer.alloc(1000) }, { asset: { digest: null } },
     { asset: { name: 'other.exe' } }, { asset: { browser_download_url: 'https://example.org/Jasoseol-Setup.exe' } },
     { asset: { size: 1024 ** 3 } },
   ]) {

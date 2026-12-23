@@ -16,10 +16,13 @@ function Get-Json($Path) {
 }
 function Install-Setup($File, $Mode = '/UPDATE=1') {
   # -Wait는 설치 뒤 계속 켜져 있는 서버까지 기다리므로 쓰지 않는다.
-  $process = Start-Process (Resolve-Path $File).Path -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $Mode -PassThru
+  $process = Start-Process (Resolve-Path $File).Path -WindowStyle Hidden -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $Mode -PassThru
   $null = $process.Handle
   if (!$process.WaitForExit(180000)) { throw "설치가 3분 안에 끝나지 않았습니다: $File" }
   if ($process.ExitCode) { throw "설치 실패(코드 $($process.ExitCode)): $File" }
+  Wait-Server
+}
+function Wait-Server {
   foreach ($i in 1..60) {
     try { return Get-Json '/api/ping' } catch { Start-Sleep -Seconds 1 }
   }
@@ -34,7 +37,11 @@ $body = [Text.Encoding]::UTF8.GetBytes((@{ name = $name } | ConvertTo-Json))
 $null = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$url/api/projects" -ContentType 'application/json' -Body $body
 if (@(Get-Json '/api/projects').name -notcontains $name) { throw '이전 버전에 지원서를 만들지 못했습니다.' }
 
-$new = Install-Setup $Setup
+if ($old.version -ne $env:LATEST.TrimStart('v')) { throw '직전 정식 버전과 설치본이 다릅니다.' }
+$expected = (Get-FileHash $Setup).Hash.ToLowerInvariant()
+& node "$PSScriptRoot\apply-candidate.js" $Setup $expected
+if ($LASTEXITCODE) { throw '이전 버전에서 업데이트를 실행하지 못했습니다.' }
+$new = Wait-Server
 if ($new.version -ne $version) { throw "새 버전이 아닙니다: $($new.version) (기대: $version)" }
 if ($new.boot -eq $old.boot) { throw '서버가 다시 켜지지 않았습니다.' }
 if (!$new.autoUpdate) { throw '새 버전에서 자동 업데이트가 꺼져 있습니다.' }
@@ -71,3 +78,14 @@ Start-Sleep -Seconds 4
 $iconError = Select-String -Path "$app\logs\server.log" -Pattern '아이콘 지정 실패' -Encoding utf8
 if ($iconError) { throw $iconError.Line }
 '창 하나로 열기, 설치 직후 새 창, 작업표시줄 아이콘 지정 확인'
+
+# 시험 PC에서만 제거하고 같은 설치 파일로 다시 설치한다.
+$uninstaller = Get-ChildItem -LiteralPath $app -Filter 'unins*.exe' | Select-Object -First 1
+if (!$uninstaller) { throw '제거 프로그램이 없습니다.' }
+$uninstall = Start-Process -FilePath $uninstaller.FullName -WindowStyle Hidden -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
+$null = $uninstall.Handle
+if (!$uninstall.WaitForExit(120000) -or $uninstall.ExitCode) { throw '제거 실패' }
+if (!(Test-Path -LiteralPath "$env:LOCALAPPDATA\Jasoseol\config.json")) { throw '설정이 삭제됐습니다.' }
+$again = Install-Setup $Setup
+if ($again.version -ne $version -or @(Get-Json '/api/projects').name -notcontains $name) { throw '재설치 뒤 지원서 보존 실패' }
+'제거·재설치와 설정 및 지원서 보존 확인'

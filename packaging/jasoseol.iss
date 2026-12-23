@@ -29,6 +29,7 @@ DisableWelcomePage=yes
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyMemo=yes
+DisableReadyPage=yes
 DisableFinishedPage=yes
 CloseApplications=no
 RestartApplications=no
@@ -42,7 +43,9 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [Files]
 Source: "prepare.ps1"; Flags: dontcopy
-Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#Stage}\update-recovery.js"; Flags: dontcopy
+Source: "{#Stage}\*"; Excludes: "installed.json"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#Stage}\installed.json"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: VerifyVersion
 
 [Icons]
 Name: "{#Desktop}\자소설"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-2.ico"
@@ -65,6 +68,25 @@ var
   Previous: String;
   OldLinks: TArrayOfString;
   Installed: Boolean;
+  Saved: Boolean;
+
+function Recovery(Mode: String): Boolean;
+var
+  Node: String;
+  Code: Integer;
+begin
+  Node := ExpandConstant('{app}\runtime\node.exe');
+  if Mode = 'restore' then Node := ExpandConstant('{#LocalRoot}\Jasoseol\rollback\program\runtime\node.exe');
+  Result := Exec(Node, '"' + ExpandConstant('{tmp}\update-recovery.js') + '" ' + Mode +
+    ' "' + ExpandConstant('{app}') + '" "' + ExpandConstant('{#LocalRoot}\Jasoseol') + '" "v{#Version}"',
+    ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+procedure VerifyVersion;
+begin
+  if not Recovery('verify') then
+    RaiseException('새 버전의 실행과 지원서 읽기를 확인하지 못해 설치를 중단했습니다.');
+end;
 
 function IsUpdate: Boolean;
 begin
@@ -79,6 +101,7 @@ var
 begin
   Result := '';
   ExtractTemporaryFile('prepare.ps1');
+  ExtractTemporaryFile('update-recovery.js');
   ResultFile := ExpandConstant('{tmp}\result.txt');
   if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\prepare.ps1') + '"' +
@@ -97,6 +120,10 @@ begin
   end else begin
     Previous := Text;
     OldLinks := Lines;
+    if FileExists(ExpandConstant('{app}\installed.json')) then begin
+      Saved := Recovery('save');
+      if not Saved then Result := '이전 버전 복구본을 만들 수 없어 설치를 중단했습니다.';
+    end;
   end;
 end;
 
@@ -105,6 +132,8 @@ var
   I: Integer;
 begin
   if CurStep = ssPostInstall then begin
+    if Saved and not Recovery('finish') then
+      Log('업데이트 복구본을 정리하지 못했습니다.');
     Installed := True;
     // 옛 설치본을 가리키던 바로가기만 지운다. 같은 이름은 이미 새 바로가기로 바뀌었다.
     for I := 1 to GetArrayLength(OldLinks) - 1 do
@@ -119,7 +148,15 @@ var
   Code: Integer;
 begin
   // 복사 도중 실패하면 쓰던 자소설을 다시 켠다.
-  if (Previous = '') or Installed then Exit;
+  if Installed then Exit;
+  if Saved then begin
+    if not Recovery('restore') then begin
+      Log('이전 버전을 복구하지 못했습니다. 복구본을 보존합니다.');
+      Exit;
+    end;
+    Previous := ExpandConstant('{app}');
+  end;
+  if Previous = '' then Exit;
   if FileExists(Previous + '\hidden.vbs') then
     Exec(ExpandConstant('{sys}\wscript.exe'), '"' + Previous + '\hidden.vbs" keep-alive.ps1', Previous, SW_HIDE, ewNoWait, Code)
   else if FileExists(Previous + '\keep-alive.ps1') then

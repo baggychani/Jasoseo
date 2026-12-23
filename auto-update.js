@@ -76,16 +76,22 @@ function releaseStore(cwd) {
 // 기기 연동 잠금과 독립적으로 창마다 사용 여부를 확인한다. 강제 종료된 창은 3분 뒤 만료된다.
 function createUpdater({ store, log, restart, latest = latestTag, now = Date.now, failure = null }) {
   const windows = new Map();
+  const ready = new Map();
   const started = now();
-  let lastRequest = now(), lastCheck = -Infinity, pending = null, busy = false;
+  let lastRequest = now(), lastCheck = -Infinity, pending = null, busy = false, openedOnce = false;
   function activity() { lastRequest = now(); }
-  function presence(id, closed) {
+  function presence(id, closed, ticket = '') {
     const opened = !closed && !windows.has(id);
-    if (closed) windows.delete(id);
-    else windows.set(id, now());
+    if (opened) openedOnce = true;
+    if (closed) { windows.delete(id); ready.delete(id); }
+    else {
+      windows.set(id, now());
+      if (ticket) ready.set(id, { ticket, time: now() });
+    }
     activity();
     if (opened && !pending && now() - lastCheck >= CHECK_GAP) check();
-    return { pending: pending?.tag || null, checking: busy, failed: failedNow() };
+    return { pending: pending?.tag || null, checking: busy, failed: failedNow(),
+      ...(pending?.summary ? { summary: pending.summary } : {}) };
   }
   // 방금 설치하지 못한 이유. 다시 받는 중에도 알리고, 더 새로운 버전이 나오면 지운다.
   const failedNow = () => (failure && (!pending || pending.tag === failure.tag) ? failure.error : null);
@@ -96,35 +102,40 @@ function createUpdater({ store, log, restart, latest = latestTag, now = Date.now
     try {
       const tag = await latest();
       pending = tag ? await store.prepare(tag) : null;
+      if (failure?.transient) failure = null;
       if (pending) log('업데이트 준비 완료', tag);
     } catch (e) {
-      pending = null;
+      if (!failure || failure.transient) failure = { tag: pending?.tag, error: e.message, transient: true };
       log('업데이트 확인 보류', e.message);
     } finally { busy = false; }
   }
   function expire() {
-    for (const [id, seen] of windows) if (now() - seen >= 180000) windows.delete(id);
+    for (const [id, seen] of windows) if (now() - seen >= 180000) { windows.delete(id); ready.delete(id); }
   }
   // 화면에서 "지금 업데이트"를 눌렀을 때. 다른 창에는 저장하지 않은 글이 있을 수 있어 닫힌 뒤에만 시작한다.
-  function apply(id) {
+  function apply(id, ticket, tag) {
     expire();
     if (busy || !pending) return '업데이트를 준비하는 중이에요. 잠시 뒤 다시 눌러 주세요.';
-    if ([...windows.keys()].some(other => other !== id)) return '다른 자소설 창이 열려 있어요. 그 창을 닫고 다시 눌러 주세요.';
+    if (tag && tag !== pending.tag) return '업데이트 버전이 바뀌었습니다. 다시 확인해 주세요.';
+    if ([...windows.keys()].some(other => other !== id && (!ticket || ready.get(other)?.ticket !== ticket ||
+        now() - ready.get(other).time > 15000))) return '다른 자소설 창의 저장을 기다리고 있어요.';
     busy = true;
     restart(pending);
     return null;
   }
   function tick() {
     expire();
-    if (busy || !pending || windows.size || now() - lastRequest < 10000) return;
+    if (!openedOnce || busy || !pending || windows.size || now() - lastRequest < 10000) return;
     // 실패한 버전을 창을 닫을 때마다 되풀이해 설치하지 않는다.
-    if (failedNow() && now() - started < HOUR) return;
+    if (failedNow()) return;
     busy = true;
     restart(pending);
   }
   function start(delayFirstCheck) {
-    if (!delayFirstCheck) setTimeout(check, 3000).unref();
-    setInterval(check, HOUR).unref();
+    if (delayFirstCheck) lastCheck = started;
+    const due = () => { if (now() - lastCheck >= HOUR) check(); };
+    setTimeout(due, 3000).unref();
+    setInterval(due, 1000).unref();
     setInterval(tick, 2000).unref();
   }
   return { activity, presence, check, apply, tick, start };

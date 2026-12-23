@@ -98,16 +98,17 @@ const JasoseoFile = (() => {
     };
   }
 
-  function pack(p, { answers = false, link = false } = {}) {
+  function pack(p, { answers = false, link = false, limits = true } = {}) {
     checkQuestions(p?.questions);
-    const defaultLimit = copyLimit(p.defaultLimit);
+    // v1과 호환되도록 분량을 뺀 양식은 전체와 각 문항을 모두 '제한 없음'으로 저장한다.
+    const defaultLimit = limits ? copyLimit(p.defaultLimit) : copyLimit({ unit: 'none' });
     const due = p.deadline ?? '';
     const project = {
       name: p.name, role: p.role ?? '', deadline: deadline.isValid(due) ? due : '',
       ...(link === true && p.url ? { url: p.url } : {}),
       defaultLimit: usableLimit(defaultLimit),
       questions: p.questions.map(q => ({
-        title: q.title ?? '', prompt: q.prompt ?? '', limit: usableLimit(copyLimit(q.limit, defaultLimit)),
+        title: q.title ?? '', prompt: q.prompt ?? '', limit: usableLimit(copyLimit(limits ? q.limit : null, defaultLimit)),
         ...(answers === true ? { content: q.content ?? '' } : {}),
       })),
     };
