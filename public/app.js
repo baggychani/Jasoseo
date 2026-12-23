@@ -355,6 +355,7 @@ function normalizeProject(p) {
 // ---------- 라우팅 ----------
 async function route({ placeSheet = false } = {}) {
   await EditorSave.leaveCurrent();
+  HomeUndo.clear();
   const prevView = $('#main').dataset.view;
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'p' && parts[1]) S.route = { view: 'project', pid: parts[1], qid: parts[2] };
@@ -771,19 +772,21 @@ const ACTIONS = {
   'font-toggle': (el) => { S.prefs.font = S.prefs.font === 'serif' ? 'sans' : 'serif'; savePrefs(); applyEditorPrefs(); el.textContent = S.prefs.font === 'serif' ? '명조' : '고딕'; },
   'font-size': (el) => { S.prefs.size = Math.min(24, Math.max(13, S.prefs.size + Number(el.dataset.d))); savePrefs(); applyEditorPrefs(); },
 
-  'project-delete': async el => {
+  'project-delete': async (el, _event, tear = null) => {
     const p = curProject();
     if (!p || p.id !== el.dataset.pid) return;
     await saveNow();
     if (!el.isConnected || curProject() !== p) return;
     if (S.dirty.has(p.id) || S.conflict || S.recoveryDrafts.has(p.id)) throw new Error('미저장 내용이 있어 삭제를 취소했습니다.');
-    // 지우기 전 모습을 찍어 두고, 삭제에 성공했을 때만 찢는다.
-    const page = AppMotion.captureTear();
-    await api('DELETE', '/projects/' + p.id);
+    const { key } = await api('DELETE', '/projects/' + p.id);
     S.projects = S.projects.filter(x => x.id !== p.id);
     EditorSave.clearDraft(p.id);
     // 그사이 다른 화면으로 갔다면 찍어 둔 화면을 쓰지 않는다.
-    await AppMotion.tearSheet(S.current?.pid === p.id ? page : null, async () => {
+    const here = S.current?.pid === p.id;
+    if (!here) tear?.close(true);
+    const back = { key, pid: p.id, hash: location.hash, scroll: $('#ed')?.scrollTop || 0, tear };
+    let offered = false;
+    await AppMotion.tearSheet(here ? tear : null, async torn => {
       if (el.isConnected) closeModal({ saved: true });
       if (S.current?.pid !== p.id) return renderNav();
       S.current = null;
@@ -791,8 +794,14 @@ const ACTIONS = {
       // 삭제한 주소를 덮어쓰고 메인이 그려진 뒤에만 새 화면을 캡처한다.
       history.replaceState(null, '', '#/');
       await route();
+      if (S.route.view !== 'home') return;
+      offered = true;
+      HomeUndo.offer({ ...back, torn });
     });
-    toast('지원서와 첨부파일을 휴지통으로 옮겼습니다');
+    if (!offered) {
+      tear?.close(true);
+      toast('지원서와 첨부파일을 휴지통으로 옮겼습니다');
+    }
   },
 
 };

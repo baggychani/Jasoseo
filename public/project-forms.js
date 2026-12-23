@@ -194,14 +194,19 @@ const ProjectForms = (() => {
     const control = $('.delete-solid', form);
     control.addEventListener('click', async () => {
       if (targetOf(form)?.p !== project || $('#modal-root .confirm-box')) return;
-      AppMotion.prepareTear(); // 묻는 동안 화면을 찢을 준비를 한다.
-      const box = await askDelete(project);
-      if (!box) return;
-      if (targetOf(form)?.p !== project) return box.remove();
+      const tear = AppMotion.openTear();
+      const box = await askDelete(project, tear);
+      if (!box) return tear?.close();
+      if (targetOf(form)?.p !== project) {
+        tear?.close();
+        return box.remove();
+      }
       form.inert = true;
       try {
-        await ACTIONS['project-delete'](control);
+        await ACTIONS['project-delete'](control, null, tear);
+        if (form.isConnected) tear?.close(); // 저장하는 사이 지원서가 바뀌어 삭제하지 않은 경우
       } catch (e) {
+        tear?.close();
         toast('삭제하지 못했습니다. ' + e.message, 'error');
       } finally {
         box.remove();
@@ -211,7 +216,7 @@ const ProjectForms = (() => {
   }
 
   // 설정창 위에 띄워 입력하던 내용을 유지한다. 삭제를 고르면 끝날 때까지 열어 두고 창을 돌려준다.
-  function askDelete(project) {
+  function askDelete(project, tear) {
     const box = document.createElement('dialog');
     box.className = 'modal confirm-box';
     box.setAttribute('aria-labelledby', 'confirm-title');
@@ -235,6 +240,11 @@ const ProjectForms = (() => {
       box.addEventListener('cancel', e => { if (confirm.disabled) e.preventDefault(); });
       box.addEventListener('close', () => { box.remove(); resolve(null); });
       cancel.addEventListener('click', () => box.close());
+      // ‘삭제’에 마우스를 올리거나 키보드로 옮겨 가면 뒤 화면이 살짝 찢어진다.
+      const peek = () => {
+        if (!confirm.disabled && box.isConnected) tear?.peek(confirm.matches(':hover, :focus-visible'));
+      };
+      for (const name of ['pointerenter', 'pointerleave', 'focus', 'blur']) confirm.addEventListener(name, peek);
       confirm.addEventListener('click', () => {
         // 삭제 버튼을 두 번 눌렀을 때 두 번째 클릭이 확인으로 이어지지 않게 한다.
         if (performance.now() - opened < 400) return;
