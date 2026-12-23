@@ -73,7 +73,7 @@
 .xfer-preview { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .xfer-toolbar {
   display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
-  margin: 0 var(--inset); padding: 28px 0 16px; max-width: var(--paper-width);
+  margin: 0 var(--inset); padding: 20px 0 24px; max-width: var(--paper-width);
 }
 .xfer-summary { margin-right: auto; font-size: 13px; color: var(--text-2); }
 .xfer-zoom {

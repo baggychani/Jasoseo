@@ -241,9 +241,8 @@ body.focus #ed { border-color: transparent; background: var(--bg); }
 .ai-dcount { font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .ai-dcount.over { color: var(--bad); }
 .ai-foot { border-top: 1px solid var(--border); padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 6px; }
-.ai-scope label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.ai-scope { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
 .ai-scope select { width: auto; min-width: 0; flex: 1; padding: 3px 7px; font-size: 12px; height: 28px; }
-.ai-scope-note { margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--text-2); word-break: keep-all; }
 .ai-sel { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--accent); background: var(--accent-soft); border-radius: 7px; padding: 2px 2px 2px 9px; min-width: 0; }
 .ai-sel span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-sel .icon-btn { width: 24px; height: 24px; font-size: 11px; }
