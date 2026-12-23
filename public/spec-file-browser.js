@@ -38,8 +38,14 @@ const renderSpecFilesView = (() => {
   async function render(el) {
     const missing = SpecFiles.missing();
     if (missing.length) {
-      el.innerHTML = '<p class="loading" role="status">파일 목록을 불러오는 중…</p>';
+      // 금방 끝나면 보던 화면에서 바로 넘어가고, 늦어질 때만 안내를 띄운다.
+      el.inert = true;
+      const late = setTimeout(() => {
+        if (el.isConnected && S.route.sid === SPEC_FILES_SID) el.innerHTML = '<p class="loading" role="status">파일 목록을 불러오는 중…</p>';
+      }, 400);
       await Promise.allSettled(missing.map(id => SpecFiles.readList(id)));
+      clearTimeout(late);
+      el.inert = false;
       if (!el.isConnected || S.route.view !== 'specs' || S.route.sid !== SPEC_FILES_SID) return;
     }
     const all = allFiles();

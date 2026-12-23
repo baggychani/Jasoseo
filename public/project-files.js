@@ -158,7 +158,7 @@ function renderFilesTab(body) {
         <b>파일 올리기</b>
         <span>공고문, 지난 자소서, 증빙 서류</span>
       </button>
-      <ul class="flist" id="flist"><li class="muted small">불러오는 중…</li></ul>
+      <ul class="flist" id="flist"><li class="muted small late">불러오는 중…</li></ul>
       <div class="ffoot">
         <span class="f-hint">PDF·그림·텍스트는 누르면 이 패널에서 바로 보면서 옆에서 쓸 수 있어요. 한글(hwp)·워드는 PC에 설치된 프로그램으로 열립니다.</span>
         ${AttachmentControls.folder('files-folder')}

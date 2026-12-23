@@ -118,13 +118,11 @@ jasoseol-pdf { flex: 1; min-width: 0; min-height: 0; display: flex; flex-directi
 .k-school { --kc: var(--ochre); --kc-soft: var(--ochre-soft); }
 .kind-ic { display: block; flex: none; width: 24px; height: 24px; object-fit: contain; }
 .kind-ic.sm { width: 20px; height: 20px; }
-.sf-title .kind-ic { width: 32px; height: 32px; }
-.st-head .kind-ic { width: 21px; height: 21px; }
-:root[data-theme="dark"] .kind-ic.k-school { filter: brightness(1.25) drop-shadow(0 0 .7px rgb(255 255 255 / 68%)); }
+img.kind-ic.lg { width: 32px; height: 32px; }
+img.kind-ic.xl { width: 40px; height: 40px; }
 
 /* 목록 카드 */
 .scard { flex-direction: row; align-items: center; gap: 11px; }
-.scard .kind-ic { width: 20px; height: 20px; }
 .spc-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .scard .mc-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -143,7 +141,6 @@ jasoseol-pdf { flex: 1; min-width: 0; min-height: 0; display: flex; flex-directi
 .sa-grid div:nth-child(4) .sk { width: 80%; }
 .sa-file { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 8px; border-radius: 7px; background: var(--sunken); font-size: 11px; font-weight: 400; color: var(--text-2); }
 .sa-float { position: absolute; }
-.sa-float .kind-ic { width: 40px; height: 40px; }
 .sa-float.f1 { left: 14px; top: 10px; transform: rotate(-10deg); }
 .sa-float.f2 { right: 16px; top: 0; transform: rotate(9deg); }
 .sa-float.f3 { left: -2px; bottom: 46px; transform: rotate(7deg); }

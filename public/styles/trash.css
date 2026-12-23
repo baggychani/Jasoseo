@@ -24,7 +24,7 @@
 .trash-none img { display: block; margin: 0 auto 14px; }
 .trash-none p { margin: 0; font-size: 15px; color: var(--text-2); }
 .trash-loading {
-  height: 100%; min-height: 150px; opacity: .55;
+  height: 100%; min-height: 150px; opacity: .55; animation: late-in .2s backwards;
   background: linear-gradient(var(--border), var(--border)) 0 10px / 46% 10px,
               linear-gradient(var(--border), var(--border)) 0 30px / 70% 6px;
   background-repeat: no-repeat;
