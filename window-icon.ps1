@@ -1,7 +1,36 @@
-﻿# 자소설 창의 작업표시줄 아이콘을 app.ico로 지정한다.
+﻿# 자소설 창을 찾고, 그 창의 작업표시줄 아이콘을 지정한다. launch.ps1이 불러 쓴다.
+# -Apply: 지금 열려 있는 자소설 창 모두에 지정한다. 창이 새로 연결될 때마다 server.js가 실행하므로
+#         업데이트 전부터 열려 있던 창이나 Chrome에서 직접 연 앱 창도 빠지지 않는다.
 # 그대로 두면 Chrome이 16픽셀 파비콘을 늘려 써서 흐리게 보인다. WM_SETICON으로 바꾼 아이콘은
 # 지정한 프로세스가 끝나거나 파비콘이 다시 그려지면 사라지므로, 창 속성으로 지정한다.
 # 이 창을 작업표시줄에 고정하면 $command가 실행된다. $id가 다르면 작업표시줄에서 따로 묶인다.
+param([switch]$Apply)
+$appRoot = $PSScriptRoot
+
+Add-Type -Namespace Jaso -Name AppWindow -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+[DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hwnd, out int processId);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+'@
+
+# 같은 브라우저 프로세스에 일반 창과 앱 창이 함께 있어 MainWindowHandle만으로는 찾을 수 없다.
+function Find-JasoseolWindow($skip = @()) {
+  $handle = [IntPtr]::Zero
+  while ($true) {
+    $handle = [Jaso.AppWindow]::FindWindowEx([IntPtr]::Zero, $handle, 'Chrome_WidgetWin_1', '자소설')
+    if ($handle -eq [IntPtr]::Zero) { return $handle }
+    if ($handle -in $skip -or -not [Jaso.AppWindow]::IsWindowVisible($handle)) { continue }
+    $processId = 0
+    [void][Jaso.AppWindow]::GetWindowThreadProcessId($handle, [ref]$processId)
+    $owner = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    if ($owner.ProcessName -in 'chrome', 'msedge') { return $handle }
+  }
+}
+
 function Set-TaskbarIcon([IntPtr]$window, [string]$icon, [string]$id, [string]$name, [string]$command) {
   Add-Type -Namespace Jaso -Name TaskbarIcon -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential, Pack = 4)] public struct Key { public Guid Format; public int Id; }
@@ -34,4 +63,25 @@ public static void Set(IntPtr window, string icon, string id, string name, strin
 }
 '@
   [Jaso.TaskbarIcon]::Set($window, $icon, $id, $name, $command)
+}
+
+function Set-JasoseolIcon($handle) {
+  # 아이콘을 바꾸지 못해도 자소설은 그대로 열려야 한다.
+  try {
+    $command = "`"$env:SystemRoot\System32\wscript.exe`" `"$(Join-Path $appRoot 'hidden.vbs')`" launch.ps1"
+    # Windows는 경로가 같으면 옛 그림을 계속 보여 줄 수 있다. 그림을 바꿀 때는 파일 이름의 번호도 올린다.
+    Set-TaskbarIcon $handle (Join-Path $appRoot 'public\app-2.ico') 'Jasoseol' '자소설' $command
+  } catch {
+    Add-Content -LiteralPath (Join-Path $appRoot 'logs\server.log') -Value "$(Get-Date -Format s) [window-icon] 작업표시줄 아이콘 지정 실패: $($_.Exception.Message)" -Encoding utf8 -ErrorAction SilentlyContinue
+  }
+}
+
+if ($Apply) {
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  $done = @()
+  do {
+    while (($handle = Find-JasoseolWindow $done) -ne [IntPtr]::Zero) { Set-JasoseolIcon $handle; $done += $handle }
+    if ($done) { break }
+    Start-Sleep -Milliseconds 200
+  } while ($timer.Elapsed.TotalSeconds -lt 5)
 }
