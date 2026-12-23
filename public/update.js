@@ -57,7 +57,7 @@ function watchUpdates() {
       $('#app').inert = true;
     }
     box.innerHTML = `<div class="sywall-card" role="dialog" aria-modal="true" aria-labelledby="upd-title" tabindex="-1">
-      <img class="upd-icon" src="/icon.svg" alt="">${body}${acts ? `<div class="sy-acts">${acts}</div>` : ''}</div>`;
+      <img class="upd-icon" src="/logo.png" alt="">${body}${acts ? `<div class="sy-acts">${acts}</div>` : ''}</div>`;
     ($('.btn.primary', box) || $('.sywall-card', box)).focus({ preventScroll: true });
   }
   function hide() {

@@ -53,7 +53,7 @@ const { renderHome, renderNav } = (() => {
     const ps = sortProjects(S.projects);
     $('#nav').innerHTML = `
       <div class="brand-row">
-        <a class="brand" href="#/"><span class="logo">${LOGO_SVG}</span><span class="bn">자소설</span></a>
+        <a class="brand" href="#/"><img class="logo" alt="" src="/icon.svg" srcset="/logo.png 2x"><span class="bn">자소설</span></a>
         <button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 접기 (Ctrl+B)" aria-label="메뉴 접기">${toolIcon('foldLeft')}</button>
       </div>
       <nav class="nav-links">${navLinks(false)}</nav>
@@ -79,9 +79,6 @@ const { renderHome, renderNav } = (() => {
         ${updateButton(false)}
       </div>`;
   }
-
-  // 로고: 만년필 촉 (public/icon.svg와 같은 그림)
-  const LOGO_SVG = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2b2a27"/><g transform="translate(32 33) rotate(35) scale(1.14) translate(-32 -30)"><rect x="24.5" y="9" width="15" height="7" rx="2" fill="#e0703a"/><path d="M22.5 18.5h19c0 6-1 11.5-3.6 17L32 51l-5.9-15.5c-2.6-5.5-3.6-11-3.6-17z" fill="#f5efe6"/><path d="M32 50.5V35.8" stroke="#2b2a27" stroke-width="2" stroke-linecap="round"/><circle cx="32" cy="33" r="2.9" fill="#2b2a27"/></g></svg>';
 
   // ---------- 홈 ----------
   function questionDone(q) {
