@@ -87,7 +87,7 @@ S.specFilter = { q: '', collapsed: new Set() };
 
 // 분류 그림은 보관함, 목록, 추가 메뉴, 상세 화면, 파일 모음에서 공유한다.
 // 크기마다 따로 그린 그림이 있어, 보여 줄 크기와 화면 배율에 꼭 맞는 것을 쓴다.
-const KIND_PX = { sm: 20, md: 24, lg: 32, xl: 40 };
+const KIND_PX = { sm: 20, md: 24, lg: 32 };
 function kindIcon(kind, size = 'md') {
   const key = Object.hasOwn(SPEC_KINDS, kind) ? kind : 'cert';
   const file = x => `/kind-${key}-${KIND_PX[size] * x}.png`;
@@ -96,7 +96,6 @@ function kindIcon(kind, size = 'md') {
 const specKindOf = (x) => (SPEC_KINDS[x?.kind] ? x.kind : 'cert');
 
 const COPY_I = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"/></svg>';
-const CLIP_I = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12.6 7.6 8 12.2a3 3 0 0 1-4.2-4.2l4.9-4.9a2 2 0 0 1 2.8 2.8L6.7 10.7a1 1 0 0 1-1.4-1.4l4.3-4.3"/></svg>';
 
 // '2024-06-18' → '2024.06.18', '2024-06' → '2024.06'
 function specDate(s) {
@@ -309,14 +308,7 @@ function renderSpecDetail(sid) {
 function specOverviewHtml() {
   const list = liveItems('specs');
   if (!list.length) return `<div class="es">
-    <div class="es-art" aria-hidden="true">
-      <div class="sa-card">
-        <div class="sa-head">${kindIcon('cert', 'sm')}<i class="sk"></i></div>
-        <div class="sa-grid">${['자격번호', '취득일', '등급', '만료일'].map((t) => `<div><span>${t}</span><i class="sk"></i></div>`).join('')}</div>
-        <div class="sa-file">${CLIP_I}<span>원본.pdf</span></div>
-      </div>
-      ${['lang', 'award', 'edu', 'activity', 'school'].map((k, i) => `<span class="sa-float f${i + 1}">${kindIcon(k, 'xl')}</span>`).join('')}
-    </div>
+    ${emptyArt('specs')}
     <h2 class="es-h">수상부터 자격증까지 한곳에 모아두세요</h2>
     <p class="es-p">번호·날짜·점수를 칸마다 나눠 적고 원본 파일도 함께 보관해요.<br>만료가 다가오는 항목은 미리 보여 드려요.</p>
     <div class="kind-picks">${Object.entries(SPEC_KINDS).map(([k, d]) => `<button class="kind-pick k-${k}" data-act="spec-new" data-kind="${k}">${kindIcon(k, 'sm')}<span class="kp-label">${esc(d.label)}</span><span class="kp-plus">${PLUS_I}</span></button>`).join('')}</div>
