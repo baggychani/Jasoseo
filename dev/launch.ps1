@@ -37,6 +37,15 @@ function Wait-Window($seconds) {
   while (($found = Find-Window) -eq [IntPtr]::Zero -and $timer.Elapsed.TotalSeconds -lt $seconds) { Start-Sleep -Milliseconds 200 }
   return $found
 }
+function Set-DevIcon($window) {
+  if ($window -eq [IntPtr]::Zero) { return }
+  # 아이콘을 바꾸지 못해도 개발판은 그대로 열려야 한다.
+  try {
+    . (Join-Path $root 'window-icon.ps1')
+    $command = "`"$env:SystemRoot\System32\wscript.exe`" `"$(Join-Path $root 'hidden.vbs')`" dev\launch.ps1"
+    Set-TaskbarIcon $window (Join-Path $PSScriptRoot 'icon.ico') 'Jasoseol.Dev' $title $command
+  } catch { Add-Content -LiteralPath (Join-Path $logDir 'launch.log') -Value "$(Get-Date -Format s) 작업표시줄 아이콘 지정 실패: $($_.Exception.Message)" -Encoding utf8 }
+}
 function Start-Server {
   $p = Start-Process -FilePath $node -ArgumentList "`"$script`"" -WorkingDirectory $root -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $logDir 'server.log') -RedirectStandardError (Join-Path $logDir 'server.err.log')
@@ -56,6 +65,7 @@ while (-not $mine) {
   if ($window -ne [IntPtr]::Zero) {
     if ([Jaso.DevWindow]::IsIconic($window)) { [void][Jaso.DevWindow]::ShowWindowAsync($window, 9) }
     [void][Jaso.DevWindow]::SetForegroundWindow($window)
+    Set-DevIcon $window
     exit 0
   }
   try { $mine = $mutex.WaitOne(300) } catch [Threading.AbandonedMutexException] { $mine = $true }
@@ -94,12 +104,14 @@ try {
 
   # 창이 열려 있는 동안 서버가 꺼지면 다시 켠다.
   $window = Wait-Window 30
+  Set-DevIcon $window
   while ($window -ne [IntPtr]::Zero) {
     while ([Jaso.DevWindow]::IsWindow($window)) {
       if ($server.HasExited) { $server = Start-Server }
       Start-Sleep -Seconds 1
     }
     $window = Wait-Window 5
+    Set-DevIcon $window
   }
   # 마지막 저장과 사용 표시 내려놓기가 끝난 뒤에 끈다. 먼저 끄면 배포본이 "쓰는 중"으로 막힌다.
   try {
