@@ -50,7 +50,7 @@ Name: "{#Programs}\자소설"; Filename: "{sys}\wscript.exe"; Parameters: """{ap
 Name: "{#Startup}\자소설 서버"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" keep-alive.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app.ico"
 
 [Run]
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; Flags: nowait; Check: not IsUpdate
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1 -NewWindow"; WorkingDir: "{app}"; Flags: nowait; Check: not IsUpdate
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" keep-alive.ps1"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
 
 [UninstallRun]
