@@ -247,7 +247,8 @@ const { renderHome, renderNav, HomeUndo } = (() => {
         </aside>
       </div>` : `
       <section class="hero-empty">
-        <h2>첫 지원서를 만들어 보세요</h2>
+        ${emptyArt('home')}
+        <h2 class="es-h">첫 지원서를 만들어 보세요</h2>
         <p>기관 이름과 문항을 붙여넣으면 문항이 자동으로 나뉘고, 분량 기준(바이트/글자)도 문항마다 맞출 수 있습니다.</p>
         <button class="btn primary" data-act="new-project">+ 새 지원서</button>
       </section>`}

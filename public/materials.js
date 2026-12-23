@@ -234,7 +234,7 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
 
   function matOverviewHtml() {
     if (!S.materials.length) return `<div class="es">
-      <img class="ma-art" src="/materials-empty-360.png" srcset="/materials-empty-720.png 2x, /materials-empty-1080.png 3x" width="360" height="259" alt="" draggable="false">
+      ${emptyArt('materials')}
       <h2 class="es-h">경험을 한 장씩 모아 두세요</h2>
       <p class="es-p">활동, 프로젝트, 아르바이트처럼 자소서에 쓸 만한 경험을 적어 두면<br>문항을 쓸 때 골라서 꺼내 쓸 수 있어요.</p>
       <button class="cta" data-act="new-material">${PLUS_I}첫 소재 만들기</button>
