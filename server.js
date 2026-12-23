@@ -221,8 +221,8 @@ async function api(req, res, pathname, query) {
       return send(res, 200, await serial(() => projectStore.updateProject(id, body, force)));
     }
     if (m === 'DELETE') {
-      await serial(() => projectStore.deleteProject(id));
-      return send(res, 200, { ok: true });
+      const key = await serial(() => projectStore.deleteProject(id));
+      return send(res, 200, { ok: true, key });
     }
   }
 

@@ -16,7 +16,7 @@
 | PDF 페이지 보기 | [pdf-viewer.js](public/pdf-viewer.js), [attachment-store.js](attachment-store.js), [thumbs.ps1](thumbs.ps1) |
 | 증빙 판독·선택 적용 | [화면](public/spec-extract.js), [입력·결과 검증](spec-extract.js), [모델 요청](chatgpt.js) |
 | 지원서 파일과 탭 개수 | [project-files.js](public/project-files.js)의 `ProjectFiles`와 [회귀 테스트](test/project-files.test.js) |
-| 공통 삭제 버튼·테마 전환 | [hold-delete.js](public/hold-delete.js), [motion.js](public/motion.js), [삭제 테스트](test/hold-delete.test.js) |
+| 공통 삭제 버튼·테마 전환 | [hold-delete.js](public/hold-delete.js), [motion.js](public/motion.js), [화면 찢기](public/tear.js), [화면 그림](public/snapshot.js), [삭제 테스트](test/hold-delete.test.js) |
 | 답변 검색과 휴지통 화면 | [search.js](public/search.js), [trash.js](public/trash.js) |
 | 업데이트 창과 ‘새로워진 점’ | [update.js](public/update.js), [whats-new.js](public/whats-new.js), [바뀐 점 목록](public/changes.json), [회귀 테스트](test/whats-new.test.js) |
 | 배포 자동화 | [release.yml](.github/workflows/release.yml), [설치 시험](packaging/test-setup.ps1), [릴리스 설명](packaging/release-notes.js) |

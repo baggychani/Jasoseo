@@ -5,19 +5,17 @@
 .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
 .modal-head h3 { font-size: 17px; }
 .modal-foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); flex-wrap: wrap; }
-/* 모달의 아래쪽 여백과 합쳐 파쇄 조각이 떨어질 공간을 남긴다. */
-.project-foot { padding-bottom: 18px; }
+/* 설정창 위에 겹치는 확인 창. 뒤를 어둡게 하는 막도 창과 함께 사라지도록 그림자로 그린다. */
+.confirm-box { position: fixed; inset: 0; margin: auto; width: calc(100% - 48px); max-width: 400px; height: fit-content; border: 0; color: inherit; box-shadow: 0 0 0 200vmax rgba(15, 12, 5, .3), var(--shadow-lg); }
+.confirm-box::backdrop { background: none; }
+.btn.delete-solid, .btn.delete-solid:hover { background: var(--delete-water); border-color: transparent; color: #fff; }
+.btn.delete-solid:hover { filter: brightness(.9); }
+.btn.delete-solid .ni { width: 16px; height: 16px; }
 .project-actions { display: flex; gap: 8px; margin-left: auto; }
 gc-delete-button {
   flex: none; font-size: 13px;
   --gc-text: var(--text); --gc-surface: var(--surface); --gc-focus: var(--accent);
   --gc-danger: var(--delete-ink); --gc-fill: #db324a;
-}
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .modal-back:has(.project-foot) {
-    -webkit-backdrop-filter: var(--delete-filter, none);
-    backdrop-filter: var(--delete-filter, none);
-  }
 }
 .form-sub { font-size: 13px; margin: 6px 0 10px; }
 .limit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }

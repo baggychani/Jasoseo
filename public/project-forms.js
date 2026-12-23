@@ -179,8 +179,7 @@ const ProjectForms = (() => {
         ${limitFields(p.defaultLimit)}
         <label class="check"><input type="checkbox" name="applyAll"> 기존 문항에도 적용</label>
         <div class="modal-foot project-foot">
-          <gc-delete-button variant="shred" duration="1500" strips="14" cancel="smooth"
-            data-pid="${esc(p.id)}" title="1.5초간 누르면 문항과 첨부파일도 함께 휴지통으로 이동합니다"></gc-delete-button>
+          <button type="button" class="btn delete-solid" data-pid="${esc(p.id)}">${NAV_I.trash}지원서 삭제</button>
           <div class="project-actions">
             <button type="button" class="btn ghost" data-act="modal-close">취소</button>
             <button class="btn primary" type="submit">저장</button>
@@ -192,35 +191,69 @@ const ProjectForms = (() => {
   }
 
   function bindProjectDelete(form, project) {
-    const control = $('gc-delete-button', form);
-    const backdrop = form.closest('.modal-back');
-    // 파쇄와 되감기 모두 같은 진행률로 설정창 뒤의 화면만 흐리게 한다.
-    // 초반부터 바로 흐려지는 느낌이 나도록 ease-out 이차 곡선(1 - (1 - p)^2)을 사용한다.
-    control.addEventListener('gc-progress', ({ detail: { progress } }) => {
-      if (progress) {
-        const blurred = 1 - (1 - progress) ** 2;
-        backdrop.style.setProperty('--delete-filter', `blur(${(10 * blurred).toFixed(2)}px)`);
-      } else {
-        backdrop.style.removeProperty('--delete-filter');
+    const control = $('.delete-solid', form);
+    control.addEventListener('click', async () => {
+      if (targetOf(form)?.p !== project || $('#modal-root .confirm-box')) return;
+      const tear = AppMotion.openTear();
+      const box = await askDelete(project, tear);
+      if (!box) return tear?.close();
+      if (targetOf(form)?.p !== project) {
+        tear?.close();
+        return box.remove();
       }
-    });
-
-    async function remove() {
-      if (form.inert || !form.isConnected) return;
-      if (targetOf(form)?.p !== project) return control.reset();
       form.inert = true;
       try {
-        await ACTIONS['project-delete'](control);
+        await ACTIONS['project-delete'](control, null, tear);
+        if (form.isConnected) tear?.close(); // 저장하는 사이 지원서가 바뀌어 삭제하지 않은 경우
       } catch (e) {
+        tear?.close();
         toast('삭제하지 못했습니다. ' + e.message, 'error');
       } finally {
-        if (form.isConnected) {
-          form.inert = false;
-          control.reset();
-        }
+        box.remove();
+        if (form.isConnected) form.inert = false;
       }
-    }
-    control.addEventListener('gc-confirm', remove);
+    });
+  }
+
+  // 설정창 위에 띄워 입력하던 내용을 유지한다. 삭제를 고르면 끝날 때까지 열어 두고 창을 돌려준다.
+  function askDelete(project, tear) {
+    const box = document.createElement('dialog');
+    box.className = 'modal confirm-box';
+    box.setAttribute('aria-labelledby', 'confirm-title');
+    box.innerHTML = `
+      <div class="modal-head"><h3 id="confirm-title">지원서 삭제</h3></div>
+      <p class="attachment-question"><strong>${esc(project.name)}</strong> 지원서를 휴지통으로 옮길까요?</p>
+      <div class="modal-foot">
+        <span class="grow"></span>
+        <button type="button" class="btn ghost">취소</button>
+        <button type="button" class="btn delete-solid">삭제</button>
+      </div>`;
+    $('#modal-root').append(box);
+    const [cancel, confirm] = $$('button', box);
+    const opened = performance.now();
+    return new Promise(resolve => {
+      // 앱의 단축키가 뒤에 있는 설정창에 닿지 않게 한다. Esc는 dialog가 직접 처리한다.
+      box.addEventListener('keydown', e => {
+        e.stopPropagation();
+        if ((e.key === 'Enter' && e.repeat) || ((e.ctrlKey || e.metaKey) && e.code === 'KeyS')) e.preventDefault();
+      });
+      box.addEventListener('cancel', e => { if (confirm.disabled) e.preventDefault(); });
+      box.addEventListener('close', () => { box.remove(); resolve(null); });
+      cancel.addEventListener('click', () => box.close());
+      // ‘삭제’에 마우스를 올리거나 키보드로 옮겨 가면 뒤 화면이 살짝 찢어진다.
+      const peek = () => {
+        if (!confirm.disabled && box.isConnected) tear?.peek(confirm.matches(':hover, :focus-visible'));
+      };
+      for (const name of ['pointerenter', 'pointerleave', 'focus', 'blur']) confirm.addEventListener(name, peek);
+      confirm.addEventListener('click', () => {
+        // 삭제 버튼을 두 번 눌렀을 때 두 번째 클릭이 확인으로 이어지지 않게 한다.
+        if (performance.now() - opened < 400) return;
+        cancel.disabled = confirm.disabled = true;
+        resolve(box);
+      });
+      box.showModal();
+      cancel.focus();
+    });
   }
 
   function saveProjectSettings(form, { p }) {
