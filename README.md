@@ -31,6 +31,10 @@
 
 PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세요(Inno Setup 6 필요). `dist\Jasoseol-Setup.exe`가 만들어집니다.
 
+## 개발판
+
+이 폴더의 코드를 배포 전에 써 보려면 `wscript.exe hidden.vbs dev\launch.ps1`로 켭니다. 창을 닫으면 서버도 꺼지고, 열 때마다 지금 코드로 새로 시작합니다. 배포본과 같은 연동 폴더의 글을 쓰지만 별도 기기로 참여하므로, 한쪽이 쓰는 동안 다른 쪽은 기다립니다. 설정, 사본, ChatGPT 로그인은 `data-dev/`에 따로 둡니다. `dev/`는 설치 파일에 들어가지 않습니다.
+
 ## 저장소로 설치한 PC의 자동 업데이트
 
 공식 저장소를 Git으로 복제하고 `install.bat`으로 설치하면, 감시자가 서버를 시작할 때와 이후 한 시간마다 [GitHub의 최신 정식 릴리스](https://github.com/baggychani/Jasoseo/releases)를 확인합니다. 일반 푸시, 초안, 사전 릴리스는 적용하지 않습니다. 별도 설치 파일이나 GitHub 로그인은 필요 없습니다.
