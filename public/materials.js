@@ -130,11 +130,13 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
 
   function matCardHtml(m) {
     const n = materialUsage(m.id).length;
+    const meta = [m.period, m.role].filter(Boolean).join(' · ');
+    const tags = (m.tags || []).map((t) => '#' + esc(t)).join(' ');
     return `<a class="mcard ${S.route.mid === m.id ? 'active' : ''}" href="#/materials/${m.id}" data-mid="${m.id}">
       <span class="mc-title">${esc(m.title || '제목 없는 소재')}</span>
-      <span class="mc-meta">${esc([m.period, m.role].filter(Boolean).join(' · ')) || '&nbsp;'}</span>
+      ${meta ? `<span class="mc-meta">${esc(meta)}</span>` : ''}
       ${m.notes ? `<span class="mc-snip">${esc(m.notes.slice(0, 120))}</span>` : ''}
-      <span class="mc-foot"><span class="mc-tags">${(m.tags || []).map((t) => '#' + esc(t)).join(' ')}</span>${n ? `<span class="mc-use">${n}곳 사용</span>` : ''}</span>
+      ${tags || n ? `<span class="mc-foot"><span class="mc-tags">${tags}</span>${n ? `<span class="mc-use">${n}곳 사용</span>` : ''}</span>` : ''}
     </a>`;
   }
 

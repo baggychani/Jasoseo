@@ -32,9 +32,11 @@
 .sf-title { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
 .sf-title .mat-title { flex: 1; min-width: 0; margin-bottom: 0; }
 .spec-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
-.sf-in { display: flex; align-items: center; gap: 4px; }
+.sf-in { position: relative; display: flex; align-items: center; }
 .sf-in input { flex: 1; min-width: 0; }
-.sf-copy { flex: none; opacity: .55; }
+.sf-title { position: relative; }
+.sf-in:has(.sf-copy:not([hidden])) > :first-child, .sf-title:has(.sf-copy:not([hidden])) .mat-title { padding-right: 36px !important; }
+.sf-copy { position: absolute; right: 6px; opacity: .55; }
 .sf-in:hover .sf-copy, .sf-title:hover .sf-copy, .sf-copy:focus-visible { opacity: 1; }
 .spec-grid + .spec-files-sec { margin-top: 10px; }
 /* 만료 없음 */
@@ -43,7 +45,7 @@
 .sf-left::before { content: "·"; margin-right: 7px; }
 .sf-left.warn { color: var(--warn); font-weight: 600; }
 .sf-left.bad { color: var(--bad); font-weight: 600; }
-.sf-toggle { display: inline-flex; align-items: center; gap: 6px; margin-right: 30px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
+.sf-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
 .sf-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .sf-toggle:has(input:checked) { color: var(--accent); }
 .sf-none { flex: 1; min-width: 0; display: flex; align-items: center; padding: 8px 10px; border: 1px dashed var(--border-strong); border-radius: 8px; background: var(--surface-2); color: var(--text-2); font-weight: 600; line-height: inherit; }
@@ -121,7 +123,7 @@ jasoseol-pdf { flex: 1; min-width: 0; min-height: 0; display: flex; flex-directi
 :root[data-theme="dark"] .kind-ic.k-school { filter: brightness(1.25) drop-shadow(0 0 .7px rgb(255 255 255 / 68%)); }
 
 /* 목록 카드 */
-.scard { flex-direction: row; align-items: flex-start; gap: 11px; }
+.scard { flex-direction: row; align-items: center; gap: 11px; }
 .scard .kind-ic { width: 20px; height: 20px; }
 .spc-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .scard .mc-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

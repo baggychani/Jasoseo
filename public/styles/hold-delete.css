@@ -12,12 +12,12 @@
   --delete-water: #af2142;
 }
 .attachment-remove {
-  display: grid; place-items: center; flex: none; width: 30px; height: 29px; padding: 0;
-  color: var(--delete-ink); background: var(--delete-surface);
-  border: 1px solid var(--delete-edge); border-radius: 7px;
+  display: grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0;
+  color: var(--muted); background: none; border: 0; border-radius: 6px;
 }
-.attachment-remove:hover { border-color: currentColor; }
-.attachment-remove .ni, .attachment-folder .ni { width: 16px; height: 16px; }
+.attachment-remove:is(:hover, :focus-visible) { color: var(--delete-ink); background: var(--delete-surface); }
+.attachment-remove .ni { width: 15px; height: 15px; }
+.attachment-folder .ni { width: 16px; height: 16px; }
 .attachment-question { margin: 0; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
 .btn.attachment-confirm, .btn.attachment-confirm:hover { background: var(--delete-water); color: #fff; border-color: transparent; }
 .btn.attachment-confirm:hover { filter: brightness(.9); }
