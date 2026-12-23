@@ -145,6 +145,9 @@ body.no-anim #app, body.no-anim .proj-body { transition: none; }
 .rail-tab.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 body.nav-hidden #nav { padding: 0; overflow: hidden; scrollbar-gutter: auto; } /* 접혔을 때 막대 자리를 비워 두면 아이콘이 왼쪽으로 쏠림 */
 .loading { padding: 40px; color: var(--muted); }
+/* 금방 끝나는 불러오기에서 안내나 스켈레톤이 번쩍이지 않게 늦게 드러낸다. */
+.late { animation: late-in .2s .4s backwards; }
+@keyframes late-in { from { opacity: 0; } }
 
 /* ---------- 내비 ---------- */
 #nav {

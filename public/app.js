@@ -4,7 +4,7 @@
    자소설 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.1.1'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.1.2'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -354,6 +354,11 @@ function normalizeProject(p) {
 
 // ---------- 라우팅 ----------
 async function route({ placeSheet = false } = {}) {
+  const { hash } = location;
+  if (hash === '#/trash') {
+    await renderTrash.prepare(); // 그동안 보던 화면을 그대로 둔다
+    if (location.hash !== hash) return; // 기다리는 사이 옮긴 화면은 그 이동이 그린다
+  }
   await EditorSave.leaveCurrent();
   HomeUndo.clear();
   const prevView = $('#main').dataset.view;

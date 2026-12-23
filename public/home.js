@@ -22,17 +22,20 @@ const { renderHome, renderNav, HomeUndo } = (() => {
     { view: 'home', label: '홈' },
     { view: 'specs', label: '자격·스펙', short: '스펙', count: true },
     { view: 'materials', label: '소재 창고', short: '소재', count: true },
-    { view: 'search', label: '답변 검색', short: '검색', angle: '16' },
+    { view: 'search', label: '답변 검색', short: '검색' },
     { view: 'trash', label: '휴지통' },
   ];
 
+  // 화면 배율마다 그 크기에 맞춰 그린 그림을 골라 써야 작은 메뉴에서도 선이 또렷하다.
+  const navIcon = view => `<img class="nav-icon" src="/nav-${view}-24.png"
+    srcset="${[[36, 1.5], [48, 2], [72, 3]].map(([px, x]) => `/nav-${view}-${px}.png ${x}x`).join(', ')}" alt="" draggable="false">`;
+
   function navLinks(compact) {
-    return navItems.map(({ view, label, short, count, angle = '07' }) => {
-      const icon = `<img class="nav-icon" src="/${view}-${angle}.png" alt="" draggable="false">`;
+    return navItems.map(({ view, label, short, count }) => {
       const href = view === 'home' ? '#/' : '#/' + view;
       const active = S.route.view === view ? 'active' : '';
       const amount = count && !compact ? `<span class="count">${liveItems(view).length}</span>` : '';
-      return `<a href="${href}" class="${compact ? 'rail-tab ' : ''}${active}" title="${label}">${icon}<span>${compact && short ? short : label}</span>${amount}</a>`;
+      return `<a href="${href}" class="${compact ? 'rail-tab ' : ''}${active}" title="${label}">${navIcon(view)}<span>${compact && short ? short : label}</span>${amount}</a>`;
     }).join('');
   }
 
@@ -244,7 +247,8 @@ const { renderHome, renderNav, HomeUndo } = (() => {
         </aside>
       </div>` : `
       <section class="hero-empty">
-        <h2>첫 지원서를 만들어 보세요</h2>
+        ${emptyArt('home')}
+        <h2 class="es-h">첫 지원서를 만들어 보세요</h2>
         <p>기관 이름과 문항을 붙여넣으면 문항이 자동으로 나뉘고, 분량 기준(바이트/글자)도 문항마다 맞출 수 있습니다.</p>
         <button class="btn primary" data-act="new-project">+ 새 지원서</button>
       </section>`}

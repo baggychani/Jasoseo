@@ -6,7 +6,7 @@ const TrashPreview = (() => {
   const expand = navSvg('<path d="M2 6V2h4m4 0h4v4m0 4v4h-4M6 14H2v-4"/>');
   const types = { project: '지원서', spec: '자격·스펙', material: '소재', file: '파일' };
   const header = label => `<header class="tr-preview-head">${eye}<h2>미리보기</h2>${label ? `<span>${esc(label)}</span>` : ''}</header>`;
-  const skeleton = (loading = false) => `<div class="tr-skeleton${loading ? ' loading-item' : ''}">
+  const skeleton = (loading = false) => `<div class="tr-skeleton${loading ? ' loading-item late' : ''}">
     <div class="tr-paper" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <span>${loading ? '불러오는 중…' : '목록에서 제목을 눌러 보세요'}</span></div>`;
   const empty = () => header('') + skeleton();

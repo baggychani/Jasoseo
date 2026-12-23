@@ -118,37 +118,15 @@ jasoseol-pdf { flex: 1; min-width: 0; min-height: 0; display: flex; flex-directi
 .k-school { --kc: var(--ochre); --kc-soft: var(--ochre-soft); }
 .kind-ic { display: block; flex: none; width: 24px; height: 24px; object-fit: contain; }
 .kind-ic.sm { width: 20px; height: 20px; }
-.sf-title .kind-ic { width: 32px; height: 32px; }
-.st-head .kind-ic { width: 21px; height: 21px; }
-:root[data-theme="dark"] .kind-ic.k-school { filter: brightness(1.25) drop-shadow(0 0 .7px rgb(255 255 255 / 68%)); }
+img.kind-ic.lg { width: 32px; height: 32px; }
 
 /* 목록 카드 */
 .scard { flex-direction: row; align-items: center; gap: 11px; }
-.scard .kind-ic { width: 20px; height: 20px; }
 .spc-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .scard .mc-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 상세 */
 .kind-select { color: var(--kc); background-color: var(--kc-soft); border-color: transparent; }
-
-/* 자격·스펙 그림: 자격증 카드 + 둘레의 분류 아이콘 */
-.sa-card { position: absolute; left: 50%; top: 50%; width: 236px; margin: -80px 0 0 -118px; padding: 16px 16px 15px; display: flex; flex-direction: column; gap: 13px; text-align: left; border: 1px solid var(--border); border-radius: 15px; background: var(--surface); box-shadow: 0 14px 36px rgba(30, 25, 10, .11), 0 2px 4px rgba(30, 25, 10, .05); }
-.sa-head { display: flex; align-items: center; gap: 10px; }
-.sa-head .sk { width: 110px; height: 10px; background: var(--text); opacity: .78; }
-.sa-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
-.sa-grid div { display: flex; flex-direction: column; gap: 5px; }
-.sa-grid span { font-size: 10px; font-weight: 600; color: var(--muted); }
-.sa-grid div:nth-child(2) .sk { width: 70%; }
-.sa-grid div:nth-child(3) .sk { width: 45%; }
-.sa-grid div:nth-child(4) .sk { width: 80%; }
-.sa-file { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 8px; border-radius: 7px; background: var(--sunken); font-size: 11px; font-weight: 400; color: var(--text-2); }
-.sa-float { position: absolute; }
-.sa-float .kind-ic { width: 40px; height: 40px; }
-.sa-float.f1 { left: 14px; top: 10px; transform: rotate(-10deg); }
-.sa-float.f2 { right: 16px; top: 0; transform: rotate(9deg); }
-.sa-float.f3 { left: -2px; bottom: 46px; transform: rotate(7deg); }
-.sa-float.f4 { right: -4px; bottom: 70px; transform: rotate(-7deg); }
-.sa-float.f5 { right: 62px; bottom: -6px; transform: rotate(5deg); }
 
 /* 자격·스펙: 분류 골라 바로 추가 */
 .kind-picks {
@@ -207,15 +185,11 @@ jasoseol-pdf { flex: 1; min-width: 0; min-height: 0; display: flex; flex-directi
 /* 왼쪽 메뉴와 목록을 제외한 상세 칸 안에서만 열 수를 조절한다. */
 @container (max-width: 540px) {
   .spec-grid { grid-template-columns: minmax(0, 1fr); }
-  .specs .es-art { width: min(100% - 10px, 340px); }
-  .specs .es-art::before { inset-inline: 0; }
 }
 @container (width < 494px) {
   .kind-picks { max-width: 326px; }
 }
 @container (width < 326px) {
   .kind-picks { max-width: 220px; }
-  .sa-float { display: none; }
-  .sa-card { width: min(100%, 236px); left: 0; right: 0; margin-inline: auto; }
   .sf-lrow { flex-wrap: wrap; }
 }
