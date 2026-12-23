@@ -133,10 +133,10 @@ function aiLimitLine(L) {
   return `${limitText(L)} — ${how}`;
 }
 const AI_SCOPES = {
-  full: ['지원서 전체', '모든 문항과 메모, 연결 소재, 자격·스펙(번호 제외), 이 범위의 최근 대화'],
-  answers: ['모든 문항', '모든 질문 원문과 답변, 분량 기준'],
-  current: ['현재 문항', '현재 질문 원문과 답변, 분량 기준'],
-  prompt: ['질문만', '직접 쓴 질문과 선택한 구절만'],
+  full: '지원서 전체',
+  answers: '모든 문항',
+  current: '현재 문항',
+  prompt: '질문만',
 };
 function aiInstructions(p, q, scope = 'full') {
   if (scope !== 'full') {
@@ -229,15 +229,9 @@ window.addEventListener('storage', e => {
 });
 
 function aiScopePicker(scope) {
-  const options = Object.entries(AI_SCOPES).map(([key, [label]]) =>
+  const options = Object.entries(AI_SCOPES).map(([key, label]) =>
     `<option value="${key}" ${key === scope ? 'selected' : ''}>${label}</option>`).join('');
-  return `<div class="ai-scope">
-    <label>전송 범위<select data-ai-change="scope">${options}</select></label>
-    <div class="ai-scope-note">${aiScopeNote(scope)}</div>
-  </div>`;
-}
-function aiScopeNote(scope) {
-  return AI_SCOPES[scope][1] + (scope === 'prompt' ? '' : ' · 질문과 선택 구절 포함');
+  return `<label class="ai-scope">전송 범위<select data-ai-change="scope">${options}</select></label>`;
 }
 function aiLoadChat(key) { const v = store.get(key, []); return Array.isArray(v) ? v : []; }
 // 지원서마다 입력 초안·진행 중인 요청을 유지한다. 전송하지 않은 내용은 메모리에만 둔다.
@@ -571,7 +565,6 @@ document.addEventListener('change', async (e) => {
     if (!aiVisible(session) || !Object.hasOwn(AI_SCOPES, scope)) return;
     store.set(aiScopeKey(), scope);
     for (const s of aiSessions.values()) s.scope = scope;
-    $('.ai-scope-note', e.target.closest('.ai-scope')).textContent = aiScopeNote(scope);
     if (!session.msgs.length) aiDrawLog(session);
     return;
   }
