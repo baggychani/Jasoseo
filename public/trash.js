@@ -45,7 +45,7 @@ const renderTrash = (() => {
         <label class="trash-set"><span>보관 기간</span>
           <select data-change="trash-days">${days.map(d => opt(d, `${d}일`, S.trashDays)).join('')}${opt(0, '무기한', S.trashDays)}</select>
         </label>
-        ${shredButton('trash-empty', '휴지통 비우기', { disabled: true, hint: '모든 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
+        ${shredButton('trash-empty', '휴지통 비우기', { disabled: true, deferred: true, hint: '모든 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
       </header>
       <div class="trash-columns">
       <div class="trash-items">
@@ -57,8 +57,8 @@ const renderTrash = (() => {
         <span class="trash-sel-count muted small" id="trash-sel-count"></span>
         <span class="grow"></span>
         <button type="button" class="btn ghost small" data-act="trash-clear-sel" hidden>선택 해제</button>
-        <button type="button" class="btn small primary" data-act="trash-restore-selected" disabled>선택 복구</button>
-        ${shredButton('trash-purge-selected', '선택 삭제', { disabled: true, hint: '선택 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
+        <button type="button" class="btn small primary" data-act="trash-restore-selected" hidden>선택 복구</button>
+        ${shredButton('trash-purge-selected', '선택 삭제', { disabled: true, deferred: true, hint: '선택 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
       </div>
       <div id="trash-list"><div class="trash-loading" role="status" aria-label="불러오는 중"></div></div>
       </div>
@@ -178,10 +178,12 @@ const renderTrash = (() => {
     if (clearBtn) clearBtn.hidden = count === 0;
     const restoreBtn = $('[data-act="trash-restore-selected"]');
     if (restoreBtn) {
-      restoreBtn.disabled = count === 0;
-      restoreBtn.textContent = count > 0 ? `${count}개 복구` : '선택 복구';
+      restoreBtn.disabled = false;
+      restoreBtn.hidden = count === 0;
     }
-    $('[data-act="trash-purge-selected"]').disabled = count === 0;
+    const purgeBtn = $('[data-act="trash-purge-selected"]');
+    purgeBtn.disabled = purgeBtn.hidden = count === 0;
+    $('.trash-items').classList.toggle('selecting', count > 0);
     $('[data-act="trash-empty"]').disabled = total === 0;
   }
 
@@ -220,7 +222,8 @@ const renderTrash = (() => {
     if (request !== requestId) return;
     try { t = await api('GET', '/trash'); } catch (e) {
       if (request === requestId && el.isConnected) {
-        el.innerHTML = `<p class="muted small">휴지통을 불러오지 못했습니다: ${esc(e.message)}</p>`;
+        el.innerHTML = `<p class="trash-error">휴지통을 불러오지 못했습니다: ${esc(e.message)}</p>`;
+        $('.page.trash').classList.remove('is-empty');
         syncSelectionUI();
         $('#trash-sel-count').textContent = '';
       }
@@ -249,17 +252,26 @@ const renderTrash = (() => {
     }
     lastAnchor = null;
 
-    const left = (at) => (S.trashDays > 0 ? ` · ${Math.max(0, Math.ceil((at + S.trashDays * 86400000 - Date.now()) / 86400000))}일 뒤 완전히 삭제` : '');
+    const left = (at) => {
+      if (!(S.trashDays > 0)) return '';
+      const days = Math.max(0, Math.ceil((at + S.trashDays * 86400000 - Date.now()) / 86400000));
+      return `<span class="tr-left${days <= 3 ? ' soon' : ''}" title="${days}일 뒤 완전히 삭제">${days}일 남음</span>`;
+    };
     const row = (kind, key, label, sub, at) => {
       const on = selected.has(itemId(kind, key));
       return `
       <li class="trow${on ? ' selected' : ''}">
         <input type="checkbox" class="tr-check" data-kind="${kind}" data-key="${esc(key)}" ${on ? 'checked' : ''} aria-label="${esc(label)} 선택">
         <button type="button" class="tr-main" aria-label="${esc(label)} 미리보기" aria-controls="trash-preview" aria-pressed="${previewId === itemId(kind, key)}">
-          <span class="tr-name">${esc(label)}</span><span class="tr-sub">${sub ? esc(sub) + ' · ' : ''}${fmtTime(at)} 삭제${left(at)}</span>
+          <span class="tr-name">${esc(label)}</span><span class="tr-sub">${sub ? esc(sub) + ' · ' : ''}${fmtTime(at)} 삭제</span>
         </button>
-        <button class="btn small" data-act="trash-restore" data-kind="${kind}" data-key="${esc(key)}">복구</button>
-        ${shredButton('trash-purge', '완전히 삭제', { data: { kind, key }, deferred: true, hint: kind === 'project' ? '지원서와 이 브라우저의 해당 AI 대화를 영구 삭제합니다' : '영구 삭제되어 복구할 수 없습니다' })}
+        <div class="tr-end">
+          ${left(at)}
+          <div class="tr-actions">
+            <button type="button" class="btn small" data-act="trash-restore" data-kind="${kind}" data-key="${esc(key)}">복구</button>
+            ${shredButton('trash-purge', '완전히 삭제', { data: { kind, key }, deferred: true, hint: kind === 'project' ? '지원서와 이 브라우저의 해당 AI 대화를 영구 삭제합니다' : '영구 삭제되어 복구할 수 없습니다' })}
+          </div>
+        </div>
       </li>`;
     };
     const sec = (kind, title, items) => (items.length ? `
@@ -269,7 +281,7 @@ const renderTrash = (() => {
             <input type="checkbox" class="tr-sec-all" data-sec-kind="${kind}" aria-label="${title} 전체 선택">
             <span>${title}</span>
           </label>
-          <span class="muted small">${items.length}</span>
+          <span class="trash-sec-n">${items.length}</span>
         </div>
         <ul class="tlist">${items.join('')}</ul>
       </section>` : '');
@@ -277,7 +289,8 @@ const renderTrash = (() => {
       + sec('material', '소재', (t.materials || []).map((m) => row('material', m.key, m.title || '제목 없는 소재', (m.material.tags || []).map((x) => '#' + x).join(' '), m.deletedAt)))
       + sec('spec', '자격·스펙', (t.specs || []).map((x) => row('spec', x.key, x.name || '이름 없는 항목', typeof specKindLabel === 'function' ? specKindLabel(x.kind) : '', x.deletedAt)))
       + sec('file', '파일', (t.files || []).map((f) => row('file', f.key, f.name, [f.project, fmtSize(f.size)].filter(Boolean).join(' · '), f.deletedAt)))
-      || '<p class="muted">휴지통이 비어 있습니다.</p>';
+      || '<div class="trash-none"><img src="/trash-07.png" alt="" width="84" height="84"><p>휴지통이 비어 있습니다.</p></div>';
+    $('.page.trash').classList.toggle('is-empty', valid.size === 0);
     syncSelectionUI();
   }
 
@@ -375,7 +388,7 @@ const renderTrash = (() => {
 
   Object.assign(ACTIONS, {
     // 휴지통
-    'trash-clear-sel': () => { selected.clear(); lastAnchor = null; syncSelectionUI(); },
+    'trash-clear-sel': () => { selected.clear(); lastAnchor = null; syncSelectionUI(); $('#trash-select-all').focus(); },
     'trash-restore': (el) => trashRestore(el.dataset.kind, el.dataset.key),
     'trash-restore-selected': (el) => trashRestoreSelected(el),
     'trash-purge': async (el) => {
