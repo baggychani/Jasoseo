@@ -179,8 +179,8 @@ const ProjectForms = (() => {
         ${limitFields(p.defaultLimit)}
         <label class="check"><input type="checkbox" name="applyAll"> 기존 문항에도 적용</label>
         <div class="modal-foot project-foot">
-          <gc-delete-button variant="shred" duration="1500" strips="14" cancel="smooth"
-            data-pid="${esc(p.id)}" title="1.5초간 누르면 문항과 첨부파일도 함께 휴지통으로 이동합니다"></gc-delete-button>
+          <gc-delete-button duration="2000"
+            data-pid="${esc(p.id)}" title="2초간 누르면 문항과 첨부파일도 함께 휴지통으로 이동합니다"></gc-delete-button>
           <div class="project-actions">
             <button type="button" class="btn ghost" data-act="modal-close">취소</button>
             <button class="btn primary" type="submit">저장</button>
@@ -193,17 +193,8 @@ const ProjectForms = (() => {
 
   function bindProjectDelete(form, project) {
     const control = $('gc-delete-button', form);
-    const backdrop = form.closest('.modal-back');
-    // 파쇄와 되감기 모두 같은 진행률로 설정창 뒤의 화면만 흐리게 한다.
-    // 초반부터 바로 흐려지는 느낌이 나도록 ease-out 이차 곡선(1 - (1 - p)^2)을 사용한다.
-    control.addEventListener('gc-progress', ({ detail: { progress } }) => {
-      if (progress) {
-        const blurred = 1 - (1 - progress) ** 2;
-        backdrop.style.setProperty('--delete-filter', `blur(${(10 * blurred).toFixed(2)}px)`);
-      } else {
-        backdrop.style.removeProperty('--delete-filter');
-      }
-    });
+    // 누르는 동안 화면을 찢을 준비를 한다.
+    control.addEventListener('gc-start', () => AppMotion.prepareTear());
 
     async function remove() {
       if (form.inert || !form.isConnected) return;

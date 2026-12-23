@@ -294,7 +294,7 @@ const renderTrash = (() => {
           S.specVersion = r.version;
         }
         specFileReload.add(r.spec.id);
-        singleMsg = `‘${r.spec.name || '항목'}’을(를) 복구했습니다 (넣어 둔 파일도 그대로)`;
+        singleMsg = `‘${r.spec.name || '항목'}’을(를) 복구했습니다`;
       } else if (kind === 'project' && r.project) {
         if (!findProject(r.project.id)) S.projects.push(normalizeProject(r.project));
         ProjectFiles.changed(r.project.id);
