@@ -47,6 +47,10 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - run: node --test
+        env:
+          # 기본 임시 폴더는 RUNNER~1처럼 줄인 이름이라 실제 경로와 비교하는 시험이 어긋난다.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
   setup:
     name: 설치 파일
