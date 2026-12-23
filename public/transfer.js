@@ -39,7 +39,7 @@ const renderTransfer = (() => {
     return `<fieldset class="xfer-options"><legend>${importing ? '가져올 내용' : '포함할 내용'}</legend>
       <label><input type="checkbox" checked disabled>지원 정보와 문항</label>
       <label><input type="checkbox" checked disabled>분량 기준</label>
-      <label><input type="checkbox" name="link" ${p.url ? '' : 'disabled'}>지원 페이지 링크${p.url ? '' : absent}</label>
+      <label><input type="checkbox" name="link" ${!p.url ? 'disabled' : importing ? '' : 'checked'}>지원 페이지 링크${p.url ? '' : absent}</label>
       <label><input type="checkbox" name="answers" ${canReadAnswers ? '' : 'disabled'}>작성한 답변${canReadAnswers ? '' : absent}</label>
     </fieldset>`;
   }
@@ -258,12 +258,12 @@ const renderTransfer = (() => {
       const fixed = JasoseoFile.repairs(source);
       const notes = [
         answers ? '작성한 답변이 파일에 포함돼요.' : '',
-        link ? '개인 전용 주소가 아닌지 확인해 주세요.' : '',
+        link ? '<strong>개인 전용 주소가 아닌지 확인해 주세요.</strong>' : '',
         fixed.deadline ? '잘못 저장된 마감일은 빼고 내보내요.' : '',
         fixed.limit ? '최소가 최대보다 큰 분량은 최대만 표시해요.' : '',
       ].filter(Boolean);
       caution.hidden = !exporting || !notes.length;
-      caution.textContent = notes.join(' ');
+      caution.innerHTML = notes.join(' ');
       summary.textContent = [
         `문항 ${source.questions.length}개`,
         answers ? `답변 ${answerCount}개 포함` : '양식만',

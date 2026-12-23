@@ -79,7 +79,12 @@ test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절�
 
   page.aiInstructions = instructions;
   const session = page.aiSession(b);
-  session.scope = 'current';
+  const picker = page.aiScopePicker(session.scope);
+  assert.match(picker, /전송 범위<select/);
+  assert.doesNotMatch(picker, /ai-scope-note|질문과 선택 구절 포함/);
+  await events.change({ target: { dataset: { aiChange: 'scope' }, value: 'current' } });
+  assert.equal(session.scope, 'current');
+  assert.equal(storage.get('ai-scope:demo'), 'current');
   b.memo = '비공개 메모';
   b.questions[1].content = '다른 문항의 비공개 본문';
   const narrow = page.aiSend('지금 문항');

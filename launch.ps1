@@ -43,6 +43,51 @@ if (-not (Test-Up)) {
   }
 }
 
+# 같은 브라우저 프로세스에 일반 창과 앱 창이 함께 있어 MainWindowHandle만으로는 찾을 수 없다.
+function Find-JasoseolWindow {
+  $handle = [IntPtr]::Zero
+  while ($true) {
+    $handle = [Jaso.AppWindow]::FindWindowEx([IntPtr]::Zero, $handle, 'Chrome_WidgetWin_1', '자소설')
+    if ($handle -eq [IntPtr]::Zero) { return $handle }
+    if (-not [Jaso.AppWindow]::IsWindowVisible($handle)) { continue }
+    $processId = 0
+    [void][Jaso.AppWindow]::GetWindowThreadProcessId($handle, [ref]$processId)
+    $owner = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    if ($owner.ProcessName -in 'chrome', 'msedge') { return $handle }
+  }
+}
+
+function Open-JasoseolWindow($browser) {
+  # 첫 창에 제목이 나타날 때까지 연속 클릭으로 들어온 실행 요청을 하나로 묶는다.
+  $created = $false
+  $gate = [Threading.Mutex]::new($false, "Local\JasoseolLaunch-$port", [ref]$created)
+  try {
+    if (-not $created) { return }
+    Add-Type -Namespace Jaso -Name AppWindow -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+[DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hwnd, out int processId);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+'@
+    $handle = Find-JasoseolWindow
+    if ($handle -ne [IntPtr]::Zero) {
+      if ([Jaso.AppWindow]::IsIconic($handle)) { [void][Jaso.AppWindow]::ShowWindowAsync($handle, 9) } # SW_RESTORE
+      [void][Jaso.AppWindow]::SetForegroundWindow($handle)
+      return
+    }
+    Start-Process -FilePath $browser -ArgumentList @("--app=$url", '--window-size=1360,920')
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+      Start-Sleep -Milliseconds 150
+    } while ((Find-JasoseolWindow) -eq [IntPtr]::Zero -and $timer.Elapsed.TotalSeconds -lt 15)
+  } finally {
+    $gate.Dispose()
+  }
+}
+
 # Chrome 앱 창을 우선하고, 설치되지 않은 PC에서는 기존 실행 방식을 유지한다.
 $x86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
 $browser = @(
@@ -52,5 +97,5 @@ $browser = @(
   "$x86\Microsoft\Edge\Application\msedge.exe"
   "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
 ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-if ($browser) { Start-Process -FilePath $browser -ArgumentList @("--app=$url", '--window-size=1360,920') }
+if ($browser) { Open-JasoseolWindow $browser }
 else { Start-Process -FilePath $url }
