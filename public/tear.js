@@ -167,7 +167,8 @@ function pose(p, f, now) {
   const { T, r, cam, sun, depth, u, scene, shade, pieces, w, h } = G;
   const tip = h / 2 + 6 - p * (h * 1.03 + 12);
   u.uTip.value = tip;
-  const open = smooth(p * 2.6), narrow = Math.atan(w * .5 / h);
+  // 살짝만 찢은 예고에서도 끝이 말려 벌어진 것이 보이게 한다.
+  const open = Math.max(smooth(p * 2.6), .42 * smooth(p * 14) * (1 - smooth(p * 4))), narrow = Math.atan(w * .5 / h);
   for (const { own, side } of pieces) {
     const k = side < 0 ? 1 : .9;
     own.uPsi.value = clamp(narrow * .85 + .2 * k + .1 * p, .3, .85);
@@ -192,7 +193,8 @@ function pose(p, f, now) {
 function bitsAt(p, now) {
   const { T, bits, h } = G, o = G.o ||= new T.Object3D();
   S.bits.forEach((b, i) => {
-    if (!b.t && p > b.p) b.t = now;
+    if (S.back) b.t = 0;
+    else if (!b.t && p > b.p) b.t = now;
     const a = b.t ? (now - b.t) / 1000 : 0;
     o.scale.setScalar(b.t && a < 2.2 ? b.s : 0);
     const y = h / 2 - b.p * h;
@@ -234,20 +236,34 @@ export function dispose() {
   r.forceContextLoss();
 }
 
-// 화면을 찍어 두고, 찢을 준비가 된 종이를 돌려준다.
+// 화면을 찍어 두고, 찢을 준비가 된 종이를 돌려준다. 장면은 하나뿐이라 마지막에 찍은 종이만 쓸 수 있다.
+let owner = null;
 export async function capture() {
   const w = innerWidth, h = innerHeight, theme = document.documentElement.dataset.theme;
+  const paper = {};
+  owner = paper;
   const [picture] = await Promise.all([snapshot(document.getElementById('app'), ratio()), prepare()]);
-  return {
+  let laid = false;
+  const ready = () => { if (!laid) lay(picture); laid = true; };
+  const mine = () => owner === paper && !!G;
+  return Object.assign(paper, {
     // 찍은 뒤 창 크기나 테마가 바뀌면 화면이 어긋나므로 쓰지 않는다.
-    fits: () => !!G && w === innerWidth && h === innerHeight && theme === document.documentElement.dataset.theme,
-    play: (update, signal) => play(picture, update, signal),
-    dispose,
-  };
+    fits: () => mine() && w === innerWidth && h === innerHeight && theme === document.documentElement.dataset.theme,
+    peek(on) { if (laid || on) { ready(); return peek(on); } },
+    play(update, signal) { ready(); return play(update, signal); },
+    join(update, signal) { ready(); return join(update, signal); },
+    // 살짝 찢긴 종이는 도로 붙인 뒤 치운다.
+    async close(now) {
+      if (!mine()) return;
+      try { if (!now && laid && S.p > 0 && G.canvas.isConnected) await peek(false); }
+      finally { if (mine()) dispose(); }
+    },
+  });
 }
 
 function lay(picture) {
   const { T, u, r } = G;
+  u.uMap.value?.dispose();
   fit(ratio());
   const { w } = G;
   const tex = new T.CanvasTexture(picture);
@@ -255,7 +271,7 @@ function lay(picture) {
   tex.minFilter = T.LinearMipmapLinearFilter;
   u.uMap.value = tex;
   S = {
-    x0: w * (Math.random() * .16 - .08), seed: 1 + Math.random() * 5, wob: 0,
+    x0: w * (Math.random() * .16 - .08), seed: 1 + Math.random() * 5, wob: 0, p: 0,
     bits: Array.from({ length: 34 }, () => ({ p: Math.random() * .97, s: 1 + Math.random() ** 2 * 3.4, vx: (Math.random() - .5) * 300, vy: 60 + Math.random() * 230, vz: 60 + Math.random() * 200, r: 3 + Math.random() * 9 })),
   };
   u.uX0.value = S.x0;
@@ -265,19 +281,70 @@ function lay(picture) {
   if (r.getContext().isContextLost()) throw new Error('WebGL을 쓸 수 없습니다');
 }
 
-async function play(picture, update, signal) {
-  lay(picture);
-  // 확인 창과 설정창이 함께 걷히면 그 자리에 찍어 둔 화면이 그대로 있고, 그 아래에서 홈을 그린다.
-  const dialogs = [...document.getElementById('modal-root').children];
-  document.getElementById('app').after(G.canvas);
-  G.canvas.style.zIndex = 49;
-  await Promise.all(dialogs.map(el => el.animate({ opacity: [1, 0] }, { duration: 140, fill: 'forwards' }).finished));
-  await update();
-  G.canvas.style.zIndex = 60;
-  if (!signal.aborted) await run(signal);
+// 설정창 아래, 앱 화면 바로 위에 종이를 놓는다. 벌어진 틈으로 원래 화면이 비치지 않게 바탕색을 깐다.
+function cover() {
+  const { canvas } = G;
+  canvas.style.zIndex = 49;
+  canvas.style.background = getComputedStyle(document.body).backgroundColor;
+  if (!canvas.isConnected) document.getElementById('app').after(canvas);
 }
 
-function run(signal) {
+// 예고: 위쪽만 살짝 찢었다가 치우면 도로 붙인다.
+const PEEK = 74; // px
+let peeking = 0;
+function peek(on) {
+  const turn = ++peeking, { h } = G, goal = on ? PEEK / (h * 1.03 + 12) : 0;
+  fit(ratio());
+  cover();
+  let last = 0;
+  return new Promise((resolve, reject) => {
+    const step = now => {
+      if (turn !== peeking || !G) return resolve();
+      try {
+        if (last) S.p += (goal - S.p) * (1 - Math.exp(-Math.min(now - last, 80) / 75));
+        last = now;
+        const done = Math.abs(goal - S.p) < .0006;
+        if (done) S.p = goal;
+        pose(S.p, 0, now);
+        if (!done) return requestAnimationFrame(step);
+        if (!on) G.canvas.remove();
+        resolve();
+      } catch (e) { reject(e); }
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+async function play(update, signal) {
+  peeking++;
+  pose(S.p, 0, 0);
+  cover();
+  // 확인 창과 설정창이 함께 걷히면 그 자리에 찍어 둔 화면이 그대로 있고, 그 아래에서 홈을 그린다.
+  const dialogs = [...document.getElementById('modal-root').children];
+  await Promise.all(dialogs.map(el => el.animate({ opacity: [1, 0] }, { duration: 140, fill: 'forwards' }).finished));
+  await update();
+  G.canvas.style.background = '';
+  G.canvas.style.zIndex = 60;
+  if (!signal.aborted) await run(signal, S.p);
+  G?.canvas.remove();
+}
+
+// 되돌리기: 떨어진 조각이 거꾸로 올라와 붙으면 그 아래에서 원래 화면을 그린 뒤 종이를 치운다.
+async function join(update, signal) {
+  S.back = true;
+  S.p = 1;
+  fit(ratio());
+  pose(1, 1, 0);
+  G.canvas.style.background = '';
+  G.canvas.style.zIndex = 60;
+  document.getElementById('app').after(G.canvas);
+  await run(signal, 0);
+  await update();
+  if (!signal.aborted) await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  G?.canvas.remove();
+}
+
+function run(signal, from) {
   const total = TEAR + FALL - LAP;
   let t = 0, last = 0, frames = 0, spent = 0, slow = 0;
   return new Promise((resolve, reject) => {
@@ -286,8 +353,8 @@ function run(signal) {
       if (signal.aborted) return;
       try {
         if (last) {
-          t += Math.min(now - last, 80);
-          // 기기가 버거워하면 움직이는 동안만 해상도를 낮추고, 그래도 끊길 정도면 바로 홈을 보여준다.
+          t = Math.min(total, t + Math.min(now - last, 80));
+          // 기기가 버거워하면 움직이는 동안만 해상도를 낮추고, 그래도 끊길 정도면 바로 다음 화면을 보여준다.
           // 첫 장면을 준비하느라 한두 번 멈칫하는 것은 세지 않는다.
           const took = now - last;
           if (took > 150 && ++slow >= 5) return resolve();
@@ -295,8 +362,12 @@ function run(signal) {
           if (frames === 10 && spent / 8 > 30) fit(ratio() * .6);
         }
         last = now;
-        S.wob = Math.sin(t * .02) * Math.exp(-Math.abs(t - TEAR) / 260);
-        pose(rip(clamp(t / TEAR)), clamp((t - TEAR + LAP) / FALL), now);
+        const at = S.back ? total - t : t;
+        S.wob = Math.sin(at * .02) * Math.exp(-Math.abs(at - TEAR) / 260);
+        S.p = from + (1 - from) * rip(clamp(at / TEAR));
+        // 다 붙은 마지막 장면은 원래 화면으로 바꿔도 티가 나지 않게 또렷하게 그린다.
+        if (S.back && t === total) fit(ratio());
+        pose(S.p, clamp((at - TEAR + LAP) / FALL), now);
       } catch (e) { return reject(e); }
       if (t < total) requestAnimationFrame(step);
       else resolve();

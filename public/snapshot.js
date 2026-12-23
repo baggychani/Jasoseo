@@ -95,7 +95,7 @@ function copyTextarea(from, to) {
   const style = getComputedStyle(from);
   const box = document.createElement('div');
   for (const name of style) box.style.setProperty(name, style.getPropertyValue(name));
-  Object.assign(box.style, { boxSizing: 'border-box', width: `${from.offsetWidth}px`, height: `${from.offsetHeight}px`, overflow: 'hidden', whiteSpace: 'pre-wrap' });
+  Object.assign(box.style, { boxSizing: 'border-box', width: `${from.offsetWidth}px`, height: `${from.offsetHeight}px`, overflow: 'hidden', scrollbarGutter: 'auto', whiteSpace: 'pre-wrap' });
   const text = document.createElement('div');
   // 스크롤바가 차지한 만큼 줄여야 줄바꿈이 같다.
   const bar = from.offsetWidth - from.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);

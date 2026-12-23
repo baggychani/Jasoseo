@@ -332,7 +332,9 @@ function createProjectStore({ dirs, log, daily = createDailyBackup(dirs, log) })
 
   async function deleteProject(id) {
     try {
-      await fsp.rename(projectFile(id), path.join(dirs.trash, `project-${id}-${stamp()}.json`));
+      const key = `project-${id}-${stamp()}.json`;
+      await fsp.rename(projectFile(id), path.join(dirs.trash, key));
+      return key;
     } catch (e) {
       // 다른 창에서 이미 지운 지원서
       if (e.code === 'ENOENT' && !fs.existsSync(projectFile(id))) throw httpError(404, '이미 삭제된 지원서입니다.');

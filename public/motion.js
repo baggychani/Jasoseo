@@ -39,19 +39,45 @@ const AppMotion = (() => {
   const calm = () => matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches;
   const quiet = e => { console.warn('[화면 찢기]', e); return null; };
   const loadTear = () => import('/tear.js');
-  function prepareTear() {
-    if (!calm()) loadTear().then(tear => tear.prepare()).catch(quiet);
+  // 삭제할지 묻는 동안 지금 화면을 찍어 둔다. 쓰고 나면 close로 치운다.
+  function openTear() {
+    if (calm() || document.hidden) return null;
+    let paper = null, closed = false, wanted = false;
+    const ready = loadTear().then(tear => tear.capture()).then(got => {
+      if (closed) got.close(true);
+      else paper = got;
+      return paper;
+    }).catch(quiet);
+    // 묻는 동안 창 크기가 바뀌면 찍어 둔 그림이 맞지 않으니 바로 치운다.
+    const drop = () => paper?.close(true).catch(quiet);
+    addEventListener('resize', drop);
+    return {
+      // 준비되는 사이 마우스를 치웠다면 마지막 상태만 따른다.
+      peek(on) {
+        wanted = on;
+        ready.then(() => { if (paper?.fits() && !closed) return paper.peek(wanted); }).catch(quiet);
+      },
+      take: () => {
+        removeEventListener('resize', drop);
+        return Promise.race([ready, new Promise(resolve => setTimeout(resolve, 1500, null))]);
+      },
+      close(now) {
+        closed = true;
+        removeEventListener('resize', drop);
+        paper?.close(now).catch(quiet);
+      },
+    };
   }
-  function captureTear() {
-    if (calm() || document.hidden) return Promise.resolve(null);
-    const late = new Promise(resolve => setTimeout(resolve, 1500, null));
-    return Promise.race([loadTear().then(tear => tear.capture()).catch(quiet), late]);
-  }
-  async function tearSheet(captured, update) {
-    const paper = await captured;
-    if (!paper || active || document.hidden || !paper.fits()) return liftSheet(update);
-    let result;
-    const apply = () => result ??= Promise.resolve().then(update);
+
+  // 종이로 화면을 바꾼다. 종이를 쓸 수 없으면 원래 전환을 쓴다. update는 종이를 썼는지 받아 한 번만 실행된다.
+  async function paperSheet(tear, move, fallback, update) {
+    const paper = await tear?.take();
+    if (!paper || active || document.hidden || !paper.fits()) {
+      tear?.close(true);
+      return fallback(() => update(false));
+    }
+    let result, ok = false;
+    const apply = () => result ??= Promise.resolve(true).then(update);
     const stop = new AbortController();
     const hide = () => { if (document.hidden) stop.abort(); };
     const skip = () => stop.abort();
@@ -59,17 +85,21 @@ const AppMotion = (() => {
     addEventListener('resize', skip);
     document.addEventListener('visibilitychange', hide);
     try {
-      await paper.play(apply, stop.signal);
+      await paper[move](apply, stop.signal);
+      ok = true;
     } catch (e) {
       quiet(e);
     } finally {
       removeEventListener('resize', skip);
       document.removeEventListener('visibilitychange', hide);
       active = null;
-      paper.dispose();
+      // 찢은 종이는 되돌릴 때 다시 쓴다.
+      if (!ok || move === 'join') tear.close(true);
     }
     return apply();
   }
+  const tearSheet = (tear, update) => paperSheet(tear, 'play', liftSheet, update);
+  const joinSheet = (tear, update) => paperSheet(tear, 'join', placeSheet, update);
 
   // 이전 화면은 고정하고 새 화면을 버튼의 중심에서 가장 먼 모서리까지 펼친다.
   async function switchTheme(button, update) {
@@ -96,5 +126,5 @@ const AppMotion = (() => {
     }
   }
 
-  return { switchTheme, liftSheet, placeSheet, prepareTear, captureTear, tearSheet, skipTransition };
+  return { switchTheme, liftSheet, placeSheet, openTear, tearSheet, joinSheet, skipTransition };
 })();
