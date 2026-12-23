@@ -777,10 +777,13 @@ const ACTIONS = {
     await saveNow();
     if (!el.isConnected || curProject() !== p) return;
     if (S.dirty.has(p.id) || S.conflict || S.recoveryDrafts.has(p.id)) throw new Error('미저장 내용이 있어 삭제를 취소했습니다.');
+    // 지우기 전 모습을 찍어 두고, 삭제에 성공했을 때만 찢는다.
+    const page = AppMotion.captureTear();
     await api('DELETE', '/projects/' + p.id);
     S.projects = S.projects.filter(x => x.id !== p.id);
     EditorSave.clearDraft(p.id);
-    await AppMotion.liftSheet(async () => {
+    // 그사이 다른 화면으로 갔다면 찍어 둔 화면을 쓰지 않는다.
+    await AppMotion.tearSheet(S.current?.pid === p.id ? page : null, async () => {
       if (el.isConnected) closeModal({ saved: true });
       if (S.current?.pid !== p.id) return renderNav();
       S.current = null;

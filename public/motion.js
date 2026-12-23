@@ -34,6 +34,43 @@ const AppMotion = (() => {
   const liftSheet = update => sheet('lifting-sheet', update);
   const placeSheet = update => sheet('placing-sheet', update);
 
+  // ---------- 화면 찢기 (지원서 삭제) ----------
+  // 연출은 덤이다. 준비가 늦거나 실패하면 null을 돌려주고 원래 전환으로 넘어간다.
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches;
+  const quiet = e => { console.warn('[화면 찢기]', e); return null; };
+  const loadTear = () => import('/tear.js');
+  function prepareTear() {
+    if (!calm()) loadTear().then(tear => tear.prepare()).catch(quiet);
+  }
+  function captureTear() {
+    if (calm() || document.hidden) return Promise.resolve(null);
+    const late = new Promise(resolve => setTimeout(resolve, 1500, null));
+    return Promise.race([loadTear().then(tear => tear.capture()).catch(quiet), late]);
+  }
+  async function tearSheet(captured, update) {
+    const paper = await captured;
+    if (!paper || active || document.hidden || !paper.fits()) return liftSheet(update);
+    let result;
+    const apply = () => result ??= Promise.resolve().then(update);
+    const stop = new AbortController();
+    const hide = () => { if (document.hidden) stop.abort(); };
+    const skip = () => stop.abort();
+    active = { skipTransition: skip };
+    addEventListener('resize', skip);
+    document.addEventListener('visibilitychange', hide);
+    try {
+      await paper.play(apply, stop.signal);
+    } catch (e) {
+      quiet(e);
+    } finally {
+      removeEventListener('resize', skip);
+      document.removeEventListener('visibilitychange', hide);
+      active = null;
+      paper.dispose();
+    }
+    return apply();
+  }
+
   // 이전 화면은 고정하고 새 화면을 버튼의 중심에서 가장 먼 모서리까지 펼친다.
   async function switchTheme(button, update) {
     if (active) return;
@@ -59,5 +96,5 @@ const AppMotion = (() => {
     }
   }
 
-  return { switchTheme, liftSheet, placeSheet, skipTransition };
+  return { switchTheme, liftSheet, placeSheet, prepareTear, captureTear, tearSheet, skipTransition };
 })();
