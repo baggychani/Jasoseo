@@ -197,7 +197,7 @@ function specCardHtml(x) {
     ${kindIcon(specKindOf(x))}
     <span class="spc-body">
       <span class="spc-top"><span class="mc-title">${esc(x.name || '(이름 없음)')}</span>${badge}</span>
-      <span class="mc-meta">${esc(specSub(x)) || '&nbsp;'}</span>
+      ${specSub(x) ? `<span class="mc-meta">${esc(specSub(x))}</span>` : ''}
     </span>
   </a>`;
 }
@@ -247,7 +247,7 @@ function specFieldHtml(x, [key, label, ph, type, hint]) {
     <div class="sf-in">
       ${isEx && x.noExpiry ? '<div class="sf-none">만료 없음</div>'
         : `<input id="sf-${key}" data-sbind="${key}" type="${type || 'text'}" value="${esc(x[key] || '')}" placeholder="${esc(ph || '')}" autocomplete="off">`}
-      <button type="button" class="icon-btn sf-copy" tabindex="-1" data-act="spec-copy" data-k="${key}" title="복사" aria-label="${esc(label)} 복사">${COPY_I}</button>
+      <button type="button" class="icon-btn sf-copy" tabindex="-1" data-act="spec-copy" data-k="${key}" title="복사" aria-label="${esc(label)} 복사" ${x[key] || (isEx && x.noExpiry) ? '' : 'hidden'}>${COPY_I}</button>
     </div>
     ${hint ? `<span class="f-hint">${esc(hint)}</span>` : ''}
   </div>`;
@@ -284,7 +284,7 @@ function renderSpecDetail(sid) {
       <div class="sf-title">
         ${kindIcon(specKindOf(x), 'lg')}
         <input class="mat-title" data-sbind="${titleKey}" placeholder="${esc(placeholder)}" value="${esc(x[titleKey] || '')}" aria-label="${esc(titleLabel)}" autocomplete="off">
-        <button type="button" class="icon-btn sf-copy" tabindex="-1" data-act="spec-copy" data-k="${titleKey}" title="복사" aria-label="${esc(titleLabel)} 복사">${COPY_I}</button>
+        <button type="button" class="icon-btn sf-copy" tabindex="-1" data-act="spec-copy" data-k="${titleKey}" title="복사" aria-label="${esc(titleLabel)} 복사" ${x[titleKey] ? '' : 'hidden'}>${COPY_I}</button>
       </div>
       <div class="spec-grid">${rest.map((f) => specFieldHtml(x, f)).join('')}</div>
       <section class="spec-files-sec">
@@ -396,6 +396,8 @@ function updateLanguageExpiry(x, keys, fromFile = false) {
 
 function commitSpecEdit(x) {
   x.updatedAt = Date.now();
+  // 복사할 값이 있는 칸에만 복사 버튼을 낸다.
+  for (const b of $$('#spec-detail .sf-copy')) b.hidden = !(x[b.dataset.k] || (b.dataset.k === 'expires' && x.noExpiry));
   if (x.draft) return LibraryDrafts.update(x, specHasContent(x) || !!x.noExpiry);
   updateSpecCard(x);
   markListDirty('specs');

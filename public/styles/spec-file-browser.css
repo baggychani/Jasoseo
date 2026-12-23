@@ -13,6 +13,8 @@
 .fb-all { flex: 1; display: inline-flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; color: var(--text-2); cursor: pointer; user-select: none; }
 .fb-all input, .fb-check { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; flex: none; }
 .fb-save { gap: 5px; padding: 0 12px 0 9px; font-weight: 600; }
+/* 고른 파일이 없으면 자리만 남기고 숨긴다. */
+.fb-save:disabled { visibility: hidden; }
 .fb-rows { flex: 1; min-height: 0; max-height: max(270px, calc(100dvh - 236px)); overflow: auto; padding: 4px 8px 8px; scrollbar-gutter: stable; }
 .fb-group + .fb-group { margin-top: 8px; }
 .fb-group-title { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 7px 7px 5px; color: var(--text-2); }
