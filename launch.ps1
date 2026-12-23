@@ -57,6 +57,17 @@ function Find-JasoseolWindow {
   }
 }
 
+function Set-JasoseolIcon($handle) {
+  # 아이콘을 바꾸지 못해도 자소설은 그대로 열려야 한다.
+  try {
+    . (Join-Path $root 'window-icon.ps1')
+    $command = "`"$env:SystemRoot\System32\wscript.exe`" `"$(Join-Path $root 'hidden.vbs')`" launch.ps1"
+    Set-TaskbarIcon $handle (Join-Path $root 'public\app.ico') 'Jasoseol' '자소설' $command
+  } catch {
+    Add-Content -LiteralPath (Join-Path $logDir 'server.log') -Value "$(Get-Date -Format s) [launch] 작업표시줄 아이콘 지정 실패: $($_.Exception.Message)" -Encoding utf8 -ErrorAction SilentlyContinue
+  }
+}
+
 function Open-JasoseolWindow($browser) {
   # 첫 창에 제목이 나타날 때까지 연속 클릭으로 들어온 실행 요청을 하나로 묶는다.
   $created = $false
@@ -76,13 +87,16 @@ public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cla
     if ($handle -ne [IntPtr]::Zero) {
       if ([Jaso.AppWindow]::IsIconic($handle)) { [void][Jaso.AppWindow]::ShowWindowAsync($handle, 9) } # SW_RESTORE
       [void][Jaso.AppWindow]::SetForegroundWindow($handle)
+      Set-JasoseolIcon $handle
       return
     }
     Start-Process -FilePath $browser -ArgumentList @("--app=$url", '--window-size=1360,920')
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
       Start-Sleep -Milliseconds 150
-    } while ((Find-JasoseolWindow) -eq [IntPtr]::Zero -and $timer.Elapsed.TotalSeconds -lt 15)
+      $handle = Find-JasoseolWindow
+    } while ($handle -eq [IntPtr]::Zero -and $timer.Elapsed.TotalSeconds -lt 15)
+    if ($handle -ne [IntPtr]::Zero) { Set-JasoseolIcon $handle }
   } finally {
     $gate.Dispose()
   }
