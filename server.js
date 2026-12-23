@@ -15,6 +15,7 @@ const { projectPdf } = require('./project-pdf');
 const { createDeviceSync } = require('./device-sync');
 const { createUpdater, releaseStore } = require('./auto-update');
 const { readInstall, setupStore } = require('./setup-update');
+const { createWindowIcon } = require('./window-icon');
 const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
 const { safeId, httpError, today, logTime, createDailyBackup } = require('./data-files');
@@ -466,6 +467,9 @@ function restartForUpdate(release) {
   setTimeout(() => server.closeAllConnections(), 10000).unref();
 }
 
+// 개발판과 시험 서버(PORT를 정한 경우)는 자소설 창의 아이콘을 건드리지 않는다.
+const windowIcon = process.platform === 'win32' && !process.env.PORT ? createWindowIcon({ log }) : null;
+
 const server = http.createServer(async (req, res) => {
   const { pathname, searchParams } = new URL(req.url, 'http://localhost');
   try {
@@ -485,6 +489,7 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/update/window' && req.method === 'POST') {
       const id = searchParams.get('id');
       if (!/^[a-z0-9]{1,48}$/.test(id || '')) throw httpError(400, '잘못된 창 번호');
+      windowIcon?.(id, searchParams.has('closed'));
       return send(res, 200, { enabled: !!updater, ...updater?.presence(id, searchParams.has('closed')) });
     }
     if (pathname === '/api/update/apply' && req.method === 'POST') {

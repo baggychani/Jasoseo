@@ -28,7 +28,7 @@ try {
 # --- 바로가기 ---
 # wscript + hidden.vbs로 띄움: powershell을 바로 부르면 콘솔 창이 보일 수 있음
 $ws = "$env:SystemRoot\System32\wscript.exe"
-$icon = Join-Path $root 'public\app.ico'
+$icon = Join-Path $root 'public\app-2.ico'
 $sh = New-Object -ComObject WScript.Shell
 function New-Shortcut($path, $script) {
   $l = $sh.CreateShortcut($path)
