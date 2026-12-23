@@ -5,7 +5,7 @@ const fsp = fs.promises;
 const os = require('node:os');
 const path = require('node:path');
 const storage = require('./sync-storage');
-const { createDeviceLock, fingerprint } = require('./sync-lock');
+const { createDeviceLock, fingerprint, sameLock } = require('./sync-lock');
 const { newId, stamp, httpError } = require('./data-files');
 
 const LOCK_BEAT = 30 * 1000, SYNC_IDLE = 10 * 60 * 1000;
@@ -68,6 +68,19 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   const session = {
     on: connected, held: false, myHash: null, fresh: false, lastActive: 0, other: null, state: 'idle', reason: null,
   };
+  // 넘겨받은 표시는 앱을 다시 켜도 알아볼 수 있게 이 컴퓨터에만 적어 둔다. 드라이브에는 올리지 않는다.
+  const knownFile = path.join(path.dirname(localDir), 'sync-seen.json');
+  let known = null;
+  try { known = JSON.parse(fs.readFileSync(knownFile, 'utf8')); } catch { /* 처음이거나 읽을 수 없으면 평소처럼 확인 */ }
+  function remember(next) {
+    known = next;
+    try {
+      fs.writeFileSync(knownFile + '.tmp', JSON.stringify(known));
+      fs.renameSync(knownFile + '.tmp', knownFile);
+    } catch (e) { log('sync: 넘겨받은 표시 기록 실패', e.message); }
+  }
+  // 쓰는 동안에는 지문을 비운다. 비정상 종료 뒤에는 옛 지문으로 판단하지 않는다.
+  const rememberClaim = other => { if (other || known) remember({ lock: other || known.lock, hash: null }); };
   let writeQueue = Promise.resolve();
   function enqueue(fn) {
     const run = writeQueue.then(fn);
@@ -112,9 +125,10 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
       await fsp.cp(localDir, path.join(backupsDir, 'before-open-' + stamp() + '-' + newId()), { recursive: true });
       await pruneBackups(backupsDir, 'before-open', log);
     }
-    const result = await claim(root, force);
+    const result = await claim(root, force, known);
     session.other = result.other;
     if (result.state) { Object.assign(session, { state: result.state, reason: 'changes' }); return syncInfo(); }
+    rememberClaim(result.other);
     // 구 버전 폴더에 없는 보조 폴더는 잠금을 잡은 뒤에만 만든다.
     if (noFiles) for (const name of ['history', 'files', 'backups', 'trash']) await fsp.mkdir(path.join(root, name), { recursive: true });
     session.held = true;
@@ -147,6 +161,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     const { filesHash, filesDigest } = await storage.attachmentHashes(currentDir());
     requireOwner(currentDir());
     writeLock({ held: false, hash, filesHash, filesDigest }, currentDir());
+    if (known) remember({ lock: known.lock, hash, filesDigest });
     Object.assign(session, { held: false, state: 'idle', myHash: hash, myFiles: filesDigest });
   }
 
@@ -198,6 +213,12 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   // 다른 컴퓨터에서 "여기서 쓰기"를 눌렀으면 손 뗌
   function checkTakenOver() {
     const lk = readLock(currentDir());
+    if (session.held && sameLock(lk, known?.lock)) {
+      // 드라이브가 이미 넘겨받은 옛 표시를 되돌려 놓은 것. 다른 컴퓨터가 새로 쓴 표시는 시각이 달라 여기에 걸리지 않는다.
+      writeLock({ held: true }, currentDir());
+      log('sync: 되돌아온 옛 사용 표시를 바로잡음');
+      return false;
+    }
     if (!lk?.held || lk.id !== machine.id) {
       session.held = false; session.state = 'busy'; session.other = lk;
       log('sync: 이전 사용 표시가 변경됨');
@@ -248,7 +269,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     if (fromDrive && !there.summary.hasData) throw httpError(409, '선택한 폴더에 가져올 자소설 데이터가 없습니다.');
     if (!fromDrive && there.summary.hasData && body.overwrite !== true) throw httpError(409, '폴더에 기존 자료가 있어 덮어쓰기 확인이 필요합니다.');
     if (there.revision === 'missing') await fsp.mkdir(target);
-    const lock = await claim(target);
+    const lock = await claim(target, false, known);
     requireClaim(lock);
     const check = () => requireOwner(target);
     const pulse = setInterval(() => {
@@ -266,7 +287,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
       };
       await backup(here, 'before-sync');
       check();
-      const commit = () => setConnection(target);
+      const commit = () => { setConnection(target); rememberClaim(lock.other); };
       if (fromDrive) {
         // 구 버전의 빈 보조 폴더는 잠금을 확인한 뒤에만 보완한다.
         if (!current.marker) {

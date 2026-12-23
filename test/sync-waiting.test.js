@@ -96,3 +96,60 @@ test('지원서 폴더가 없으면 Drive에 아무것도 만들지 않고 이 �
     assert.equal(await s.open(), 'ok');
   }
 });
+
+// 드라이브가 다른 컴퓨터의 예전 사용 표시를 뒤늦게 되돌려 놓는 상황
+async function replay(t) {
+  const s = setup(t, { dirs: ['projects', 'history', 'files', 'backups', 'trash'] });
+  const lockFile = path.join(s.drive, storage.LOCK), projectFile = path.join(s.drive, 'projects', 'a.json');
+  const old = JSON.stringify({ id: 'other', name: '노트북', held: false, at: Date.now() - 60000,
+    hash: await fingerprint(s.drive), ...await storage.attachmentHashes(s.drive) });
+  fs.writeFileSync(lockFile, old);
+  assert.equal(await s.open(), 'ok');
+  const edit = text => s.sync.write(async () => fs.writeFileSync(projectFile, project('a').replace('글', text)));
+  await edit('이 컴퓨터에서 고침');
+  const restart = () => {
+    s.sync.dispose();
+    const next = createDeviceSync({ machineId: 'me', connected: true, currentDir: () => s.drive, localDir: s.localDir,
+      backupsDir: path.join(s.root, 'data-backups'), commitDir() {}, log() {} });
+    t.after(() => next.dispose());
+    return () => next.withData(true, async () => 'ok').catch(e => e.data?.sync || Promise.reject(e));
+  };
+  return { ...s, old, edit, restart, projectFile, putBack: () => fs.writeFileSync(lockFile, old),
+    lock: () => JSON.parse(fs.readFileSync(lockFile, 'utf8')) };
+}
+
+test('쓰는 중에 이미 넘겨받은 옛 표시가 되돌아와도 멈추지 않고 계속 쓴다', async t => {
+  const s = await replay(t);
+  s.putBack();
+  assert.equal(await s.open(), 'ok');
+  assert.deepEqual([s.lock().id, s.lock().held], ['me', true]);
+  await s.edit('한 번 더');
+});
+
+test('내려놓은 뒤 옛 표시가 되돌아오면 앱을 다시 켜도 열리고, 데이터가 다르면 기다린다', async t => {
+  const s = await replay(t);
+  await s.sync.drain();
+  s.putBack();
+  const mine = fs.readFileSync(s.projectFile, 'utf8');
+  fs.writeFileSync(s.projectFile, project('a').replace('글', '노트북에서 일부만 도착'));
+  const open = s.restart();
+  assert.equal((await open()).reason, 'changes');
+  fs.writeFileSync(s.projectFile, mine);
+  assert.equal(await open(), 'ok');
+  assert.equal(fs.readFileSync(s.projectFile, 'utf8'), mine);
+});
+
+test('다른 컴퓨터가 새로 남긴 표시는 옛 표시로 보지 않는다', async t => {
+  const s = await replay(t);
+  const file = path.join(s.drive, storage.LOCK), old = JSON.parse(s.old);
+  fs.writeFileSync(file, JSON.stringify({ ...old, held: true, at: Date.now() }));
+  assert.equal((await s.open()).state, 'busy');
+  fs.writeFileSync(file, JSON.stringify({ ...old, at: Date.now(), hash: 'newer' }));
+  assert.equal((await s.open()).reason, 'changes');
+});
+
+test('쓰다가 비정상 종료된 뒤 옛 표시가 되돌아오면 짐작하지 않고 기다린다', async t => {
+  const s = await replay(t);
+  s.putBack();
+  assert.equal((await s.restart()()).reason, 'changes');
+});
