@@ -75,7 +75,7 @@ const { renderHome, renderNav } = (() => {
           <button class="foot-btn" data-act="show-info" title="데이터가 저장되는 폴더">${NAV_I.folder}<span>데이터</span></button>
           <button class="foot-btn" data-act="theme-toggle" title="${S.prefs.theme === 'dark' ? '밝은 화면으로' : '어두운 화면으로'}">${S.prefs.theme === 'dark' ? NAV_I.sun : NAV_I.moon}<span>${S.prefs.theme === 'dark' ? '라이트' : '다크'}</span></button>
         </div>
-        <div class="nav-credit">© 2026 배기찬 · v${APP_VERSION}</div>
+        <div class="nav-credit">© 2026 배기찬 · <button data-act="whats-new" title="새로워진 점 보기" aria-label="버전 ${APP_VERSION}, 새로워진 점 보기">v${APP_VERSION}</button></div>
         ${updateButton(false)}
       </div>`;
   }
