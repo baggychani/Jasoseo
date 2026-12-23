@@ -18,6 +18,8 @@
 | 지원서 파일과 탭 개수 | [project-files.js](public/project-files.js)의 `ProjectFiles`와 [회귀 테스트](test/project-files.test.js) |
 | 공통 삭제 버튼·테마 전환 | [hold-delete.js](public/hold-delete.js), [motion.js](public/motion.js), [삭제 테스트](test/hold-delete.test.js) |
 | 답변 검색과 휴지통 화면 | [search.js](public/search.js), [trash.js](public/trash.js) |
+| 업데이트 창과 ‘새로워진 점’ | [update.js](public/update.js), [whats-new.js](public/whats-new.js), [바뀐 점 목록](public/changes.json), [회귀 테스트](test/whats-new.test.js) |
+| 배포 자동화 | [release.yml](.github/workflows/release.yml), [설치 시험](packaging/test-setup.ps1), [릴리스 설명](packaging/release-notes.js) |
 | HTTP 요청과 현재 데이터 폴더 선택 | [server.js](server.js) |
 | 지원서와 이력, 소재·스펙, 파일, 휴지통 | [project-store.js](project-store.js), [list-store.js](list-store.js), [attachment-store.js](attachment-store.js), [trash-store.js](trash-store.js) |
 | 저장 순서와 기기 전환, 잠금 검사, 복사 | [device-sync.js](device-sync.js), [sync-lock.js](sync-lock.js), [sync-storage.js](sync-storage.js) |

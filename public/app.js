@@ -4,7 +4,7 @@
    자소설 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.0.4'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.1.0'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -973,7 +973,8 @@ async function init() {
     $('#main').innerHTML = `<div class="page"><h1>서버에 연결할 수 없습니다</h1><p>터미널에서 <code>node server.js</code>(또는 start.bat)를 실행한 뒤 새로고침하세요.</p><p class="muted small">${esc(e.message)}</p></div>`;
     return;
   }
-  route();
+  await route();
+  WhatsNew.showAfterUpdate();
 }
 
 // 지연 로드한 각 화면이 명령과 렌더 함수를 등록한 뒤 한 번만 시작한다.
