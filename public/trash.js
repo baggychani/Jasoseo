@@ -47,7 +47,7 @@ const renderTrash = (() => {
         <label class="trash-set"><span>보관 기간</span>
           <select data-change="trash-days">${days.map(d => opt(d, `${d}일`, S.trashDays)).join('')}${opt(0, '무기한', S.trashDays)}</select>
         </label>
-        ${shredButton('trash-empty', '휴지통 비우기', { disabled: true, deferred: true, hint: '모든 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
+        ${deleteButton('trash-empty', '휴지통 비우기', { disabled: true, hint: '모든 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
       </header>
       <div class="trash-columns">
       <div class="trash-items">
@@ -60,7 +60,7 @@ const renderTrash = (() => {
         <span class="grow"></span>
         <button type="button" class="btn ghost small" data-act="trash-clear-sel" hidden>선택 해제</button>
         <button type="button" class="btn small primary" data-act="trash-restore-selected" hidden>선택 복구</button>
-        ${shredButton('trash-purge-selected', '선택 삭제', { disabled: true, deferred: true, hint: '선택 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
+        ${deleteButton('trash-purge-selected', '선택 삭제', { disabled: true, hint: '선택 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
       </div>
       <div id="trash-list"><div class="trash-loading" role="status" aria-label="불러오는 중"></div></div>
       </div>
@@ -77,7 +77,7 @@ const renderTrash = (() => {
     listEl.addEventListener('change', onListChange);
     const read = prepared ?? undefined;
     prepared = null;
-    loadTrash(null, read);
+    loadTrash(false, read);
   }
 
   function onSelectAll(e) {
@@ -232,7 +232,7 @@ const renderTrash = (() => {
   }
 
   let requestId = 0;
-  async function loadTrash(purgedBy = null, read = readTrash()) {
+  async function loadTrash(purged = false, read = readTrash()) {
     const request = ++requestId;
     const el = $('#trash-list');
     if (!el) return;
@@ -247,13 +247,12 @@ const renderTrash = (() => {
     }
     const t = read.data;
     const draw = () => { if (request === requestId && el.isConnected) drawTrash(el, t); };
-    if (!purgedBy) return draw();
-    // 실제로 지워진 줄만 파쇄한다. 지우지 못한 줄은 그대로 남는다.
+    if (!purged) return draw();
+    // 실제로 지워진 줄만 빠진다. 지우지 못한 줄은 그대로 남는다.
     const left = trashIds(t);
-    const box = purgedBy.getBoundingClientRect();
     const rowId = row => { const { kind, key } = $('.tr-check', row).dataset; return itemId(kind, key); };
     await AppMotion.dropRows({
-      list: el, page: $('.page.trash'), from: box.left + box.width / 2, empties: left.size === 0,
+      list: el,
       gone: row => !left.has(rowId(row)),
       keyOf: node => node.matches('.trow') ? rowId(node) : node.dataset.kind,
       update: draw,
@@ -292,7 +291,7 @@ const renderTrash = (() => {
           ${left(at)}
           <div class="tr-actions">
             <button type="button" class="btn small" data-act="trash-restore" data-kind="${kind}" data-key="${esc(key)}">복구</button>
-            ${shredButton('trash-purge', '완전히 삭제', { data: { kind, key }, deferred: true, hint: kind === 'project' ? '지원서와 이 브라우저의 해당 AI 대화를 영구 삭제합니다' : '영구 삭제되어 복구할 수 없습니다' })}
+            ${deleteButton('trash-purge', '완전히 삭제', { data: { kind, key }, hint: kind === 'project' ? '지원서와 이 브라우저의 해당 AI 대화를 영구 삭제합니다' : '영구 삭제되어 복구할 수 없습니다' })}
           </div>
         </div>
       </li>`;
@@ -394,7 +393,7 @@ const renderTrash = (() => {
     await loadTrash();
   }
 
-  async function trashPurgeSelected(btn) {
+  async function trashPurgeSelected() {
     const items = selectedItems();
     if (!items.length) return;
     const { removed = 0, failed = [] } = await requestTrashSelection('purge', items);
@@ -403,7 +402,7 @@ const renderTrash = (() => {
       const id = itemId(kind, key);
       if (!failedIds.has(id)) selected.delete(id);
     }
-    await loadTrash(removed > 0 ? btn : null);
+    await loadTrash(removed > 0);
     if (removed && !failed.length) toast(`${removed}개를 완전히 지웠습니다`);
     else if (removed && failed.length) toast(`${removed}개 삭제, ${failed.length}개 실패 (${failed[0].error})`, 'error');
     else if (failed.length) toast('지우지 못했습니다: ' + failed[0].error, 'error');
@@ -417,14 +416,14 @@ const renderTrash = (() => {
     'trash-purge': async (el) => {
       await api('POST', '/trash/purge', { kind: el.dataset.kind, key: el.dataset.key });
       selected.delete(itemId(el.dataset.kind, el.dataset.key));
-      await loadTrash(el);
+      await loadTrash(true);
       toast('완전히 지웠습니다');
     },
-    'trash-purge-selected': (el) => trashPurgeSelected(el),
-    'trash-empty': async (el) => {
+    'trash-purge-selected': () => trashPurgeSelected(),
+    'trash-empty': async () => {
       const r = await api('POST', '/trash/empty', {});
       selected.clear();
-      await loadTrash(r.removed > 0 ? el : null);
+      await loadTrash(r.removed > 0);
       toast(`${r.removed}개를 완전히 지웠습니다`);
     },
   });

@@ -19,7 +19,7 @@
 .trash.is-empty .trash-columns { display: flex; }
 .trash.is-empty .trash-items { flex: 1; border: 0; background: none; }
 .trash.is-empty #trash-list { display: grid; place-items: center; background: none; }
-.trash.is-empty :is(.trash-bulk, #trash-preview, .page-head gc-delete-button) { display: none; }
+.trash.is-empty :is(.trash-bulk, #trash-preview, .page-head .hold-delete) { display: none; }
 .trash-none { padding-bottom: 9vh; text-align: center; }
 .trash-none img { display: block; margin: 0 auto 14px; }
 .trash-none p { margin: 0; font-size: 15px; color: var(--text-2); }
@@ -37,16 +37,13 @@
   z-index: 1; display: flex; flex: none; align-items: center; gap: 7px; flex-wrap: wrap;
   padding: 8px 14px 8px 22px; height: 54px; border-bottom: 1px solid var(--border);
 }
-/* 복구 버튼과 높이·모서리·글자를 맞춘다. 누르는 동안만 파쇄 그림으로 바뀐다. */
-.trash gc-delete-button {
-  z-index: 1; width: auto; min-width: 7.7em; height: 35px; font-size: 13px;
-  --gc-weight: 500; --gc-edge: var(--delete-edge); --gc-surface: var(--surface);
-}
-.trash .page-head gc-delete-button { min-width: 8.6em; }
-.trash :is(.trash-bulk, .trow) gc-delete-button { height: 30px; font-size: 12.5px; }
+/* 복구 버튼과 높이·모서리·글자를 맞춘다. */
+.trash .hold-delete { height: 35px; background: var(--surface); font-weight: 500; }
+.trash :is(.trash-bulk, .trow) .hold-delete { height: 30px; font-size: 12.5px; }
 .trash :is(.trash-bulk, .trow) .btn { height: 30px; padding: 0 12px; }
-.trash .trow gc-delete-button { min-width: 8.2em; }
-.trash gc-delete-button:focus-within { z-index: 2; }
+/* 다 차오른 버튼은 지우는 동안 그대로 둔다. */
+.trash .hold-delete[aria-busy="true"] { --level: 100%; opacity: 1; border-color: var(--delete-water); }
+.trash .hold-delete[aria-busy="true"] :is(.hd-water, .hd-lit) { visibility: visible; }
 .trash-all, .trash-sec-check { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; }
 .trash-all { font-size: 13px; }
 .trash input[type="checkbox"] {
@@ -171,7 +168,7 @@
   .trash .page-head { gap: 8px; }
   .trash-set { gap: 5px; font-size: 12px; }
   .trash-set select { padding: 0 4px; }
-  .trash .page-head gc-delete-button { font-size: 12px; }
+  .trash .page-head .hold-delete { font-size: 12px; }
   .trash-items { max-height: 56dvh; }
   .trow { flex-wrap: wrap; row-gap: 6px; }
   .tr-main { flex-basis: calc(100% - 40px); }
