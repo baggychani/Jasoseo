@@ -261,7 +261,13 @@ function renderWall(info) {
   const leave = info.localCopy === false
     ? '연결을 끊으면 폴더는 그대로 두고 빈 상태로 열립니다.' : '연결을 끊으면 이 컴퓨터의 마지막 사본으로 열립니다.';
   let icon = prov === 'Google Drive' ? DRIVE_LOGO : SY_I.cloud, body;
-  if (info.state === 'busy') {
+  if (info.state === 'conflict') {
+    icon = SY_I.warn;
+    body = `<h2>기기 사용 표시를 확인할 수 없어요</h2>
+      <p>두 컴퓨터에서 동시에 저장되지 않도록 편집을 잠시 멈췄어요. 다른 컴퓨터에서 앱을 닫고 ${prov} 동기화가 끝날 때까지 기다려 주세요.</p>
+      <div class="sy-live"><i></i>자동으로 다시 확인하는 중</div>
+      <div class="sy-acts"><button class="btn primary" data-retry>다시 확인</button></div>`;
+  } else if (info.state === 'busy') {
     icon = SY_I.laptop;
     body = `<h2>다른 컴퓨터에서 쓰는 중이에요</h2>
       <p><b>${esc(info.other?.name || '다른 컴퓨터')}</b>에서 앱 창을 닫거나 10분 동안 쓰지 않으면 여기서 바로 열려요.</p>
@@ -307,7 +313,7 @@ async function checkWall(force) {
   if (r.ok) { reloadAfterSave(); return; }
   if (r.status === 423) {
     const { sync: s } = await r.json();
-    if (s.state === 'reload') reloadAfterSave(); else if (syWall) renderWall(s);
+    if (s?.state === 'reload') reloadAfterSave(); else if (s && syWall) renderWall(s);
   }
 }
 

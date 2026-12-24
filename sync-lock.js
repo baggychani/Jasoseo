@@ -46,27 +46,31 @@ const sameLock = (a, b) => !!a && !!b && ['id', 'at', 'held', 'hash'].every(k =>
 
 function createDeviceLock(machine) {
   function readLock(dir) {
-    const file = storage.lockFile(dir);
+    const { lockFile: file } = storage.metadata(dir);
+    if (!file) return null;
     try {
-      if (!fs.lstatSync(file).isFile()) throw new Error();
       const lk = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!lk || typeof lk.id !== 'string' || !lk.id || typeof lk.held !== 'boolean' || !Number.isFinite(lk.at)) throw new Error();
       return lk;
-    } catch (e) {
-      if (e.code === 'ENOENT') return null;
-      throw httpError(409, '기기 사용 표시를 읽을 수 없습니다. 동기화가 끝난 뒤 다시 시도해 주세요.');
+    } catch {
+      throw storage.conflict();
     }
   }
 
   function writeLock(o, dir, initial = false) {
-    const file = storage.lockFile(dir);
+    const start = storage.metadata(dir);
+    const file = start.lockFile || path.join(dir, storage.LOCK);
     const json = JSON.stringify({ id: machine.id, name: machine.name, at: Date.now(), ...o });
-    if (initial) return fs.writeFileSync(file, json, { flag: 'wx' });
+    if (initial || !start.lockFile) return storage.createMetadata(file, json);
+    const previous = fs.readFileSync(file);
     const tmp = file + '.' + newId() + '.tmp';
     try {
       fs.writeFileSync(tmp, json, { flag: 'wx' });
       // 드라이브가 사용 표시를 올리는 중이면 잠깐 바꿀 수 없다. 이 함수는 도중에 다른 요청이 끼어들면 안 돼 멈춰서 기다린다.
       for (let i = 0; ; i++) {
+        const now = storage.metadata(dir);
+        if (now.lockFile !== file || now.marker?.id !== start.marker?.id ||
+            !fs.readFileSync(file).equals(previous)) throw storage.conflict();
         try { fs.renameSync(tmp, file); break; }
         catch (e) {
           if (i >= 5 || !HELD.includes(e.code)) throw e;
@@ -85,6 +89,7 @@ function createDeviceLock(machine) {
   // force는 사용자가 가림막에서 직접 인수한 경우에만 허용한다.
   // known은 이 컴퓨터가 마지막으로 넘겨받은 다른 기기의 표시와, 그 뒤 직접 내려놓을 때의 지문이다.
   async function claim(dir, force = false, known = null) {
+    const start = storage.metadata(dir);
     const before = readLock(dir);
     const other = before && before.id !== machine.id ? before : null;
     if (!force && other?.held && Date.now() - other.at < LOCK_STALE) return { state: 'busy', other };
@@ -100,6 +105,9 @@ function createDeviceLock(machine) {
       if (replayed ? known.filesDigest !== filesDigest : (other.filesHash && other.filesHash !== actual.filesHash) ||
           (other.filesDigest && other.filesDigest !== filesDigest)) return { state: 'waiting', other };
     }
+    const end = storage.metadata(dir);
+    if (start.lockFile !== end.lockFile || start.markerFile !== end.markerFile ||
+        start.marker?.id !== end.marker?.id) throw storage.conflict();
     const latest = readLock(dir);
     if (JSON.stringify(before) !== JSON.stringify(latest)) return { state: 'busy', other: latest };
     writeLock({ held: true }, dir, !before);

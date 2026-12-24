@@ -5,6 +5,7 @@ const fsp = fs.promises;
 const os = require('node:os');
 const path = require('node:path');
 const storage = require('./sync-storage');
+const { migrateNames } = require('./sync-rename');
 const { createDeviceLock, fingerprint, sameLock } = require('./sync-lock');
 const { newId, stamp, httpError } = require('./data-files');
 
@@ -132,6 +133,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     // 구 버전 폴더에 없는 보조 폴더는 잠금을 잡은 뒤에만 만든다.
     if (noFiles) for (const name of ['history', 'files', 'backups', 'trash']) await fsp.mkdir(path.join(root, name), { recursive: true });
     session.held = true;
+    session.forced = force;
     session.state = 'ok';
     session.lastActive = Date.now();
     if (session.myHash && (result.cur !== session.myHash ||
@@ -156,10 +158,20 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   const hasLocalCopy = () => {
     try { return fs.readdirSync(path.join(localDir, 'projects')).some(name => name.endsWith('.json')); } catch { return false; }
   };
-  async function dropLock() {
+  async function dropLock(snapshot) {
     const hash = await fingerprint(currentDir());
     const { filesHash, filesDigest } = await storage.attachmentHashes(currentDir());
     requireOwner(currentDir());
+    if (snapshot && !session.forced) {
+      try {
+        migrateNames(currentDir(), backupsDir, () => requireOwner(currentDir()), snapshot.marker);
+      } catch (e) {
+        // 다른 기기의 변경이나 두 표시가 확인되면 어느 쪽도 갱신하지 않는다.
+        if (e.syncConflict) throw e;
+        log('sync: 연동 파일 이름 변경을 다음 사용으로 미룹니다', e.message);
+        requireOwner(currentDir());
+      }
+    }
     writeLock({ held: false, hash, filesHash, filesDigest }, currentDir());
     if (known) remember({ lock: known.lock, hash, filesDigest });
     Object.assign(session, { held: false, state: 'idle', myHash: hash, myFiles: filesDigest });
@@ -170,8 +182,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     if (!session.on || !session.held || switchingData || activeRequests || releasing) return;
     releasing = enqueue(async () => {
       if (!session.held || checkTakenOver()) return;
-      await mirrorLocal();
-      await dropLock();
+      await dropLock(await mirrorLocal());
       log('sync: 내려놓음');
     }).finally(() => { releasing = null; });
     return releasing;
@@ -183,9 +194,11 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     try {
       copyingLocal = true;
       requireOwner(currentDir());
-      await storage.mirror(await storage.inspect(currentDir()), localDir, () => requireOwner(currentDir()));
+      const snapshot = await storage.inspect(currentDir());
+      await storage.mirror(snapshot, localDir, () => requireOwner(currentDir()));
       session.mirrorError = null;
       session.mirrorAt = Date.now();
+      return snapshot;
     } catch (e) {
       session.mirrorError = e.message;
       log('sync: 이 컴퓨터 사본 실패 —', e.message);
@@ -252,7 +265,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
 
   function setConnection(target) {
     commitDir(target);
-    Object.assign(session, { on: !!target, held: !!target, lastActive: Date.now(), myHash: null,
+    Object.assign(session, { on: !!target, held: !!target, forced: false, lastActive: Date.now(), myHash: null,
       fresh: false, other: null, state: target ? 'ok' : 'idle', mirrorError: null, mirrorAt: null });
   }
 
@@ -341,8 +354,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
           throw httpError(409, '동기화 폴더를 확인할 수 없습니다.');
         }
       }
-      await mirrorLocal({ required: true });
-      await dropLock();
+      await dropLock(await mirrorLocal({ required: true }));
     }
     setConnection(null);
     log('sync: 연결 끊음');
@@ -370,6 +382,10 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
         throw err;
       }
       return await fn();
+    } catch (e) {
+      if (!e.syncConflict) throw e;
+      Object.assign(session, { held: false, state: 'conflict', other: null });
+      throw Object.assign(httpError(423, e.message), { data: { sync: syncInfo() } });
     } finally { activeRequests--; }
   }
 

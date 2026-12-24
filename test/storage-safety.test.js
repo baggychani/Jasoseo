@@ -36,7 +36,7 @@ test('일반 projects는 보존하고 전용 폴더만 연결한다. 낯선 파�
   await assert.rejects(connect(pv), { status: 409 });
   await connect(await preview());
   assert.equal(await fs.readFile(path.join(ordinary, 'work.txt'), 'utf8'), '외부 작업');
-  assert.equal(JSON.parse(await fs.readFile(path.join(target, storage.MARKER))).app, 'Jasoseol');
+  assert.equal(JSON.parse(await fs.readFile(path.join(target, storage.MARKER))).app, 'Jasoseorab');
   await disconnect();
   const existing = await preview();
   await assert.rejects(connect(existing), { status: 409 });

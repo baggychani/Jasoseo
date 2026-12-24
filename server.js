@@ -16,7 +16,7 @@ const { createDeviceSync } = require('./device-sync');
 const { createUpdater, releaseStore } = require('./auto-update');
 const { readInstall, setupStore } = require('./setup-update');
 const { createWindowIcon } = require('./window-icon');
-const { claimData, cleanOldName } = require('./old-name');
+const { claimData, cleanOldName, previousFolder } = require('./old-name');
 const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
 const { safeId, httpError, today, logTime, createDailyBackup } = require('./data-files');
@@ -392,7 +392,7 @@ async function api(req, res, pathname, query) {
 const GPT_DIR = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jasoseorab') : path.dirname(CONFIG_FILE);
 fs.mkdirSync(GPT_DIR, { recursive: true });
 const GPT = createChatGPT({ dir: GPT_DIR, legacyDir: path.dirname(CONFIG_FILE),
-  oldDir: process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Jasoseol'), appName: '자소서랍', log });
+  oldDir: process.env.LOCALAPPDATA && previousFolder(GPT_DIR), appName: '자소서랍', log });
 const { extractSpec } = require('./spec-extract');
 
 async function aiApi(req, res, parts, m) {

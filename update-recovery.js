@@ -14,7 +14,7 @@ const write = (file, value) => {
   fs.renameSync(file + '.tmp', file);
 };
 
-// 이름을 바꾸기 전에 쓰던 폴더(Jasoseol)에서 가져올 것. 받아 둔 설치 파일, 복구본, 미리보기는 다시 만들 수 있다.
+// 이전 설치본에서 받아 둔 설치 파일, 복구본, 미리보기는 다시 만들 수 있다.
 const SKIP = new Set(['updates', 'rollback', 'thumbs', 'update-failure.json']);
 // 옛 폴더에서 복사했지만 새 프로그램이 아직 한 번도 켜지지 않았다는 표시. 새 서버가 켜질 때 지운다(old-name.js).
 const ADOPTING = 'moving-from-old-name';

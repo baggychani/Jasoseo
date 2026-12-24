@@ -13,21 +13,59 @@ const LibraryDrafts = (() => {
     entries.set(item.id, { type, item, link, filled: false });
   }
 
-  // 1.4.1에서 자료 폴더 이름이 바뀌어, 폴더별로 적어 둔 AI 대화와 쓰다 만 스펙이 보이지 않게 됐다. 새 이름으로 옮긴다.
+  // 옮긴 직후 창이 닫혀 원본도 남았다면, 이미 옮겨 둔 대화 앞부분은 다시 붙이지 않는다.
+  function mergeChat(before, current) {
+    let same = 0;
+    while (same < before.length && same < current.length &&
+      JSON.stringify(before[same]) === JSON.stringify(current[same])) same++;
+    return JSON.stringify(before.concat(current.slice(same)));
+  }
+
+  // 1.4.1에서 바뀐 설치본의 자료 폴더만 대상으로 한다. 다른 폴더의 초안과 대화를 섞지 않는다.
   function adoptOldFolder() {
     const old = S.dataDir.replace(/([\\/])Jasoseorab([\\/]data)$/, '$1Jasoseol$2');
     if (old === S.dataDir) return;
     const from = encodeURIComponent(old), to = encodeURIComponent(S.dataDir);
-    try {
-      for (const key of Object.keys(localStorage)) {
-        const [kind, folder, ...rest] = key.split(':');
-        if (!['jaso-library', 'ai-chat', 'ai-scope'].includes(kind) || folder !== from) continue;
-        const next = [kind, to, ...rest].join(':'), was = localStorage.getItem(key), is = localStorage.getItem(next);
-        if (is === null) localStorage.setItem(next, was);
-        else if (kind === 'ai-chat') localStorage.setItem(next, JSON.stringify([...JSON.parse(was), ...JSON.parse(is)]));
-        localStorage.removeItem(key);
-      }
-    } catch { /* 옮기지 못한 기록은 옛 이름 그대로 남기고 다음에 다시 옮긴다. */ }
+    let keys;
+    try { keys = Object.keys(localStorage); }
+    catch { return; }
+    for (const key of keys) {
+      const [kind, folder, id, extra] = key.split(':');
+      if (folder !== from || extra !== undefined || !['jaso-library', 'ai-chat', 'ai-scope'].includes(kind)) continue;
+      try {
+        const source = localStorage.getItem(key), value = JSON.parse(source);
+        let next = key.replace(from, to), current = localStorage.getItem(next), result = source;
+        if (kind === 'jaso-library') {
+          if (!id || !['materials', 'specs'].includes(value?.type) || !value.item?.draft ||
+              value.item.id !== id || !/^[a-z0-9]+$/.test(id)) continue;
+          if (current !== null && current !== source) {
+            // 양쪽에서 같은 초안을 다르게 고쳤으면 둘 다 남긴다. 재시도해도 같은 복구본을 찾는다.
+            const copy = 'recovered' + id;
+            if (copy.length > 64 || S[value.type].some(item => item.id === copy)) continue;
+            next = prefix() + copy;
+            current = localStorage.getItem(next);
+            value.item.id = copy;
+            result = JSON.stringify(value);
+            if (current !== null && current !== result) continue;
+          }
+        } else if (kind === 'ai-chat') {
+          if (!id || !Array.isArray(value) || value.includes(null)) continue;
+          if (current !== null) {
+            const messages = JSON.parse(current);
+            if (!Array.isArray(messages) || messages.includes(null)) continue;
+            result = mergeChat(value, messages);
+          }
+        } else {
+          if (id !== undefined || typeof value !== 'string') continue;
+          if (current !== null) {
+            if (typeof JSON.parse(current) !== 'string') continue;
+            result = current; // 새 폴더에서 직접 고른 전송 범위를 우선한다.
+          }
+        }
+        if (current !== result) localStorage.setItem(next, result);
+        if (localStorage.getItem(next) === result && localStorage.getItem(key) === source) localStorage.removeItem(key);
+      } catch { /* 읽거나 저장하지 못한 기록만 남겨 두고 다음 항목을 옮긴다. */ }
+    }
   }
 
   function load() {

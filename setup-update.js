@@ -49,8 +49,8 @@ function runSetup(file) {
   });
 }
 
-function manifest(tag, size, digest, name = assetName(tag)) {
-  return Buffer.from(['baggychani/Jasoseo', 'windows-x64', tag, name, size, digest].join('\n'));
+function manifest(tag, size, digest) {
+  return Buffer.from(['baggychani/Jasoseo', 'windows-x64', tag, assetName(tag), size, digest].join('\n'));
 }
 
 function setupStore({ version, dir, request = fetch, run = runSetup, publicKey = require('./release-key') }) {

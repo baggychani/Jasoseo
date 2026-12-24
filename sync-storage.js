@@ -7,19 +7,65 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const FOLDER = '자소서데이터';
-// 동기화 폴더는 아직 옛 버전을 쓰는 기기와 함께 쓴다. 옛 버전은 새 이름의 잠금을 보지 못해 동시에 저장하고,
-// 모르는 파일이 있으면 복사를 멈춘다. 그래서 새 이름은 이미 있을 때만 쓰고, 만들 때는 옛 이름을 유지한다.
-const MARKER = 'jasoseol.storage.json';
-const LOCK = 'jasoseol.lock';
-const MARKERS = ['jasoseorab.storage.json', MARKER];
-const LOCKS = ['jasoseorab.lock', LOCK];
+const MARKER = 'jasoseorab.storage.json';
+const LOCK = 'jasoseorab.lock';
+const MARKERS = [MARKER, 'jasoseol.storage.json'];
+const LOCKS = [LOCK, 'jasoseol.lock'];
 const present = (dir, names) => names.map(name => path.join(dir, name)).find(file => fs.existsSync(file));
-const markerFile = dir => present(dir, MARKERS) || path.join(dir, MARKER);
-const lockFile = dir => present(dir, LOCKS) || path.join(dir, LOCK);
 const DIRS = ['projects', 'history', 'files', 'backups', 'trash'];
 const LISTS = ['materials.json', 'specs.json'];
 const ROOT_FILES = [...LISTS, 'settings.json'];
 const fail = message => Object.assign(new Error(message), { status: 409 });
+const conflict = () => Object.assign(fail('기기 사용 표시나 폴더 식별 정보가 겹치거나 올바르지 않습니다. 동기화가 끝난 후 다시 확인해 주세요.'), { syncConflict: true });
+
+// 동기화가 덜 끝났을 때 두 이름이 함께 보일 수 있다. 어느 쪽에도 임의로 우선권을 주지 않는다.
+function singleFile(dir, names) {
+  let found;
+  for (const name of names) {
+    const file = path.join(dir, name);
+    const info = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!info) continue;
+    if (found || !info.isFile()) throw conflict();
+    found = file;
+  }
+  return found;
+}
+
+function parseMarker(bytes) {
+  let marker;
+  try { marker = JSON.parse(bytes.toString('utf8')); } catch { throw conflict(); }
+  if (!['Jasoseorab', 'Jasoseol'].includes(marker?.app) || marker.version !== 1 ||
+      typeof marker.id !== 'string' || !marker.id.trim()) throw conflict();
+  return marker;
+}
+
+function metadata(dir) {
+  const markerFile = singleFile(dir, MARKERS);
+  const lockFile = singleFile(dir, LOCKS);
+  const bytes = markerFile && fs.readFileSync(markerFile);
+  return { markerFile, lockFile, bytes, marker: bytes && parseMarker(bytes) };
+}
+
+// 새 이름을 선점한 다른 기기의 파일을 덮지 않는다. 공간 부족 등으로 쓰다가
+// 중단되면 이 호출이 만든 불완전한 파일만 치운다.
+function createMetadata(file, contents) {
+  const fd = fs.openSync(file, 'wx');
+  try {
+    fs.writeFileSync(fd, contents);
+    fs.fsyncSync(fd);
+  } catch (error) {
+    const created = fs.fstatSync(fd, { bigint: true });
+    const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+    if (current && current.ino === created.ino && current.dev === created.dev && current.isFile()) {
+      const partial = fs.readFileSync(file);
+      if (partial.equals(Buffer.from(contents).subarray(0, partial.length))) fs.unlinkSync(file);
+    }
+    throw error;
+  } finally { fs.closeSync(fd); }
+}
+
+const markerFile = dir => singleFile(dir, MARKERS) || path.join(dir, MARKER);
+const lockFile = dir => metadata(dir).lockFile || path.join(dir, LOCK);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const under = (parent, item) => {
   const rel = path.relative(parent, item);
@@ -74,10 +120,14 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
       const s = await fsp.lstat(file);
       if (!s.isDirectory() && !s.isFile()) throw fail(`연결된 경로나 특수 파일이 있어 복사를 중단했습니다. ${key}`);
       if (s.isFile() && (/^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name) || name.endsWith('.tmp'))) continue;
-      if (!rel && LOCKS.includes(name) && s.isFile()) { hasLock = true; continue; }
-      if (!rel && MARKERS.includes(name) && s.isFile()) {
-        marker = json(await fsp.readFile(file), key);
-        if (!['Jasoseorab', 'Jasoseol'].includes(marker?.app) || marker.version !== 1 || !marker.id) throw fail('자소서랍 데이터 폴더 식별 정보가 올바르지 않습니다.');
+      if (!rel && LOCKS.includes(name)) {
+        if (hasLock || !s.isFile()) throw conflict();
+        hasLock = true;
+        continue;
+      }
+      if (!rel && MARKERS.includes(name)) {
+        if (marker || !s.isFile()) throw conflict();
+        marker = parseMarker(await fsp.readFile(file));
         continue;
       }
       if (!rel && !(s.isDirectory() ? DIRS : ROOT_FILES).includes(name)) {
@@ -170,9 +220,10 @@ async function attachmentHash(root) {
 }
 
 async function mark(root) {
-  await fsp.writeFile(path.join(root, MARKER), JSON.stringify({
-    app: 'Jasoseol', version: 1, id: crypto.randomUUID(),
-  }), { flag: 'wx' });
+  if (singleFile(root, MARKERS)) throw conflict();
+  createMetadata(path.join(root, MARKER), JSON.stringify({
+    app: 'Jasoseorab', version: 1, id: crypto.randomUUID(),
+  }));
 }
 
 async function verify(source) {
@@ -275,4 +326,7 @@ async function publish(source, target, checkOwner, commit) {
   }
 }
 
-module.exports = { LOCK, MARKER, LOCKS, MARKERS, lockFile, markerFile, targetPath, resolveTarget, inspect, attachmentHashes, attachmentHash, mark, copySnapshot, mirror, publish, hash };
+module.exports = {
+  LOCK, MARKER, LOCKS, MARKERS, lockFile, markerFile, metadata, createMetadata, conflict,
+  targetPath, resolveTarget, inspect, attachmentHashes, attachmentHash, mark, copySnapshot, mirror, publish, hash,
+};

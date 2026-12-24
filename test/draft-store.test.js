@@ -34,6 +34,10 @@ test('열린 창의 임시본을 건드리지 않고 이전 형식과 닫힌 창
   assert.deepEqual((await c.scan()).drafts.map(d => d.value.t), [1]);
   live.delete('jasoseorab-draft:a');
   live.delete('jasoseorab-draft:b');
+  // 업데이트 전에 열렸던 창도 실제로 닫힌 뒤에만 복구 대상으로 본다.
+  live.add('jasoseol-draft:a');
+  assert.deepEqual((await c.scan()).drafts.map(d => d.value.t), [3, 1]);
+  live.delete('jasoseol-draft:a');
   const { drafts } = await c.scan();
   assert.deepEqual(drafts.map(d => d.value.t), [3, 2, 1]);
   assert.ok(c.remove(drafts[1]));

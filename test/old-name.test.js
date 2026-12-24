@@ -67,6 +67,8 @@ test('새 프로그램이 켜지면 옛 폴더를 없애고 옛 자료는 백업
   const pins = [];
   await cleanOldName({ app, data, log() {}, pins: async dir => { pins.push(dir); throw new Error('시험'); } });
   assert.deepEqual(pins, [app]);
+  assert.ok(fs.existsSync(oldApp) && fs.existsSync(oldData));
+  await cleanOldName({ app, data, log() {}, pins: async () => {} });
   assert.equal(fs.existsSync(oldApp) || fs.existsSync(oldData), false);
   const [kept] = fs.readdirSync(path.join(data, 'data-backups'));
   assert.match(kept, /^before-rename-/);
@@ -77,23 +79,26 @@ test('새 프로그램이 켜지면 옛 폴더를 없애고 옛 자료는 백업
 });
 
 test('설치본이 아닌 같은 이름의 폴더는 지우지 않는다', async t => {
-  const { app, data, oldApp } = fixture(t);
+  const { app, data, oldApp, oldData } = fixture(t);
   fs.rmSync(path.join(oldApp, 'installed.json'));
+  put(path.join(data, 'config.json'), '{"machineId":"another"}');
   await cleanOldName({ app, data, log() {}, pins: async () => {} });
   assert.equal(fs.existsSync(oldApp), true);
+  assert.equal(read(path.join(oldData, 'data', 'projects', 'a.json')), '첫 글');
 });
 
-test('동기화 폴더의 잠금은 옛 버전도 보는 이름으로 쓰고, 새 이름이 있으면 새 이름을 따른다', async t => {
+test('옛 잠금이 있으면 전환 전까지 같은 파일을 쓰고 두 잠금이 겹치면 덮어쓰지 않는다', async t => {
   const { oldData } = fixture(t);
   const dir = path.join(oldData, 'data');
   const lock = createDeviceLock({ id: 'm1', name: '시험' });
+  put(path.join(dir, 'jasoseol.lock'), JSON.stringify({ id: 'm1', held: false, at: 1 }));
   lock.writeLock({ held: true }, dir);
-  assert.equal(fs.existsSync(path.join(dir, 'jasoseol.lock')), true);
+  assert.equal(lock.readLock(dir).held, true);
   put(path.join(dir, 'jasoseorab.lock'), JSON.stringify({ id: 'm2', name: '노트북', held: true, at: 1 }));
-  assert.equal(lock.readLock(dir).id, 'm2');
-  assert.throws(() => lock.requireOwner(dir), /다른 기기/);
-  lock.writeLock({ held: true }, dir);
-  assert.equal(JSON.parse(read(path.join(dir, 'jasoseorab.lock'))).id, 'm1');
+  assert.throws(() => lock.readLock(dir), { status: 409 });
+  assert.throws(() => lock.requireOwner(dir), { status: 409 });
+  assert.throws(() => lock.writeLock({ held: true }, dir), { status: 409 });
+  assert.equal(JSON.parse(read(path.join(dir, 'jasoseorab.lock'))).id, 'm2');
 
   const shared = path.join(oldData, 'shared');
   for (const name of ['projects', 'files']) fs.mkdirSync(path.join(shared, name), { recursive: true });
@@ -102,9 +107,7 @@ test('동기화 폴더의 잠금은 옛 버전도 보는 이름으로 쓰고, �
   assert.equal(storage.targetPath(shared), shared);
 });
 
-test('1.4.0까지의 설치본이 확인하는 서명 내용은 파일 이름만 다르다', () => {
+test('설치 파일과 서명에 같은 버전의 자소서랍 파일명을 쓴다', () => {
   assert.equal(assetName('v1.5.0'), 'Jasoseorab-Setup-1.5.0.exe');
-  assert.equal(String(manifest('v1.5.0', 3, 'abc', 'Jasoseol-Setup.exe')),
-    'baggychani/Jasoseo\nwindows-x64\nv1.5.0\nJasoseol-Setup.exe\n3\nabc');
   assert.match(String(manifest('v1.5.0', 3, 'abc')), /\nJasoseorab-Setup-1\.5\.0\.exe\n/);
 });

@@ -114,10 +114,11 @@ test('저장이 끝났는데 남은 소재 임시본은 치우고, 더 쓴 글�
   assert.deepEqual(ctx.dirtyLists, ['materials']);
 });
 
+const dir = name => encodeURIComponent('C:\\Users\\me\\AppData\\Local\\' + name + '\\data');
+const old = dir('Jasoseol'), now = dir('Jasoseorab');
+
 test('옛 이름의 자료 폴더에 적어 둔 브라우저 기록을 새 폴더로 한 번만 옮긴다', () => {
   const { S, drafts, localStorage } = editor('specs');
-  const dir = name => encodeURIComponent('C:\\Users\\me\\AppData\\Local\\' + name + '\\data');
-  const old = dir('Jasoseol'), now = dir('Jasoseorab');
   const get = key => localStorage.getItem(key);
   localStorage.setItem(`jaso-library:${old}:a`, JSON.stringify({ type: 'specs', item: { id: 'a', name: 'TEPS', draft: true } }));
   localStorage.setItem(`ai-chat:${old}:p`, '[1]');
@@ -136,4 +137,57 @@ test('옛 이름의 자료 폴더에 적어 둔 브라우저 기록을 새 폴�
   assert.equal(get('ai-chat:elsewhere:p'), '[3]');
   drafts.load();
   assert.equal(drafts.get('a').name, 'TEPS');
+});
+
+test('한 건이 손상되거나 저장되지 않아도 뒤의 대화와 전송 범위를 처리한다', () => {
+  const { S, drafts, localStorage: db } = editor('specs');
+  S.dataDir = decodeURIComponent(now);
+  const bad = `ai-chat:${old}:bad`, retry = `ai-chat:${old}:retry`;
+  db.setItem(bad, '{');
+  db.setItem(retry, '[1]');
+  db.setItem(`ai-chat:${old}:p`, '[1,2]');
+  db.setItem(`ai-chat:${now}:p`, '[1,2,3]');
+  db.setItem(`ai-scope:${old}`, '"full"');
+  db.setItem(`ai-scope:${now}`, '"prompt"');
+  const write = db.setItem;
+  db.setItem = function (key, value) {
+    if (key === `ai-chat:${now}:retry`) throw new Error('저장 공간 부족');
+    write.call(this, key, value);
+  };
+  drafts.adoptOldFolder();
+  assert.equal(db.getItem(bad), '{');
+  assert.equal(db.getItem(`ai-chat:${now}:bad`), null);
+  assert.equal(db.getItem(retry), '[1]');
+  assert.equal(db.getItem(`ai-chat:${now}:p`), '[1,2,3]');
+  assert.equal(db.getItem(`ai-chat:${old}:p`), null);
+  assert.equal(db.getItem(`ai-scope:${now}`), '"prompt"');
+  db.setItem = write;
+  drafts.adoptOldFolder();
+  assert.equal(db.getItem(retry), null);
+  assert.equal(db.getItem(`ai-chat:${now}:retry`), '[1]');
+});
+
+test('두 폴더에서 다르게 쓴 초안은 둘 다 남기고 중간에 멈춰도 초안과 대화를 중복하지 않는다', () => {
+  const { S, drafts, localStorage: db } = editor('specs');
+  S.dataDir = decodeURIComponent(now);
+  const spec = (id, name) => JSON.stringify({ type: 'specs', item: { id, name, draft: true } });
+  db.setItem(`jaso-library:${old}:a`, spec('a', '옛 기록'));
+  db.setItem(`jaso-library:${now}:a`, spec('a', '새 기록'));
+  for (const folder of [old, now]) db.setItem(`jaso-library:${folder}:b`, spec('b', '동일'));
+  db.setItem(`ai-chat:${old}:p`, '[1]');
+  db.setItem(`ai-chat:${now}:p`, '[2]');
+  const remove = db.removeItem;
+  db.removeItem = () => { throw new Error('원본 정리 실패'); };
+  drafts.adoptOldFolder();
+  db.removeItem = remove;
+  drafts.adoptOldFolder();
+  drafts.load();
+  assert.equal(drafts.get('a').name, '새 기록');
+  assert.equal(drafts.get('b').name, '동일');
+  const keys = Object.keys(db).filter(key => key.startsWith('jaso-library:'));
+  assert.equal(keys.length, 3);
+  const copy = keys.find(key => !/:[ab]$/.test(key));
+  assert.equal(drafts.get(copy.split(':').at(-1)).name, '옛 기록');
+  assert.equal(db.getItem(`ai-chat:${now}:p`), '[1,2]');
+  assert.ok(!Object.keys(db).some(key => key.includes(old)));
 });
