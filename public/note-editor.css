@@ -124,12 +124,33 @@
   padding-block: 12px 20px;
   overscroll-behavior: auto;
 }
-.mat-notes .library-note .note-editor-body { min-height: clamp(210px, 36vh, 340px); }
-.mat-struct .library-note .note-editor-body { min-height: calc(3lh + 32px); }
-.mat-form:not(.spec-form) { container: material-form / inline-size; }
-@container material-form (max-width: 540px) {
-  .mat-struct { grid-template-columns: minmax(0, 1fr); }
+/* 소재는 종이 한 장처럼 상자 없이 쓴다. 서식 도구는 글을 쓰는 칸의 윗줄 오른쪽에만 나온다. */
+.mat-sheet .library-note { container-type: normal; }
+.mat-sheet .library-note .note-editor { border: 0; border-radius: 0; overflow: visible; background: none; }
+.mat-sheet .library-note .note-editor-body {
+  --note-pad: 0px;
+  min-height: 1lh;
+  max-height: none;
+  padding-block: 0;
+  overflow: visible;
 }
+.mat-sheet .mat-notes .note-editor-body { min-height: 50vh; }
+.mat-sheet.has-parts .mat-notes .note-editor-body { min-height: 2lh; }
+.mat-sheet .note-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  align-self: flex-end;
+  height: 32px;
+  margin-block: -48px 16px;
+  padding: 1px 0;
+  border: 0;
+  background: var(--surface);
+  visibility: hidden;
+}
+.mat-sheet h4 + .library-note .note-toolbar { margin-block: -32px 0; }
+.mat-sheet .note-editor:focus-within .note-toolbar { visibility: visible; }
+@media (width > 820px) { .mat-sheet .note-toolbar { top: calc(8px - max(60px, var(--page-inset))); } }
 @container note-field (max-width: 440px) {
   .library-note .note-toolbar { padding: 3px 6px; gap: 0; }
   .library-note .note-toolbar button { width: 27px; height: 28px; }

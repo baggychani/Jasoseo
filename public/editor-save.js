@@ -261,9 +261,18 @@ const EditorSave = (() => {
       savingLists.add(k);
       setSaveState('saving');
       try {
-        const r = await api('PUT', d.url, { base: S[d.ver], list: [item, ...S[k]] });
+        const put = () => api('PUT', d.url, { base: S[d.ver], list: [item, ...S[k].filter(x => x.id !== item.id)] });
+        let r;
+        try { r = await put(); }
+        catch (e) {
+          // 이 화면에는 고친 것이 없으므로, 먼저 바뀐 목록을 받아 새 항목만 얹는다.
+          if (e.status !== 409 || !e.data?.conflict || S[d.dirty]) throw e;
+          S[k] = e.data.server || [];
+          S[d.ver] = e.data.version;
+          r = await put();
+        }
         S[d.ver] = r.version;
-        S[k].unshift(item);
+        S[k] = [item, ...S[k].filter(x => x.id !== item.id)];
         lastSaved = Date.now();
       } finally {
         savingLists.delete(k);

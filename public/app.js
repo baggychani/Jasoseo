@@ -933,7 +933,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (S.route.view === 'project' && curQuestion()) EditorSave.checkpoint();
     else if ($('[data-act="library-save"]')) $('[data-act="library-save"]').click();
-    else requireSaved().then(() => toast('저장했습니다'), err => toast(err.message, 'error'));
+    else LibraryDrafts.resume().then(requireSaved).then(() => toast('저장했습니다'), err => toast(err.message, 'error'));
     return;
   }
   // Ctrl+B: 왼쪽 메뉴, Ctrl+\: 오른쪽 패널 접기/펼치기
@@ -991,6 +991,7 @@ async function init() {
     return;
   }
   await route();
+  LibraryDrafts.resume().catch(() => {}); // 실패하면 스스로 다시 시도한다
   restoreUpdateForm();
   WhatsNew.showAfterUpdate();
 }

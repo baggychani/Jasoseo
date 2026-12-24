@@ -241,11 +241,18 @@
       const range = doc.createRange();
       range.setStart(...at(sel.focus));
       range.collapse(true);
-      const box = body.getBoundingClientRect();
+      // 쓴 만큼 늘어나는 편집면은 스스로 스크롤하지 않는다. 바깥 칸을 굴려 커서를 따라간다.
+      let view = body;
+      if (doc.defaultView.getComputedStyle(body).overflowY === 'visible') {
+        do view = view.parentElement;
+        while (view && !(view.scrollHeight > view.clientHeight && /auto|scroll/.test(doc.defaultView.getComputedStyle(view).overflowY)));
+        if (!view) return;
+      }
+      const box = view.getBoundingClientRect();
       let rect = range.getBoundingClientRect();
       if (!rect.height) rect = body.children[sel.focus.row].getBoundingClientRect();
-      if (rect.bottom > box.bottom - 10) body.scrollTop += rect.bottom - box.bottom + 10;
-      else if (rect.top < box.top + 10) body.scrollTop -= box.top + 10 - rect.top;
+      if (rect.bottom > box.bottom - 10) view.scrollTop += rect.bottom - box.bottom + 10;
+      else if (rect.top < box.top + 10) view.scrollTop -= box.top + 10 - rect.top;
     }
     const activeMask = sel => pending ?? maskAt(lines, sel);
     function refresh() {

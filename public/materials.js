@@ -1,10 +1,18 @@
 'use strict';
 
 // 소재 창고와 문항의 소재 탭. 자격·스펙도 같은 메모 편집기를 쓴다.
-const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote } = (() => {
+const { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS, mountListNote } = (() => {
   function materialCount() {
     const q = curQuestion();
     return q ? q.materialIds.filter(id => S.materials.some(m => m.id === id)).length : 0;
+  }
+
+  // 제목은 비워 둬도 된다. 그때는 글의 첫 줄로 부른다.
+  function materialName(m) {
+    if (m.title?.trim()) return m.title;
+    const first = [m.notes, ...MAT_FIELDS.map(([k]) => m[k])].join('\n').split('\n')
+      .map(line => line.replace(/^\s*- /, '').trim()).find(Boolean);
+    return first ? first.slice(0, 40) : '제목 없는 소재';
   }
 
   // --- 소재 탭
@@ -48,7 +56,7 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
         <div class="smat-head">
           <button class="smat-toggle" data-act="toggle-mat" data-mid="${m.id}" aria-pressed="${on}" title="${on ? '이 문항에서 빼기' : '이 문항에 사용'}">${on ? '✓' : '+'}</button>
           <div class="smat-t">
-            <div class="smat-title">${esc(m.title || '제목 없는 소재')}</div>
+            <div class="smat-title">${esc(materialName(m))}</div>
             <div class="smat-meta">${esc([m.period, (m.tags || []).map((t) => '#' + t).join(' ')].filter(Boolean).join(' · '))}</div>
             ${sameProj.length ? `<div class="smat-warn">이 지원서 ${sameProj.map((u) => u.i + 1 + '번').join(', ')}에서도 사용 중</div>` : ''}
             ${otherProj.length ? `<div class="smat-info">다른 지원서 ${otherProj.length}곳에서 사용</div>` : ''}
@@ -69,17 +77,18 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
         : S.sideMatQuery ? '<p class="muted small">검색 결과가 없습니다.</p>' : '')}`;
   }
 
+  // 예전 입력 화면에서 나눠 쓰던 칸. 새 소재는 notes 하나에 쓰고, 이 칸들은 내용이 있는 소재에서만 보인다.
   const MAT_FIELDS = [
-    ['situation', '상황 · 배경', '언제, 어디서, 어떤 문제/과제가 있었나'],
-    ['action', '내가 한 일', '내 역할과 구체적인 행동'],
-    ['result', '결과 · 수치', '변화, 성과, 숫자로 보여줄 수 있는 것'],
-    ['lesson', '배운 점 · 연결 가치관', '이 경험이 나를 어떻게 바꿨나, 어떤 문항에 어울리나'],
+    ['situation', '상황 · 배경'],
+    ['action', '내가 한 일'],
+    ['result', '결과 · 수치'],
+    ['lesson', '배운 점 · 연결 가치관'],
   ];
 
-  // 편집 화면 옆 패널용: 자유 메모를 맨 위에 크게
+  // 편집 화면 옆 패널용: 메모를 맨 위에 크게
   function matFieldsView(m) {
     const rows = [['notes', '자유 메모'], ...MAT_FIELDS].filter(([k]) => m[k])
-      .map(([k, label]) => `<div class="mf ${k === 'notes' ? 'mf-notes' : ''}"><div class="mf-l">${label}</div><div class="mf-v">${NoteEditor.html(m[k], m[k + 'Rich'])}</div></div>`);
+      .map(([k, label]) => `<div class="mf ${k === 'notes' ? 'mf-notes' : ''}">${k === 'notes' ? '' : `<div class="mf-l">${label}</div>`}<div class="mf-v">${NoteEditor.html(m[k], m[k + 'Rich'])}</div></div>`);
     return rows.join('') || '<p class="muted small">내용이 비어 있습니다.</p>';
   }
 
@@ -101,7 +110,6 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
           <button class="chip ${!S.matFilter.tag ? 'active' : ''}" data-act="mat-tag" data-tag="">전체</button>
           ${tags.map((t) => `<button class="chip ${S.matFilter.tag === t ? 'active' : ''}" data-act="mat-tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}
         </div>` : ''}
-        ${LibraryDrafts.menu('materials')}
         <div id="mat-cards"></div>
       </div>
       <div class="mats-detail" id="mat-detail"></div>
@@ -131,21 +139,22 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
   function matCardHtml(m) {
     const n = materialUsage(m.id).length;
     const meta = [m.period, m.role].filter(Boolean).join(' · ');
+    const snip = m.title?.trim() ? m.notes : (m.notes || '').trim().split('\n').slice(1).join('\n').trim(); // 제목으로 쓴 첫 줄은 뺀다
     const tags = (m.tags || []).map((t) => '#' + esc(t)).join(' ');
     return `<a class="mcard ${S.route.mid === m.id ? 'active' : ''}" href="#/materials/${m.id}" data-mid="${m.id}">
-      <span class="mc-title">${esc(m.title || '제목 없는 소재')}</span>
+      <span class="mc-title">${esc(materialName(m))}</span>
       ${meta ? `<span class="mc-meta">${esc(meta)}</span>` : ''}
-      ${m.notes ? `<span class="mc-snip">${esc(m.notes.slice(0, 120))}</span>` : ''}
+      ${snip ? `<span class="mc-snip">${esc(snip.slice(0, 120))}</span>` : ''}
       ${tags || n ? `<span class="mc-foot"><span class="mc-tags">${tags}</span>${n ? `<span class="mc-use">${n}곳 사용</span>` : ''}</span>` : ''}
     </a>`;
   }
 
   // 소재·스펙에 같은 메모 편집기를 쓴다. 기존 키의 평문은 검색·AI·CSV에서 그대로 읽는다.
   function mountListNote(host, item, key, commit) {
-    const label = host.parentElement.querySelector('.f-label');
+    const label = host.parentElement.querySelector('.f-label'); // 이름표 없이 쓰는 칸은 data-label로 부른다
     const richKey = key + 'Rich';
     const editor = NoteEditor.mount(host, {
-      text: item[key], rich: item[richKey], label: label.textContent, placeholder: host.dataset.placeholder,
+      text: item[key], rich: item[richKey], label: label ? label.textContent : host.dataset.label, placeholder: host.dataset.placeholder,
       onChange({ text, rich }) {
         if (!host.isConnected) return;
         item[key] = text;
@@ -154,7 +163,8 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
         commit(item);
       },
     });
-    label.addEventListener('click', () => editor.focus());
+    label?.addEventListener('click', () => editor.focus());
+    return editor;
   }
 
   function editMaterialField(e) {
@@ -183,38 +193,58 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
       el.innerHTML = matOverviewHtml();
       return;
     }
+    // 제목과 글만 둔다. 예전 칸은 내용이 있을 때만 이어서 보여 주고, 저장된 값은 옮기거나 합치지 않는다.
+    const old = MAT_FIELDS.filter(([k]) => m[k]);
+    const meta = [['period', '시기'], ['role', '소속 · 역할']].filter(([k]) => m[k]);
+    el.innerHTML = `
+      <div class="mat-form mat-sheet ${old.length ? 'has-parts' : ''}">
+        <input class="mat-title" data-mbind="title" aria-label="제목" placeholder="제목" value="${esc(m.title)}" autocomplete="off">
+        <div class="mat-line">
+          ${meta.map(([k, label]) => `<input data-mbind="${k}" aria-label="${label}" title="${label}" placeholder="${label}" value="${esc(m[k])}" autocomplete="off">`).join('')}
+          <input class="mat-tags" data-mbind="tags" aria-label="태그" placeholder="#태그" value="${esc((m.tags || []).map((t) => '#' + t).join(' '))}" autocomplete="off">
+        </div>
+        <section class="mat-part mat-notes">
+          <div class="library-note" data-mbind="notes" data-label="내용" data-placeholder="무슨 일이 있었고, 무엇을 했고, 어떻게 됐나요?"></div>
+        </section>
+        ${old.map(([k, label]) => `<section class="mat-part">
+          <h4 class="f-label">${label}</h4><div class="library-note" data-mbind="${k}"></div>
+        </section>`).join('')}
+        <div id="mat-foot"></div>
+      </div>`;
+    const editors = $$('.library-note[data-mbind]', el).map(host => mountListNote(host, m, host.dataset.mbind, commitMaterialEdit));
+    $('.mat-title', el).addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      editors[0].focus();
+    });
+    renderMatFoot(m);
+  }
+
+  function renderMatFoot(m) {
+    const el = $('#mat-foot');
+    if (!el) return;
+    if (m.draft) {
+      el.innerHTML = LibraryDrafts.notice(m);
+      return;
+    }
     const uses = materialUsage(m.id);
     el.innerHTML = `
-      ${m.draft ? LibraryDrafts.controls(m) : ''}
-      <div class="mat-form">
-        <input class="mat-title" data-mbind="title" aria-label="소재 제목" placeholder="소재 제목" value="${esc(m.title)}">
-        <div class="mat-meta-row">
-          <label class="field"><span class="f-label">시기</span><input data-mbind="period" placeholder="예) 2023.03 – 2023.12" value="${esc(m.period)}"></label>
-          <label class="field"><span class="f-label">소속 · 역할</span><input data-mbind="role" placeholder="예) ○○ 봉사단 팀장" value="${esc(m.role)}"></label>
-          <label class="field"><span class="f-label">태그</span><input data-mbind="tags" placeholder="쉼표로 구분 — 봉사, 해외" value="${esc((m.tags || []).join(', '))}"></label>
-        </div>
-        <div class="field mat-notes">
-          <span class="f-label">자유 메모</span>
-          <div class="library-note" data-mbind="notes"></div>
-        </div>
-        <div class="mat-struct-head">
-          <h4>정리</h4>
-          <span class="f-hint">선택 — 문항에 옮겨 쓰기 좋게 핵심만 뽑아 두기</span>
-        </div>
-        <div class="mat-struct">
-          ${MAT_FIELDS.map(([k, label, ph]) => `
-            <div class="field"><span class="f-label">${label}</span><div class="library-note" data-mbind="${k}" data-placeholder="${esc(ph)}"></div></div>`).join('')}
-        </div>
-        ${m.draft ? '' : `<div class="mat-uses">
-          <h4>사용한 곳</h4>
-          ${uses.length ? `<ul class="plain-list">${uses.map((u) => `<li><a href="#/p/${u.p.id}/${u.q.id}"><span class="pl-main">${u.i + 1}. ${esc(u.q.title)}</span><span class="pl-sub">${esc(u.p.name)}</span></a></li>`).join('')}</ul>` : '<p class="muted small">아직 어떤 문항에도 연결되지 않았습니다.</p>'}
-        </div>
-        <div class="mat-foot">
-          <span class="muted small">최근 수정 ${fmtTime(m.updatedAt)}</span>
-          ${deleteButton('delete-material', '소재 삭제', { data: { mid: m.id }, hint: uses.length ? `${uses.length}개 문항의 연결도 해제합니다` : '휴지통으로 이동합니다' })}
-        </div>`}
+      ${uses.length ? `<div class="mat-uses">
+        <h4>사용한 곳</h4>
+        <ul class="plain-list">${uses.map((u) => `<li><a href="#/p/${u.p.id}/${u.q.id}"><span class="pl-main">${u.i + 1}. ${esc(u.q.title)}</span><span class="pl-sub">${esc(u.p.name)}</span></a></li>`).join('')}</ul>
+      </div>` : ''}
+      <div class="mat-foot">
+        <span class="muted small">최근 수정 ${fmtTime(m.updatedAt)}</span>
+        ${deleteButton('delete-material', '소재 삭제', { data: { mid: m.id }, hint: uses.length ? `${uses.length}개 문항의 연결도 해제합니다` : '휴지통으로 이동합니다' })}
       </div>`;
-    for (const host of $$('.library-note[data-mbind]', el)) mountListNote(host, m, host.dataset.mbind, commitMaterialEdit);
+  }
+
+  // 새 소재가 처음 저장되거나 저장에 실패했을 때. 쓰는 중이므로 입력칸은 다시 그리지 않는다.
+  function materialSaved(m) {
+    if (S.route.view !== 'materials') return;
+    renderMatCards();
+    if (S.route.mid === m.id) renderMatFoot(m);
+    else if (!S.route.mid) renderMatDetail();
   }
 
   // 숫자 카드 (소재 창고 · 자격·스펙 한눈에 보기)
@@ -307,5 +337,5 @@ const { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote 
     },
   });
 
-  return { renderMaterials, renderMatTab, materialCount, MAT_FIELDS, mountListNote };
+  return { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS, mountListNote };
 })();
