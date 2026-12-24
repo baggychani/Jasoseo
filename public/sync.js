@@ -142,7 +142,18 @@ async function openSyncModal() {
   const viewPreview = async (c) => {
     stop();
     let pv;
-    try { await requireSaved(); pv = await syncJ('POST', '/preview', { path: c.path }); } catch (e) { showErr(e); return; }
+    try { await requireSaved(); pv = await syncJ('POST', '/preview', { path: c.path }); }
+    catch (e) {
+      showErr(e);
+      const err = $('.sy-err', box);
+      if (e.data?.syncConflict && err) {
+        const fix = Object.assign(document.createElement('div'), { className: 'sy-fix' });
+        $('.sy-fix', box)?.remove();
+        err.after(fix);
+        showSyncFiles(fix, c.path, () => viewPreview(c));
+      }
+      return;
+    }
     const there = pv.there.hasData;
     const provider = c.label || providerOfPath(c.path);
     box.innerHTML = `${head(`${esc(provider)}에 연결`, `<code class="sy-path">${esc(pv.target)}</code>`, c.kind === 'gdrive' || provider === 'Google Drive')}
@@ -264,9 +275,12 @@ function renderWall(info) {
   if (info.state === 'conflict') {
     icon = SY_I.warn;
     body = `<h2>기기 사용 표시를 확인할 수 없어요</h2>
-      <p>두 컴퓨터에서 동시에 저장되지 않도록 편집을 잠시 멈췄어요. 다른 컴퓨터에서 앱을 닫고 ${prov} 동기화가 끝날 때까지 기다려 주세요.</p>
+      <p>두 컴퓨터에서 동시에 저장되지 않도록 편집을 잠시 멈췄어요. 다른 컴퓨터에서 앱을 닫고 ${prov} 동기화가 끝나면 저절로 열려요.</p>
       <div class="sy-live"><i></i>자동으로 다시 확인하는 중</div>
-      <div class="sy-acts"><button class="btn primary" data-retry>다시 확인</button></div>`;
+      <div class="sy-fix"><p>계속 열리지 않으면 여기서 정리할 수 있어요. 글과 첨부파일은 건드리지 않아요.</p>
+        <button class="btn primary" data-fix>사용 표시 정리하기</button></div>
+      <p class="sy-out">${leave} ${prov}의 글은 그대로 남아요.</p>
+      <div class="sy-acts">${SY_DISCONNECT}</div>`;
   } else if (info.state === 'busy') {
     icon = SY_I.laptop;
     body = `<h2>다른 컴퓨터에서 쓰는 중이에요</h2>
@@ -296,8 +310,26 @@ function renderWall(info) {
       <div class="sy-acts"><button class="btn primary" data-retry>다시 확인</button>${SY_DISCONNECT}</div>`;
   } else body = '<h2>여는 중…</h2>';
   syWall.innerHTML = `<div class="sywall-card"><span class="sy-big ${info.state === 'missing' ? 'warn' : ''}">${icon}</span>${body}</div>`;
+  $('[data-fix]', syWall)?.addEventListener('click', () => showSyncFiles($('.sy-fix', syWall), undefined, () => checkWall(true)));
   const off = $('[data-off]', syWall);
   if (off) Object.assign(off.dataset, { view, empty: info.localCopy === false ? '1' : '' });
+}
+
+// 겹친 관리 파일을 보여 주고, 확인한 목록 그대로일 때만 하나로 정리한다.
+async function showSyncFiles(host, path, done) {
+  const fail = e => { host.innerHTML = `<p class="sy-err">${esc(e.message)}</p><button class="btn" type="button">다시 보기</button>`; $('button', host).onclick = () => showSyncFiles(host, path, done); };
+  host.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  let info;
+  try { info = await syncJ('POST', '/conflict', { path }); } catch (e) { return fail(e); }
+  const rows = info.files.map(f => `<li><code>${esc(f.name)}</code><small>${!f.ok ? '읽을 수 없는 파일'
+    : f.kind === 'folder' ? '폴더 식별 정보' : `${esc(f.device || '이름 없는 컴퓨터')} · ${esc(fmtTime(f.at))} · ${f.held ? '쓰는 중으로 표시됨' : '사용 끝남'}`}</small></li>`).join('');
+  host.innerHTML = `${rows ? `<ul class="sy-files">${rows}</ul>` : '<p>사용 표시 파일이 사라졌어요. 새로 만들게요.</p>'}
+    <p>${rows ? '가장 최근 표시 하나만 남기고, 지금 파일은 이 컴퓨터에 보관해요. ' : ''}<b>다른 컴퓨터의 자소서랍을 모두 닫은 뒤</b> 눌러 주세요. 1.4.0 이하를 쓰는 컴퓨터가 있으면 최신 버전을 먼저 설치하세요.</p>
+    <button class="btn primary" type="button">모두 닫았어요, 정리하기</button>`;
+  $('button', host).onclick = async e => {
+    e.currentTarget.disabled = true;
+    try { await syncJ('POST', '/repair', { path, token: info.token }); await done(); } catch (x) { fail(x); }
+  };
 }
 
 // 3초마다 다시 확인. 이 창을 보고 있을 때만 잡으러 감
@@ -322,6 +354,7 @@ async function onWallClick(e) {
   const b = e.target.closest(e.type === 'gc-confirm' ? '[data-off]' : 'button');
   if (!b || b.disabled) return;
   if (b.hasAttribute('data-retry')) { b.disabled = true; await checkWall(true); b.disabled = false; return; }
+  if (b.closest('.sy-fix')) return;
   b.disabled = true;
   try {
     const off = b.hasAttribute('data-off');

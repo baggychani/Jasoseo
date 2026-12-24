@@ -123,10 +123,13 @@ function createDeviceLock(machine, expectedFolder = () => null) {
     if (JSON.stringify(before) !== JSON.stringify(latest)) return { state: 'busy', other: latest };
     writeLock({ held: true }, dir, !before);
     requireOwner(dir);
-    return { cur, other, before, filesDigest, folderId: start.marker?.id };
+    // 새 이름의 사용 표시만 있으면 옛 버전은 빈 폴더로 본다. 쓰기 시작하기 전에 막는다.
+    const retired = path.basename(storage.lockFile(dir)) === storage.LOCK && !storage.isRetired(dir);
+    if (retired) storage.retire(dir);
+    return { cur, other, before, filesDigest, folderId: start.marker?.id, retired };
   }
 
   return { readLock, writeLock, requireOwner, claim };
 }
 
-module.exports = { createDeviceLock, fingerprint, sameLock };
+module.exports = { LOCK_STALE, createDeviceLock, fingerprint, sameLock };

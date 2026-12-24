@@ -36,13 +36,13 @@ async function fixture(t) {
   return { dir, backup, put, snapshot, lock: createDeviceLock({ id: 'me', name: '이 컴퓨터' }) };
 }
 
-test('새 연동은 새 이름의 잠금과 식별 파일만 만든다', async t => {
+test('새 연동은 새 이름의 잠금과 식별 파일을 쓰고 옛 이름의 자리는 막아 둔다', async t => {
   const { dir, lock } = await fixture(t);
   await lock.claim(dir);
   await storage.mark(dir);
   const names = await fs.readdir(dir);
   assert.ok(names.includes(newLock) && names.includes(newMarker));
-  assert.ok(!names.includes(oldLock) && !names.includes(oldMarker));
+  assert.ok(storage.isRetired(dir) && !names.includes(oldMarker));
   lock.requireOwner(dir);
   const { marker } = await storage.inspect(dir, { destination: true });
   assert.equal(marker.app, 'Jasoseorab');

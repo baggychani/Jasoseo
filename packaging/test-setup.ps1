@@ -187,6 +187,13 @@ $again = Install-Setup $Setup
 if ($again.version -ne $version -or @(Get-Json '/api/projects').name -notcontains $name) { throw '재설치 뒤 지원서 보존 실패' }
 '제거·재설치와 설정 및 지원서 보존 확인'
 
+# 새 버전에 문제가 있으면 직전 설치 파일로 되돌릴 수 있어야 한다. 되돌린 뒤 다시 올라와도 글이 남아야 한다.
+$back = Install-Setup $Previous '/UPDATE=0'
+if ($back.version -ne $env:LATEST.TrimStart('v') -or @(Get-Json '/api/projects').name -notcontains $name) { throw '직전 버전으로 되돌린 뒤 지원서 보존 실패' }
+$again = Install-Setup $Setup '/UPDATE=0'
+if ($again.version -ne $version -or @(Get-Json '/api/projects').name -notcontains $name) { throw '되돌렸다가 다시 올라온 뒤 지원서 보존 실패' }
+'직전 버전으로 되돌리기와 다시 올라오기 확인'
+
 # 오래 업데이트하지 않은 PC. 직접 받은 설치 파일을 그 위에 실행한다.
 if ($Oldest) {
   Uninstall-App

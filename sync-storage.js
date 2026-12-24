@@ -5,32 +5,71 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { ignoreDataFile } = require('./data-files');
+const { ignoreDataFile, newId, HELD } = require('./data-files');
 
 const FOLDER = '자소서데이터';
 const MARKER = 'jasoseorab.storage.json';
 const LOCK = 'jasoseorab.lock';
 const MARKERS = [MARKER, 'jasoseol.storage.json'];
 const LOCKS = [LOCK, 'jasoseol.lock'];
+// 1.4.0 이하는 jasoseol.lock만 보고, 없으면 아무도 쓰지 않는다고 여겨 저장한다. 그래서 새 이름으로 바꾼 뒤에도
+// 그 자리에 읽을 수 없는 표시를 남긴다. 옛 버전은 이 파일을 만나면 열기, 저장, 직접 인수, 새 연결을 모두 멈춘다.
+// id, held, at이 있으면 옛 버전이 사용 표시로 읽으므로 넣지 않는다. 1.4.0 이하를 쓰는 PC가 하나도 없을 때만 지울 수 있다.
+const OLD_LOCK = LOCKS[1];
+const RETIRED = JSON.stringify({
+  app: 'Jasoseorab', retired: true, use: LOCK,
+  message: '이 폴더는 자소서랍 새 버전에서 쓰고 있습니다. 1.4.0 이하에서는 글이 덮이지 않도록 열리지 않습니다. 이 컴퓨터에 최신 버전을 설치해 주세요. 이 파일은 지우지 마세요.',
+  download: 'https://github.com/baggychani/Jasoseo/releases/latest',
+}, null, 2);
+function isRetired(dir) {
+  const file = path.join(dir, OLD_LOCK);
+  if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+  try { const x = JSON.parse(fs.readFileSync(file, 'utf8')); return x?.app === 'Jasoseorab' && x.retired === true; }
+  catch (e) { if (e instanceof SyntaxError || e.code === 'ENOENT') return false; throw e; }
+}
+// expected: 바꿔도 되는 지금 내용. 없으면 파일이 없을 때만 만든다.
+function retire(dir, expected = null) {
+  const file = path.join(dir, OLD_LOCK), tmp = `${file}.${newId()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, RETIRED, { flag: 'wx', flush: true });
+    const same = expected ? fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() && fs.readFileSync(file).equals(expected)
+      : !fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!same) throw conflict();
+    renameHeld(tmp, file);
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+// 드라이브가 파일을 올리는 중이면 잠깐 바꿀 수 없다. 도중에 다른 요청이 끼어들면 안 되는 곳이라 멈춰서 기다린다.
+function renameHeld(from, to) {
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(from, to); }
+    catch (e) {
+      if (i >= 5 || !HELD.includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * (i + 1));
+    }
+  }
+}
+const liveLocks = dir => isRetired(dir) ? [LOCK] : LOCKS;
 const present = (dir, names) => names.map(name => path.join(dir, name)).find(file => fs.existsSync(file));
 const DIRS = ['projects', 'history', 'files', 'backups', 'trash'];
 const LISTS = ['materials.json', 'specs.json'];
 const ROOT_FILES = [...LISTS, 'settings.json'];
 const fail = message => Object.assign(new Error(message), { status: 409 });
-const conflict = () => Object.assign(fail('기기 사용 표시나 폴더 식별 정보가 겹치거나 올바르지 않습니다. 동기화가 끝난 후 다시 확인해 주세요.'), { syncConflict: true });
+const conflict = () => Object.assign(fail('기기 사용 표시나 폴더 식별 정보가 겹치거나 올바르지 않습니다. 동기화가 끝난 후 다시 확인해 주세요.'), { syncConflict: true, data: { syncConflict: true } });
 const metadataNames = [...MARKERS, ...LOCKS];
 
 // Drive의 " (1)"이나 동기화 서비스가 붙인 기기 이름도 별개의 사용 표시일 수 있다.
-function checkCopies(dir) {
+function controlFiles(dir) {
   let names;
   try { names = fs.readdirSync(dir); }
-  catch (e) { if (e.code === 'ENOENT') return; throw e; }
-  for (const name of names) {
-    if (metadataNames.includes(name)) continue;
+  catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  return names.filter(name => {
     const lower = name.toLowerCase();
-    if (LOCKS.some(lock => lower.startsWith(lock.slice(0, -5))) &&
-        (lower.endsWith('.lock') || lower.endsWith('.json') && lower.includes('storage'))) throw conflict();
-  }
+    return metadataNames.includes(name) || LOCKS.some(lock => lower.startsWith(lock.slice(0, -5))) &&
+      (lower.endsWith('.lock') || lower.endsWith('.json') && lower.includes('storage'));
+  });
+}
+function checkCopies(dir) {
+  if (controlFiles(dir).some(name => !metadataNames.includes(name))) throw conflict();
 }
 
 // 동기화가 덜 끝났을 때 두 이름이 함께 보일 수 있다. 어느 쪽에도 임의로 우선권을 주지 않는다.
@@ -57,7 +96,8 @@ function parseMarker(bytes) {
 function metadata(dir) {
   checkCopies(dir);
   const markerFile = singleFile(dir, MARKERS);
-  const lockFile = singleFile(dir, LOCKS);
+  const locks = liveLocks(dir), lockFile = singleFile(dir, locks);
+  if (!lockFile && locks !== LOCKS) throw conflict(); // 새 사용 표시가 아직 내려오지 않았다
   const bytes = markerFile && fs.readFileSync(markerFile);
   return { markerFile, lockFile, bytes, marker: bytes && parseMarker(bytes) };
 }
@@ -126,6 +166,7 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
   if (!info && allowMissing) return { root, summary, entries: [], revision: 'missing' };
   if (!info?.isDirectory()) throw fail('데이터 폴더를 확인할 수 없습니다.');
   checkCopies(root);
+  const locks = liveLocks(root);
   let marker, hasLock = false;
   const entries = [];
   async function walk(rel) {
@@ -138,7 +179,9 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
       if (!s.isDirectory() && !s.isFile()) throw fail(`연결된 경로나 특수 파일이 있어 복사를 중단했습니다. ${key}`);
       if (s.isFile() && ignoreDataFile(key)) continue;
       if (!rel && LOCKS.includes(name)) {
-        if (hasLock || !s.isFile()) throw conflict();
+        if (!s.isFile()) throw conflict();
+        if (!locks.includes(name)) continue;
+        if (hasLock) throw conflict();
         hasLock = true;
         continue;
       }
@@ -348,6 +391,6 @@ async function publish(source, target, checkOwner, commit) {
 }
 
 module.exports = {
-  LOCK, MARKER, LOCKS, MARKERS, lockFile, markerFile, metadata, checkCopies, createMetadata, conflict,
+  LOCK, MARKER, LOCKS, MARKERS, OLD_LOCK, liveLocks, isRetired, retire, lockFile, markerFile, metadata, controlFiles, checkCopies, createMetadata, conflict,
   targetPath, resolveTarget, inspect, attachmentHashes, attachmentHash, mark, copySnapshot, mirror, publish, hash,
 };

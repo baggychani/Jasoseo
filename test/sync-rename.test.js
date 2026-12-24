@@ -126,8 +126,13 @@ function interrupt(s, oldName) {
     const [dir, localDir, backupsDir, stopAt] = process.argv.slice(1);
     const sync = createDeviceSync({ machineId: 'me', connected: true, currentDir: () => dir,
       localDir, backupsDir, commitDir() {}, log() {} });
-    const unlink = fs.unlinkSync;
-    fs.unlinkSync = file => { if (file === stopAt) process.exit(73); unlink(file); };
+    const { unlinkSync, renameSync } = fs;
+    fs.unlinkSync = file => { if (file === stopAt) process.exit(73); unlinkSync(file); };
+    // 옛 잠금은 지우지 않고 옛 버전을 막는 표시로 바꾼다. 평소의 사용 표시 갱신은 그대로 둔다.
+    fs.renameSync = (from, to) => {
+      if (to === stopAt && fs.readFileSync(from, 'utf8').includes('"retired"')) process.exit(73);
+      renameSync(from, to);
+    };
     sync.withData(true, async () => {}).then(() => sync.drain());
   `;
   const result = spawnSync(process.execPath, ['-e', code, s.drive, s.localDir, s.backupsDir, s.file(oldName)],
@@ -145,7 +150,7 @@ test('각 전환 단계의 강제 종료 뒤 이 기기가 만든 중복만 자�
     await next.sync.drain();
     assert.deepEqual(s.get(newMarker), newId);
     assert.equal(s.get(newLock).held, false);
-    assert.ok(!fs.existsSync(s.file(oldLock)) && !fs.existsSync(s.file(oldMarker)));
+    assert.ok(storage.isRetired(s.drive) && !fs.existsSync(s.file(oldMarker)));
     s.checkData();
     s.checkData(s.localDir);
   }
@@ -203,19 +208,21 @@ test('로컬 사본 확인 후 관리 파일만 바꾸고 다음 기기가 자�
   assert.equal(s.get(oldLock).held, true);
   const before = await fingerprint(s.drive), digest = await storage.attachmentHashes(s.drive);
   await s.sync.drain();
-  for (const name of [oldMarker, oldLock]) assert.equal(fs.existsSync(s.file(name)), false);
+  assert.ok(storage.isRetired(s.drive) && !fs.existsSync(s.file(oldMarker)));
   s.checkData();
   s.checkData(s.localDir);
   assert.deepEqual(s.get(newMarker), newId);
   assert.equal(s.get(newLock).held, false);
   assert.equal(s.get(newLock).hash, before);
   assert.equal(s.get(newLock).filesDigest, digest.filesDigest);
-  const [backup] = fs.readdirSync(s.backupsDir);
+  const saved = fs.readdirSync(s.backupsDir).sort(), [backup, full] = saved;
   assert.match(backup, /^before-sync-rename-/);
+  assert.match(full, /^before-sync-upgrade-/);
+  s.checkData(path.join(s.backupsDir, full));
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(s.backupsDir, backup, 'folder.json'))), oldId);
   await s.open();
   await s.sync.drain();
-  assert.deepEqual(fs.readdirSync(s.backupsDir), [backup]);
+  assert.deepEqual(fs.readdirSync(s.backupsDir).sort(), saved);
   const second = createDeviceLock({ id: 'second', name: '다른 컴퓨터' });
   assert.equal((await second.claim(s.drive)).cur, before);
   await assert.rejects(s.open(), e => e.data.sync.state === 'busy');
@@ -234,7 +241,7 @@ test('이름이 일부만 바뀐 폴더도 같은 식별자로 전환을 마친�
     await s.sync.drain();
     assert.deepEqual(s.get(newMarker), newId);
     assert.equal(s.get(newLock).held, false);
-    assert.ok(!fs.existsSync(s.file(oldLock)) && !fs.existsSync(s.file(oldMarker)));
+    assert.ok(storage.isRetired(s.drive) && !fs.existsSync(s.file(oldMarker)));
     s.checkData();
   }
 });
@@ -242,15 +249,16 @@ test('이름이 일부만 바뀐 폴더도 같은 식별자로 전환을 마친�
 test('잠금 전환이 막히면 이전 식별 파일을 돌려놓고 다음 정상 종료에 다시 시도한다', async t => {
   const s = fixture(t);
   await s.open();
-  const unlink = fs.unlinkSync;
-  const mock = t.mock.method(fs, 'unlinkSync', file => {
-    if (file === s.file(oldLock)) throw Object.assign(new Error('잠시 사용 중'), { code: 'EBUSY' });
-    return unlink(file);
+  const rename = fs.renameSync;
+  const mock = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === s.file(oldLock) && fs.readFileSync(from, 'utf8').includes('"retired"')) throw Object.assign(new Error('잠시 사용 중'), { code: 'EBUSY' });
+    return rename(from, to);
   });
   try { await s.sync.drain(); } finally { mock.mock.restore(); }
   assert.deepEqual(s.get(oldMarker), oldId);
   assert.equal(s.get(oldLock).held, false);
   assert.ok(!fs.existsSync(s.file(newMarker)) && !fs.existsSync(s.file(newLock)));
+  assert.ok(!fs.readdirSync(s.backupsDir).some(name => name.startsWith('before-sync-upgrade-')));
   s.checkData();
   await s.open();
   await s.sync.drain();

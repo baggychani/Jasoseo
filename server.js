@@ -131,6 +131,8 @@ async function syncApi(req, res, parts, m) {
   if (r === 'connect') return send(res, 200, await sync.connect(body));
   if (r === 'disconnect') return send(res, 200, await sync.disconnect(body.useLocal === true, body.empty === true));
   if (r === 'takeover') return send(res, 200, await sync.takeover());
+  if (r === 'conflict') return send(res, 200, await sync.conflictFiles(body.path));
+  if (r === 'repair') return send(res, 200, await sync.repairConflict(body.path, body.token));
   if (r === 'release') { sync.releaseSoon(); return send(res, 200, { ok: true }); }
   if (r === 'active') return send(res, 200, sync.active());
   if (r === 'open-folder') { await openFolder(stores.root); return send(res, 200, { ok: true }); }
