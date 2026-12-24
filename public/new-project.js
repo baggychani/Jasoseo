@@ -91,7 +91,7 @@ const renderNewProject = (() => {
   function markup() {
     return `<form data-form="new-project" class="np" novalidate>
       <header class="np-bar">
-        <h1><img class="logo" alt="" src="/icon.svg">새 지원서</h1>
+        <h1>${LOGO}새 지원서</h1>
         <nav aria-label="새 지원서 단계">${steps.map((name, i) =>
           `<button type="button" data-step="${i}"><span class="np-number">${i + 1}</span>${name}</button>`).join('')}
         </nav>

@@ -28,6 +28,6 @@ test('바로가기, 설치 파일, 창이 같은 아이콘 파일을 쓴다', ()
   const names = ['window-icon.ps1', 'install.ps1', 'packaging/jasoseol.iss']
     .flatMap(file => String(read(file)).match(/public\\app[\w-]*\.ico/g));
   assert.equal(new Set(names).size, 1);
-  // app.ico는 옛 바로가기가 가리키므로 지우지 않는다. 그림은 같아야 한다.
-  assert.deepEqual(read(names[0].replace('\\', '/')), read('public/app.ico'));
+  // app.ico와 app-2.ico는 옛 바로가기가 가리키므로 지우지 않는다. 그림은 같아야 한다.
+  for (const old of ['public/app.ico', 'public/app-2.ico']) assert.deepEqual(read(names[0].replace('\\', '/')), read(old));
 });

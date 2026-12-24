@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$Previous, [Parameter(Mandatory)][string]$Setup)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-if ($env:GITHUB_ACTIONS -ne 'true') { throw 'GitHub Actions에서만 실행합니다. 이 PC의 자소설을 덮어쓰지 않도록 멈췄습니다.' }
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'GitHub Actions에서만 실행합니다. 이 PC의 자소서랍을 덮어쓰지 않도록 멈췄습니다.' }
 $url = 'http://127.0.0.1:4321'
 $text = [IO.File]::ReadAllText("$PSScriptRoot\..\public\app.js")
 $version = [regex]::Match($text, "APP_VERSION = '(\d+\.\d+\.\d+)'").Groups[1].Value
@@ -27,8 +27,26 @@ function Wait-Server {
     try { return Get-Json '/api/ping' } catch { Start-Sleep -Seconds 1 }
   }
   Get-Content "$env:LOCALAPPDATA\Programs\Jasoseol\logs\*" -ErrorAction SilentlyContinue | Out-Host
-  throw "설치했지만 자소설이 켜지지 않습니다: $File"
+  throw "설치했지만 자소서랍이 켜지지 않습니다: $File"
 }
+
+Add-Type -Namespace Jaso -Name Window -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
+'@
+function Get-Title { [regex]::Match([IO.File]::ReadAllText("$app\public\index.html"), '<title>(.*?)</title>').Groups[1].Value }
+function Wait-Window($Count, $Title = (Get-Title)) {
+  foreach ($i in 1..60) {
+    $found = 0
+    $handle = [IntPtr]::Zero
+    while (($handle = [Jaso.Window]::FindWindowEx([IntPtr]::Zero, $handle, 'Chrome_WidgetWin_1', $Title)) -ne [IntPtr]::Zero) { $found++ }
+    if ($found -ge $Count) { break }
+    Start-Sleep -Milliseconds 500
+  }
+  if ($found -ne $Count) { throw "$Title 창이 $($found)개입니다 (기대: $($Count)개)" }
+}
+$app = "$env:LOCALAPPDATA\Programs\Jasoseol"
+function Open-App { Start-Process "$env:SystemRoot\System32\wscript.exe" -ArgumentList "`"$app\hidden.vbs`" launch.ps1" }
 
 $old = Install-Setup $Previous
 "이전 버전 $($old.version) 실행 확인"
@@ -37,6 +55,11 @@ $body = [Text.Encoding]::UTF8.GetBytes((@{ name = $name } | ConvertTo-Json))
 $null = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$url/api/projects" -ContentType 'application/json' -Body $body
 if (@(Get-Json '/api/projects').name -notcontains $name) { throw '이전 버전에 지원서를 만들지 못했습니다.' }
 
+# 옛 버전의 창을 열어 둔 채 업데이트한다. 옛 창의 제목은 새로고침할 때까지 그대로다.
+$oldTitle = Get-Title
+Open-App
+Wait-Window 1 $oldTitle
+Start-Sleep -Seconds 4
 if ($old.version -ne $env:LATEST.TrimStart('v')) { throw '직전 정식 버전과 설치본이 다릅니다.' }
 $expected = (Get-FileHash $Setup).Hash.ToLowerInvariant()
 & node "$PSScriptRoot\apply-candidate.js" $Setup $expected
@@ -49,23 +72,24 @@ if (@(Get-Json '/api/projects').name -notcontains $name) { throw '업데이트�
 if (@(Get-Json '/changes.json')[0].version -ne $version) { throw '새로워진 점이 설치 파일에 없습니다.' }
 "새 버전 $($new.version) 실행과 글 보존 확인"
 
-# 창: 바로가기를 두 번 눌러도 하나만 열리고, 직접 설치한 직후에는 옛 화면 대신 새 창이 열려야 한다.
-Add-Type -Namespace Jaso -Name Window -MemberDefinition @'
-[DllImport("user32.dll", CharSet = CharSet.Unicode)]
-public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
-'@
-function Wait-Window($Count) {
-  foreach ($i in 1..60) {
-    $found = 0
-    $handle = [IntPtr]::Zero
-    while (($handle = [Jaso.Window]::FindWindowEx([IntPtr]::Zero, $handle, 'Chrome_WidgetWin_1', '자소설')) -ne [IntPtr]::Zero) { $found++ }
-    if ($found -ge $Count) { break }
-    Start-Sleep -Milliseconds 500
-  }
-  if ($found -ne $Count) { throw "자소설 창이 $($found)개입니다 (기대: $($Count)개)" }
+# 업데이트 전부터 열려 있던 창을 새 버전도 알아보고 앞으로 가져와야 한다.
+Open-App
+Start-Sleep -Seconds 6
+Wait-Window 1 $oldTitle
+if ($oldTitle -ne (Get-Title)) { Wait-Window 0 }
+Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 2
+'업데이트 전에 열어 둔 창 알아보기 확인'
+
+# 옛 이름의 바로가기가 남으면 바탕화면에 두 개가 보이고 로그인할 때 감시자가 두 번 켜진다.
+foreach ($folder in @{ Desktop = ''; Programs = ''; Startup = ' 서버' }.GetEnumerator()) {
+  $dir = [Environment]::GetFolderPath($folder.Key)
+  if (!(Test-Path -LiteralPath "$dir\자소서랍$($folder.Value).lnk")) { throw "새 이름의 바로가기가 없습니다: $dir" }
+  if (Test-Path -LiteralPath "$dir\자소설$($folder.Value).lnk") { throw "옛 이름의 바로가기가 남았습니다: $dir" }
 }
-$app = "$env:LOCALAPPDATA\Programs\Jasoseol"
-function Open-App { Start-Process "$env:SystemRoot\System32\wscript.exe" -ArgumentList "`"$app\hidden.vbs`" launch.ps1" }
+'새 이름의 바로가기 확인'
+
+# 창: 바로가기를 두 번 눌러도 하나만 열리고, 직접 설치한 직후에는 옛 화면 대신 새 창이 열려야 한다.
 Open-App
 Wait-Window 1
 Start-Sleep -Seconds 4 # 첫 실행이 아이콘을 지정하고 끝날 때까지

@@ -1,4 +1,4 @@
-# 자소설 — PDF 첫 페이지를 JPG 미리보기로 (Windows에 들어 있는 PDF 렌더러 Windows.Data.Pdf 사용, 설치할 것 없음)
+# 자소서랍 — PDF 첫 페이지를 JPG 미리보기로 (Windows에 들어 있는 PDF 렌더러 Windows.Data.Pdf 사용, 설치할 것 없음)
 # 사용: powershell -File thumbs.ps1 <jobs.json>   jobs.json = [{ "src": "원본.pdf", "dst": "미리보기.jpg" }, ...]
 # server.js가 창 없이(windowsHide) 부름. 한 번에 여러 개를 처리해서 PowerShell을 매번 새로 띄우지 않음
 param([string]$jobs, [int]$width = 520)

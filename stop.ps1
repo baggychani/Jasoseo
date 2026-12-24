@@ -1,4 +1,4 @@
-﻿# 자소설 종료. 포트 및 PID 파일은 후보를 찾는 데만 사용한다.
+﻿# 자소서랍 종료. 포트 및 PID 파일은 후보를 찾는 데만 사용한다.
 param([switch]$ForInstall)
 
 $ErrorActionPreference = 'Stop'
@@ -24,11 +24,11 @@ function Test-JasoseolCommand($Entry, $Root, $Watcher) {
 function Get-JasoseolHandle($Entry) {
   if (!$Entry.CreationDate -or $Entry.ProcessId -eq $PID -or
       $Entry.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) {
-    throw '현재 세션의 자소설 프로세스인지 확인할 수 없습니다.'
+    throw '현재 세션의 자소서랍 프로세스인지 확인할 수 없습니다.'
   }
   $owner = Invoke-CimMethod -InputObject $Entry -MethodName GetOwnerSid
   if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
-    throw '현재 사용자의 자소설 프로세스인지 확인할 수 없습니다.'
+    throw '현재 사용자의 자소서랍 프로세스인지 확인할 수 없습니다.'
   }
   # 조회 중 PID가 재사용됐으면 중단한다. 이후에는 PID 대신 이 핸들로 종료한다.
   $live = Get-Process -Id $Entry.ProcessId
@@ -72,8 +72,8 @@ if ($ForInstall) {
 foreach ($target in (@($watch) + $servers)) {
   if (!$target -or $target.HasExited) { continue }
   Stop-Process -InputObject $target -Force
-  if (!$target.WaitForExit(5000)) { throw '자소설 종료를 확인하지 못했습니다.' }
+  if (!$target.WaitForExit(5000)) { throw '자소서랍 종료를 확인하지 못했습니다.' }
 }
 if (Get-JasoseolListener) { throw $busy }
-if ($watch) { Write-Output '자소설 서버와 감시자를 종료했습니다.' }
-elseif (!$ForInstall) { Write-Output '이 설치본에서 실행 중인 자소설 서버가 없습니다.' }
+if ($watch) { Write-Output '자소서랍 서버와 감시자를 종료했습니다.' }
+elseif (!$ForInstall) { Write-Output '이 설치본에서 실행 중인 자소서랍 서버가 없습니다.' }

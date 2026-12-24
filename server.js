@@ -1,4 +1,4 @@
-// 자소설 — 자기소개서 작성 도구 (로컬 서버, 의존성 없음)
+// 자소서랍 — 자기소개서 작성 도구 (로컬 서버, 의존성 없음)
 // 실행: node server.js  →  http://localhost:4321
 'use strict';
 
@@ -377,7 +377,7 @@ async function api(req, res, pathname, query) {
 // 로그인 정보는 OneDrive 등으로 백업되지 않는 이 컴퓨터 전용 폴더에 둔다(미리보기 캐시와 같은 곳).
 const GPT_DIR = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jasoseol') : path.dirname(CONFIG_FILE);
 fs.mkdirSync(GPT_DIR, { recursive: true });
-const GPT = createChatGPT({ dir: GPT_DIR, legacyDir: path.dirname(CONFIG_FILE), appName: '자소설', log });
+const GPT = createChatGPT({ dir: GPT_DIR, legacyDir: path.dirname(CONFIG_FILE), appName: '자소서랍', log });
 const { extractSpec } = require('./spec-extract');
 
 async function aiApi(req, res, parts, m) {
@@ -424,7 +424,7 @@ async function aiApi(req, res, parts, m) {
   res.end();
 }
 
-const callbackPage = ({ ok, message }) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>자소설 · ChatGPT</title>
+const callbackPage = ({ ok, message }) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>자소서랍 · ChatGPT</title>
 <style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:"Pretendard Variable",-apple-system,"Segoe UI","Malgun Gothic",sans-serif;background:Canvas;color:CanvasText}
 main{text-align:center;padding:24px}h1{font-size:20px;margin:0 0 8px}p{margin:0;color:GrayText;font-size:14px}</style></head>
 <body><main><h1>${message.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}</h1><p id="p">${ok ? '이 창은 닫아도 돼요.' : '이 창을 닫고 앱에서 다시 시작해 주세요.'}</p><p><a href="/" id="back" hidden>앱으로 돌아가기</a></p></main>
@@ -472,7 +472,7 @@ function restartForUpdate(release) {
   setTimeout(() => server.closeAllConnections(), 10000).unref();
 }
 
-// 개발판과 시험 서버(PORT를 정한 경우)는 자소설 창의 아이콘을 건드리지 않는다.
+// 개발판과 시험 서버(PORT를 정한 경우)는 자소서랍 창의 아이콘을 건드리지 않는다.
 const windowIcon = process.platform === 'win32' && !process.env.PORT ? createWindowIcon({ log }) : null;
 
 const server = http.createServer(async (req, res) => {
@@ -543,7 +543,7 @@ server.once('close', sync.dispose);
 (sync.connected ? Promise.resolve(fs.existsSync(stores.root)) : ensureDirs())
   .then((ok) => {
     server.listen(PORT, '127.0.0.1', () => {
-      log(`자소설 실행 중 → http://localhost:${PORT}`);
+      log(`자소서랍 실행 중 → http://localhost:${PORT}`);
       updater?.start(process.env.JASOSEOL_UPDATE_DELAY === '1');
       setTimeout(() => { expireTrash(); attachments.pregenThumbs().catch(() => {}).then(cleanThumbs); }, 3000);
       const { on, provider, me } = sync.info();

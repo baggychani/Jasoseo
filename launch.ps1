@@ -1,4 +1,4 @@
-﻿# 자소설 실행기 (DailyHindi의 launch.ps1 방식)
+﻿# 자소서랍 실행기 (DailyHindi의 launch.ps1 방식)
 # 서버가 떠 있는지 확인 → 없으면 감시자(keep-alive.ps1)를 숨겨서 띄움 → 응답하면 앱 창 열기
 # -NewWindow: 설치를 마친 직후. 열려 있던 창은 옛 버전 화면이므로 앞으로 가져오지 않고 새 창을 연다.
 param([switch]$NewWindow)
@@ -17,12 +17,12 @@ function Test-Up {
 
 function Show-LaunchError($message) {
   Add-Type -AssemblyName PresentationFramework
-  [System.Windows.MessageBox]::Show($message, '자소설') | Out-Null
+  [System.Windows.MessageBox]::Show($message, '자소서랍') | Out-Null
 }
 
 if (-not (Test-Up)) {
   if (-not (Test-Path -LiteralPath (Join-Path $root 'runtime\node.exe')) -and -not (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue)) {
-    Show-LaunchError '자소설을 시작하려면 Node.js가 필요합니다. https://nodejs.org 에서 설치해 주세요.'
+    Show-LaunchError '자소서랍을 시작하려면 Node.js가 필요합니다. https://nodejs.org 에서 설치해 주세요.'
     exit 1
   }
   # 감시자를 띄움 (이미 돌고 있으면 스스로 빠짐). 감시자가 서버를 켜고, 꺼지면 다시 켬.

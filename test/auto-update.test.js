@@ -76,7 +76,7 @@ test('창을 열면 바로 확인하되 자주 묻지 않고, 다른 창이 없�
   await settle();
   assert.equal(calls, 2);
   assert.equal(updater.presence('b').pending, 'v3');
-  assert.match(updater.apply('b'), /다른 자소설 창/);
+  assert.match(updater.apply('b'), /다른 자소서랍 창/);
   updater.presence('a', true);
   assert.equal(updater.apply('b'), null);
   assert.match(updater.apply('b'), /준비/);

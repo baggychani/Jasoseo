@@ -11,7 +11,7 @@ const { pipeline } = require('node:stream/promises');
 
 const ROOTS = new Set(['projects', 'history', 'backups', 'files', 'trash', 'materials.json', 'specs.json', 'settings.json']);
 const RESTORE = Buffer.from([
-  '\uFEFF자소설 전체 백업 복구 안내',
+  '\uFEFF자소서랍 전체 백업 복구 안내',
   '',
   '1. ZIP을 새 폴더에 풀고 data 안의 지원서, 수정 기록과 첨부파일을 확인합니다.',
   '2. 다른 기기와 작업 중인 창을 모두 닫고, 기기 연동 중이면 앱에서 먼저 연동을 끊습니다.',

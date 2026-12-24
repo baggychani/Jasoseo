@@ -42,8 +42,6 @@ const { renderHome, renderNav, HomeUndo } = (() => {
   const updateButton = compact => `<button id="update-notice" class="btn primary upd-notice ${compact ? 'compact' : ''}" data-act="update-open"
     title="${esc(S.updateNotice || '')}" ${S.updateNotice ? '' : 'hidden'}>${compact ? '업데이트' : esc(S.updateNotice || '')}</button>`;
 
-  const LOGO = '<img class="logo" alt="" src="/icon.svg" srcset="/logo.png 2x" draggable="false">';
-
   function renderNav() {
     if (S.prefs.navHidden) {
       $('#nav').innerHTML = `
@@ -58,7 +56,7 @@ const { renderHome, renderNav, HomeUndo } = (() => {
     const ps = sortProjects(S.projects);
     $('#nav').innerHTML = `
       <div class="brand-row">
-        <a class="brand" href="#/">${LOGO}<span class="bn">자소설</span></a>
+        <a class="brand" href="#/">${LOGO}<span class="bn">자소서랍</span></a>
         <button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 접기 (Ctrl+B)" aria-label="메뉴 접기">${toolIcon('foldLeft')}</button>
       </div>
       <nav class="nav-links">${navLinks(false)}</nav>

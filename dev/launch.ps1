@@ -1,8 +1,8 @@
-﻿# 자소설 개발판 실행기. 창이 열려 있는 동안만 서버를 켜 두고, 켤 때마다 지금 코드로 새로 시작한다.
+﻿# 자소서랍 개발판 실행기. 창이 열려 있는 동안만 서버를 켜 두고, 켤 때마다 지금 코드로 새로 시작한다.
 # 바탕화면 아이콘: wscript.exe hidden.vbs dev\launch.ps1
 $root = Split-Path -Parent $PSScriptRoot
 $url = 'http://127.0.0.1:4331/'
-$title = '자소설 개발판'
+$title = '자소서랍 개발판'
 $script = Join-Path $PSScriptRoot 'server.js'
 $dataDir = Join-Path $root 'data-dev'
 $logDir = Join-Path $dataDir 'logs'

@@ -1,6 +1,6 @@
 ﻿# 설치 파일 만들기: packaging\build.ps1 → dist\Jasoseol-Setup.exe
 # Inno Setup 6과 Node.js가 필요하다. 커밋된 파일만 담으므로 개인 글과 설정은 들어가지 않는다.
-# -TestRoot: 실제 자소설과 겹치지 않는 시험용(별도 폴더·포트·바로가기)을 만든다.
+# -TestRoot: 실제 자소서랍과 겹치지 않는 시험용(별도 폴더·포트·바로가기)을 만든다.
 param([string]$TestRoot, [string]$TestVersion, [int]$TestPort = 4398)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -42,7 +42,7 @@ try {
         Replace('https://api.github.com/', "http://127.0.0.1:$($TestPort - 1)/").Replace('https://github.com/baggychani/Jasoseo/releases/', "http://127.0.0.1:$($TestPort - 1)/")
       if ($file.Name -eq 'launch.ps1') { $text = $text -replace '(?m)^\s*\[System\.Windows\.MessageBox\]::Show.*$', '  [IO.File]::AppendAllText("$logDir\error.txt", $message)' -replace '(?m)^if \(\$browser\).*$', '[IO.File]::AppendAllText("$logDir\opened.txt", $url)' -replace '(?m)^else \{ Start-Process.*$', '' }
       if ($file.Name -eq 'prepare.ps1') {
-        # 시험용은 이 PC에서 실제로 쓰는 자소설을 찾거나 끄지 못하게 시험 폴더 안만 본다.
+        # 시험용은 이 PC에서 실제로 쓰는 자소서랍을 찾거나 끄지 못하게 시험 폴더 안만 본다.
         $guard = 'if (!$Root -or '
         if (!$text.Contains($guard)) { throw '시험용 격리를 적용하지 못했습니다.' }
         $text = $text.Replace($guard, "if (!`$Root -or !`$Root.StartsWith('$TestRoot\') -or ")

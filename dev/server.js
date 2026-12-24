@@ -1,4 +1,4 @@
-// 자소설 개발판: 이 폴더의 코드를 배포본과 따로 켠다. 바탕화면 "자소설 개발판" → dev/launch.ps1 → 여기.
+// 자소서랍 개발판: 이 폴더의 코드를 배포본과 따로 켠다. 바탕화면 "자소서랍 개발판" → dev/launch.ps1 → 여기.
 // 개발판은 정식판의 자료와 동기화 잠금을 건드리지 않는 전용 저장소를 쓴다.
 'use strict';
 
@@ -33,13 +33,13 @@ http.createServer = handler => createServer((req, res) => {
   // 창 제목이 같으면 배포본과 개발판이 서로의 창을 자기 것으로 안다.
   if (pathname === '/' || pathname === '/index.html') {
     const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8')
-      .replace(/<title>.*?<\/title>/, '<title>자소설 개발판</title>')
+      .replace(/<title>.*?<\/title>/, '<title>자소서랍 개발판</title>')
       .replace(/<link rel="icon"[^>]*>/, '<link rel="icon" href="/dev-icon.png" type="image/png">');
     return send(200, 'text/html; charset=utf-8', html);
   }
   if (pathname === '/dev-icon.png') return send(200, 'image/png', icon);
   if (/^\/+api\/+sync\/+(?:pick|preview|connect|disconnect)(?:\/|$)/.test(pathname)) {
-    return send(409, 'application/json; charset=utf-8', JSON.stringify({ error: '개발판에서는 연동을 바꿀 수 없어요. 자소설에서 바꿔 주세요.' }));
+    return send(409, 'application/json; charset=utf-8', JSON.stringify({ error: '개발판에서는 연동을 바꿀 수 없어요. 자소서랍에서 바꿔 주세요.' }));
   }
   return handler(req, res);
 });

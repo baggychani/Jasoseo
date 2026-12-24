@@ -118,7 +118,7 @@ function createUpdater({ store, log, restart, latest = latestTag, now = Date.now
     if (busy || !pending) return '업데이트를 준비하는 중이에요. 잠시 뒤 다시 눌러 주세요.';
     if (tag && tag !== pending.tag) return '업데이트 버전이 바뀌었습니다. 다시 확인해 주세요.';
     if ([...windows.keys()].some(other => other !== id && (!ticket || ready.get(other)?.ticket !== ticket ||
-        now() - ready.get(other).time > 15000))) return '다른 자소설 창의 저장을 기다리고 있어요.';
+        now() - ready.get(other).time > 15000))) return '다른 자소서랍 창의 저장을 기다리고 있어요.';
     busy = true;
     restart(pending);
     return null;

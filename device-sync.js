@@ -266,7 +266,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     const { here, there, target, preview } = await previewSync(body.path);
     const fromDrive = body.use === 'there';
     if (preview !== body.preview) throw httpError(409, '미리보기 후 데이터가 변경됐습니다. 폴더를 다시 확인해 주세요.');
-    if (fromDrive && !there.summary.hasData) throw httpError(409, '선택한 폴더에 가져올 자소설 데이터가 없습니다.');
+    if (fromDrive && !there.summary.hasData) throw httpError(409, '선택한 폴더에 가져올 자소서랍 데이터가 없습니다.');
     if (!fromDrive && there.summary.hasData && body.overwrite !== true) throw httpError(409, '폴더에 기존 자료가 있어 덮어쓰기 확인이 필요합니다.');
     if (there.revision === 'missing') await fsp.mkdir(target);
     const lock = await claim(target, false, known);

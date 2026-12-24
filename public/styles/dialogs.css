@@ -129,7 +129,25 @@ del { background: var(--del); text-decoration: line-through; text-decoration-col
 /* 업데이트 창: 기기 연동 가림막보다 위 */
 .upd-wall { z-index: 90; }
 .upd-wall .sywall-card:focus { outline: 0; }
-.upd-icon { display: block; width: 48px; height: 48px; margin: 0 auto 14px; }
+/* 서랍장, 노란 종이, 흰 종이, 앞판을 겹친다. 종이는 앞판 뒤에서 뛴다. */
+.upd-icon { display: grid; isolation: isolate; width: 48px; height: 48px; margin: 0 auto 14px; background: url("/logo-base.png") center / contain; }
+.upd-icon i { grid-area: 1 / 1; background: url("/logo-front.png") center / contain; }
+.upd-icon i:last-child { z-index: 1; }
+.upd-icon i:nth-child(1) { background-image: url("/logo-yellow.png"); }
+.upd-icon i:nth-child(2) { background-image: url("/logo-cream.png"); }
+@media (prefers-reduced-motion: no-preference) {
+  /* 진행 중에만 두 장이 한 박자씩 번갈아 뛴다. */
+  .upd-wall:has(.sy-live) .upd-icon i:not(:last-child) { animation: upd-hop 1.55s ease-in-out infinite; }
+  .upd-wall:has(.sy-live) .upd-icon i:nth-child(2) { animation-delay: .24s; }
+  @keyframes upd-hop {
+    0%, 42%, 100% { transform: none; }
+    16% { transform: translateY(-5px); }
+    31% { transform: translateY(1px); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .upd-wall .sy-live i { animation: none; }
+}
 .upd-notice { width: 100%; margin-top: 8px; justify-content: center; }
 .upd-notice.compact { width: 50px; margin: auto 0 8px; padding: 6px 0; font-size: 11px; }
 .nav-rail .upd-notice.compact:not([hidden]) + .save-ind { margin-top: 0; }

@@ -35,7 +35,7 @@ const SpecExtract = (() => {
 
   function open(spec, files, preferred) {
     if (spec !== curSpec() || $('#modal-root').children.length) return;
-    if (S.serverRevision < 6) return toast('증빙 자동 입력은 자소설 서버를 다시 시작한 뒤 사용할 수 있어요.');
+    if (S.serverRevision < 6) return toast('증빙 자동 입력은 자소서랍 서버를 다시 시작한 뒤 사용할 수 있어요.');
     const sources = files.filter(supported);
     if (!sources.length) return;
     openModal('<spec-extract class="extract-panel"></spec-extract>', { wide: true, backdropClose: false });
