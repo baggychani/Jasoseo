@@ -20,19 +20,31 @@ const WhatsNew = (() => {
     return (await res.json()).filter(c => !newer(c.version, APP_VERSION));
   }
 
-  const section = c => `<h4 class="wn-ver">${esc(c.version)}</h4>
-    <ul class="wn-list">${c.items.map(i => `<li><b>${esc(i.title)}</b><span>${esc(i.text)}</span></li>`).join('')}</ul>`;
+  const items = c => c.items.map(i => `<li><b>${esc(i.title)}</b><span>${esc(i.text)}</span></li>`).join('');
 
   function open(list, fresh) {
-    const old = list.filter(c => !fresh.includes(c));
+    if (!list.length) return toast('표시할 변경 내역이 없습니다.');
+    const versions = new Map(list.map(c => [c.version, c]));
+    const recent = new Set(fresh);
+    const options = list.map(c => {
+      const suffix = c.version === APP_VERSION ? ' (현재)' : recent.has(c) ? ' (새 소식)' : '';
+      return opt(c.version, c.version + suffix, list[0].version);
+    });
     openModal(`
       <div class="wn-top">
         <button class="wn-kongi" type="button" data-act="play-kongi" aria-label="콩이와 놀기"><jaso-kongi scene="mirror" aria-hidden="true"></jaso-kongi></button>
         <h3>자소서랍이 새로워졌어요</h3>
       </div>
-      ${fresh.map(section).join('')}
-      ${old.length ? `<details class="wn-old"><summary>지난 버전에서 바뀐 점</summary>${old.map(section).join('')}</details>` : ''}
+      <label class="wn-picker">버전별 변경 내역
+        <select id="wn-version" aria-controls="wn-items">${options.join('')}</select>
+      </label>
+      <ul class="wn-list" id="wn-items" aria-live="polite">${items(list[0])}</ul>
       <div class="modal-foot"><span class="grow"></span><button class="btn primary" data-act="modal-close">확인</button></div>`);
+    // 버전을 바꿔도 창과 콩이, 선택 칸의 포커스는 유지한다.
+    $('#wn-version').addEventListener('change', e => {
+      const selected = versions.get(e.target.value);
+      if (selected) $('#wn-items').innerHTML = items(selected);
+    });
   }
 
   // 업데이트한 뒤 처음 열었을 때 한 번만 띄운다. 처음 설치한 사람에게는 띄우지 않는다.

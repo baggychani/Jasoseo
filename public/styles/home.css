@@ -51,8 +51,8 @@
 .pin-i { width: 15px; height: 15px; fill: currentColor; display: block; }
 .pcard.pinned { border-color: var(--accent-soft); }
 
-.hero-empty { text-align: center; padding: 36px 24px 48px; background: var(--surface); border: 1px dashed var(--border-strong); border-radius: var(--radius); margin-bottom: 32px; }
-.hero-empty p { color: var(--muted); max-width: 460px; margin: 0 auto 20px; }
+.hero-empty { text-align: center; padding: 36px 0 48px; margin-bottom: 32px; }
+.hero-empty p { color: var(--text-2); max-width: 460px; margin: 0 auto 20px; line-height: 1.65; text-wrap: balance; }
 
 .spec-home-t { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 

@@ -9,27 +9,51 @@ const { isNewer } = require('../setup-update');
 
 function page({ seen = null, prefs = null, projects = [], blocked = false, version = '1.2.0', list, fail = false } = {}) {
   const saved = { whatsNewSeen: seen, prefs }, opened = [];
+  const items = {}, picker = { addEventListener(type, fn) { this[type] = fn; } };
+  const nodes = { '#modal-root': { children: blocked ? [1] : [] }, '#wn-version': picker, '#wn-items': items };
   const ctx = vm.createContext({
     APP_VERSION: version, ACTIONS: {}, S: { projects }, esc: String, toast() {},
+    opt: (value, label) => `<option value="${value}">${label}</option>`,
     store: { get: (k, fb) => saved[k] ?? fb, set: (k, v) => { saved[k] = v; } },
-    $: key => key === '#modal-root' ? { children: blocked ? [1] : [] } : null,
+    $: key => nodes[key],
     openModal: html => opened.push(html),
     fetch: async () => ({ ok: !fail, json: async () => list }),
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/whats-new.js'), 'utf8') + ';globalThis.api = WhatsNew;', ctx);
-  return { saved, opened, show: () => ctx.api.showAfterUpdate() };
+  return { saved, opened, show: () => ctx.api.showAfterUpdate(), manual: ctx.ACTIONS['whats-new'],
+    select(value) { picker.change({ target: { value } }); return items.innerHTML; } };
 }
 const list = ['1.10.0', '1.2.0', '1.1.0', '1.0.4'].map(version => ({ version, items: [{ title: 'T' + version, text: '' }] }));
-// 접힌 '지난 버전' 앞에 펼쳐 놓은 버전들
-const shown = html => [...html.split('<details')[0].matchAll(/wn-ver">([^<]+)/g)].map(m => m[1]);
+const shown = html => [...html.matchAll(/<b>T([^<]+)<\/b>/g)].map(m => m[1]);
 
-test('업데이트 뒤 한 번만 띄우고 건너뛴 버전도 함께 보여 준다', async () => {
+test('업데이트 뒤 한 번만 띄우고 건너뛴 버전은 선택 목록에서 새 소식으로 구분한다', async () => {
   const p = page({ seen: '1.0.4', list });
   await p.show();
   await p.show();
   assert.equal(p.opened.length, 1);
-  assert.deepEqual(shown(p.opened[0]), ['1.2.0', '1.1.0']);
+  assert.deepEqual(shown(p.opened[0]), ['1.2.0']);
+  assert.match(p.opened[0], /1\.2\.0 \(현재\)/);
+  assert.match(p.opened[0], /1\.1\.0 \(새 소식\)/);
+  assert.doesNotMatch(p.opened[0], /1\.0\.4 \(새 소식\)/);
   assert.doesNotMatch(p.opened[0], /1\.10\.0/);
+  assert.deepEqual(shown(p.select('1.1.0')), ['1.1.0']);
+  assert.deepEqual(shown(p.select('1.0.4')), ['1.0.4']);
+  assert.deepEqual(shown(p.select('1.2.0')), ['1.2.0']);
+});
+
+test('지난 내역이 많아도 선택한 한 버전의 내용만 그린다', async () => {
+  const history = Array.from({ length: 200 }, (_, i) => {
+    const version = i === 0 ? '4.3.12' : '3.0.' + (200 - i);
+    return { version, items: [{ title: 'T' + version, text: '변경 내용' }] };
+  });
+  const p = page({ list: history, version: '4.3.12' });
+  await p.manual();
+  assert.equal(p.opened[0].match(/<option /g).length, history.length);
+  assert.deepEqual(shown(p.opened[0]), ['4.3.12']);
+  assert.deepEqual(shown(p.select('3.0.1')), ['3.0.1']);
+  assert.deepEqual(shown(p.select('4.3.12')), ['4.3.12']);
+  assert.equal(p.opened.length, 1);
+  assert.equal(p.saved.whatsNewSeen, null);
 });
 
 test('이 기능이 없던 버전에서 오면 지금 버전만 보여 주고, 처음 설치했으면 띄우지 않는다', async () => {
