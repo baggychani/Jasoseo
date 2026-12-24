@@ -4,6 +4,7 @@
 const renderTransfer = (() => {
   const close = navSvg('<path d="m3.5 3.5 9 9m0-9-9 9"/>');
   const check = navSvg('<path d="m3 8 3.2 3.3L13 4.7"/>');
+  const printer = navSvg('<path d="M4.5 5V1.5h7V5M4 11H2.5A1.5 1.5 0 0 1 1 9.5v-3A1.5 1.5 0 0 1 2.5 5h11A1.5 1.5 0 0 1 15 6.5v3a1.5 1.5 0 0 1-1.5 1.5H12M4 9h8v5.5H4zM12 7h.5"/>');
   const fileIcon = mark => navSvg(`<path d="M3 1.5h6l4 4v9H3zM9 1.5v4h4"/>${mark}`);
   const formats = [
     ['jasoseo', '지원서 파일', fileIcon('<path d="M5 8h6M5 11h4"/>')],
@@ -181,8 +182,8 @@ const renderTransfer = (() => {
         <button type="button" class="btn xfer-reload" hidden>최신 지원서 다시 불러오기</button>
         <button type="button" class="btn xfer-temp" hidden>임시 사본 저장</button>
         <button type="button" class="btn xfer-retry" hidden>PDF 다시 만들기</button>
-        <button type="button" class="btn xfer-print" hidden>인쇄 화면에서 PDF 저장</button>
         <button type="submit" class="btn primary">${action}</button>
+        <button type="button" class="btn xfer-print" hidden>${printer}인쇄</button>
       </footer>
     </form>
     <section class="xfer-preview" aria-label="지원서 미리보기">
@@ -245,7 +246,7 @@ const renderTransfer = (() => {
       submit.disabled = print.hidden = retry.hidden = temporary.hidden = true;
       reload.hidden = false;
       summary.textContent = '원본 변경됨';
-      error.textContent = '지원서가 변경됐거나 삭제됐어요. 최신 내용을 확인한 뒤 다시 저장해 주세요.';
+      error.textContent = '지원서가 변경됐거나 삭제됐어요. 최신 내용을 확인한 뒤 다시 시도해 주세요.';
     }
     if (exporting) root.checkSource = latest => {
       if (!latest || latest.updatedAt !== source.updatedAt) outdated();
@@ -266,7 +267,7 @@ const renderTransfer = (() => {
 
     function preview() {
       if (stale) return;
-      print.hidden = retry.hidden = temporary.hidden = true;
+      retry.hidden = temporary.hidden = true;
       error.textContent = '';
       blob = null;
       format = exporting ? fv(form, 'format').value : 'jasoseo';
@@ -308,7 +309,7 @@ const renderTransfer = (() => {
             submit.disabled = false;
           }, message => {
             error.textContent = message;
-            retry.hidden = print.hidden = false;
+            retry.hidden = false;
           });
         }
       } catch (e) {
@@ -317,6 +318,8 @@ const renderTransfer = (() => {
         error.textContent = e.message;
       }
       submit.disabled = !current || format === 'pdf';
+      // 인쇄용 본문은 이미 준비되어 있어 PDF 변환을 기다리거나 파일을 저장할 필요가 없다.
+      print.hidden = format !== 'pdf' || !current;
     }
 
     if (reuse) form.addEventListener('input', preview);
@@ -336,12 +339,19 @@ const renderTransfer = (() => {
     });
     retry.onclick = preview;
     print.onclick = async () => {
+      if (root.inert || print.disabled || stale || format !== 'pdf' || !current) return;
+      const selected = current;
+      print.disabled = true;
       try {
         const latest = await api('GET', '/projects/' + source.id);
-        if (!root.isConnected) return;
+        if (!form.isConnected || current !== selected) return;
         root.checkSource(latest);
-        if (!stale && format === 'pdf') window.print();
-      } catch (e) { if (e.status === 404) outdated(); else error.textContent = e.message; }
+        if (!stale) window.print();
+      } catch (e) {
+        if (!form.isConnected || current !== selected) return;
+        if (e.status === 404) outdated();
+        else error.textContent = e.message;
+      } finally { print.disabled = false; }
     };
 
     async function busy(work, label) {
@@ -372,7 +382,6 @@ const renderTransfer = (() => {
       if (format === 'txt') download(filename, showText(stamp));
       else if (format === 'pdf') download(filename, blob, 'application/pdf');
       else download(filename, JSON.stringify(current, null, 2), 'application/json;charset=utf-8');
-      toast(filename + ' 다운로드를 요청했어요.');
     }
     temporary.onclick = () => busy(() => saveFile(true), '저장 중…');
 

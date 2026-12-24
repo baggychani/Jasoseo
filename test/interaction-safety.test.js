@@ -103,6 +103,67 @@ test('복사 실패와 첨삭 취소를 알리고, 내보내기는 저장 충돌
   assert.equal(ctx.location.hash, '#/export/A');
 });
 
+test('PDF 인쇄는 저장과 독립적이고 원본이나 선택이 바뀌면 중단한다. 저장은 알림 없이 한 번만 한다', async () => {
+  const { ctx, run, nodes, S } = page();
+  const format = { value: 'jasoseo' }, buttons = {};
+  let ready, change, prints = 0, downloads = 0, saves = 0;
+  const form = {
+    isConnected: true, elements: { namedItem: name => name === 'format' ? format : null },
+    querySelector: key => buttons[key] ||= {},
+    addEventListener: (_, handler) => { change = () => handler({ target: { name: 'format' } }); },
+  };
+  const sheet = { querySelector: () => null, replaceChildren: noop };
+  const scroller = { getBoundingClientRect: () => ({ top: 0 }), scrollTo: noop };
+  const stage = { dataset: {}, querySelector: key => ({
+    '.xfer-rail': form, '.xfer-sheet': sheet, '.xfer-scroller': scroller,
+  })[key] || {} };
+  const root = { isConnected: true, dataset: {}, querySelector: () => stage };
+  nodes['#main'] = { querySelector: () => root };
+  ctx.MutationObserver = class { observe() {} };
+  ctx.navSvg = () => '';
+  ctx.LOGO = '';
+  ctx.JasoseoFile = require('../public/jasoseo-file');
+  ctx.TransferDocument = require('../public/transfer-document');
+  ctx.createTransferPages = () => ({ reset: noop, load: (_, options, done) => { ready = done; } });
+  const source = { id: 'A', updatedAt: 1, name: '기관', questions: [{ title: '동기' }] };
+  S.projects = [source];
+  S.route = { mode: 'export', pid: 'A' };
+  ctx.api = async method => {
+    if (method === 'GET') return source;
+    saves++;
+    return { exportedAt: Date.now(), version: 1 };
+  };
+  ctx.window.print = () => prints++;
+  ctx.requireSaved = noop;
+  ctx.download = () => downloads++;
+  run(script('transfer'));
+  run('renderTransfer()');
+  const print = buttons['.xfer-print'];
+  assert.equal(print.hidden, true);
+  format.value = 'pdf';
+  change();
+  assert.equal(print.hidden, false);
+  assert.match(stage.innerHTML, /type="submit"[^>]*>[^<]*<\/button>\s*<button type="button" class="btn xfer-print"[^>]*>인쇄/);
+  await Promise.all([print.onclick(), print.onclick()]);
+  assert.deepEqual([prints, downloads, saves], [1, 0, 0]);
+  ready('pdf');
+  await print.onclick();
+  assert.deepEqual([prints, downloads, saves], [2, 0, 0]);
+  form.onsubmit({ preventDefault: noop });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([prints, downloads, saves], [2, 1, 1]);
+  assert.equal(nodes['#toast'].textContent, undefined);
+  const pending = print.onclick();
+  change();
+  await pending;
+  assert.equal(prints, 2);
+  source.updatedAt++;
+  await print.onclick();
+  assert.equal(prints, 2);
+  assert.equal(print.hidden, true);
+  assert.equal(buttons['.xfer-reload'].hidden, false);
+});
+
 test('스펙 입력의 Tab 순서와 자동 만료일 갱신, 직접 입력한 만료일 보존', () => {
   const { run } = page();
   run(script('specs'));
