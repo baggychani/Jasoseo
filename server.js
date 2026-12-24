@@ -68,7 +68,8 @@ function openStores(folder) {
   const daily = createDailyBackup(dirs, log);
   const projectStore = createProjectStore({ dirs, log, daily });
   const lists = createListStore({ root, dirs, daily });
-  const trash = createTrashStore({ root, dirs, projectStore, lists, filesDir: attachments.filesDir, ownerExists: attachments.ownerExists, log });
+  const trash = createTrashStore({ root, dirs, projectStore, lists, filesDir: attachments.filesDir,
+    listFiles: attachments.listFiles, deleteFile: attachments.deleteFile, ownerExists: attachments.ownerExists, log });
   return { root, dirs, projectStore, lists, trash, daily };
 }
 
@@ -297,8 +298,18 @@ async function api(req, res, pathname, query) {
     if (m === 'GET') return send(res, 200, await lists.readList(parts[0]));
     if (m === 'PUT' || m === 'POST') {
       const body = await readBody(req);
-      return send(res, 200, await serial(() => lists.saveList(parts[0], body, { force })));
+      return send(res, 200, await serial(async () => {
+        const saved = await lists.saveList(parts[0], body, { force });
+        if (parts[0] === 'materials') await trash.returnUsedFiles().catch(e => log('휴지통에서 파일을 돌려놓지 못함', e.message));
+        return saved;
+      }));
     }
+  }
+  // 글에서 뺀 사진과 파일을 휴지통으로 옮긴다. 대상을 정하지 않으면 예전에 남은 것까지 모두 살핀다.
+  if (parts[0] === 'materials' && parts[1] === 'tidy' && parts.length === 2 && m === 'POST') {
+    const { id, names } = await readBody(req);
+    if (id !== undefined && (!Array.isArray(names) || !names.every(n => typeof n === 'string'))) throw httpError(400, '잘못된 파일 이름');
+    return send(res, 200, { moved: await serial(() => trash.tidyMaterials(id && safeId(id), id && names)) });
   }
   if ((parts[0] === 'materials' || parts[0] === 'specs') && parts[1] === 'state' && parts.length === 2 && m === 'GET') {
     const out = await lists.readListState(parts[0]);

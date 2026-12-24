@@ -72,3 +72,65 @@ test('소재에 넣은 PDF를 Windows에서 쪽 그림으로 보여 준다', { s
   assert.equal(page.headers.get('X-Pdf-Pages'), '1');
   assert.deepEqual([...new Uint8Array(await page.arrayBuffer())].slice(0, 2), [0xff, 0xd8]);
 });
+
+test('글에서 뺀 사진과 파일은 휴지통으로 가고, 되살리면 글 끝에 다시 들어간다', async t => {
+  const { api, url, dataDir } = await startServer(t);
+  const dir = path.join(dataDir, 'files', 'mat_m1');
+  const put = async (name, body = name) => {
+    const res = await fetch(`${url}/api/materials/m1/files?name=${encodeURIComponent(name)}`, { method: 'POST', body });
+    assert.equal(res.status, 200);
+  };
+  const save = async change => {
+    const { list, version } = await api('GET', '/materials/state');
+    await api('PUT', '/materials', { base: version, list: [{ ...list[0], id: 'm1', ...change }] });
+  };
+  await save({ title: '봉사', notes: '' });
+  for (const name of ['뺀 것.png', '확인서.pdf', '쓰는 것.png', '예전 칸.png', '방금 올린 것.png']) await put(name);
+  const kept = { notes: '글 [[사진: 쓰는 것.png|60%]] 가운데', action: '[[사진: 예전 칸.png]]' };
+  await save(kept);
+
+  // 화면이 뺐다고 해도 저장된 글에 남아 있으면 그대로 두고, 막 올린 것은 건드리지 않는다.
+  assert.equal((await api('POST', '/materials/tidy', {})).moved, 0);
+  assert.equal((await api('POST', '/materials/tidy', { id: 'm1', names: ['뺀 것.png', '쓰는 것.png', '예전 칸.png'] })).moved, 1);
+  await assert.rejects(api('POST', '/materials/tidy', { id: 'm1' }), { status: 400 });
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['방금 올린 것.png', '쓰는 것.png', '예전 칸.png', '확인서.pdf'].sort());
+  let [file] = (await api('GET', '/trash')).files;
+  assert.equal(file.name, '뺀 것.png');
+  assert.equal(file.project, '봉사');
+
+  // 실행 취소나 다른 기기의 글이 그 사진을 다시 쓰면 제자리로 돌아온다.
+  await save({ notes: kept.notes + '\n[[사진: 뺀 것.png]]' });
+  assert.equal(fs.readFileSync(path.join(dir, '뺀 것.png'), 'utf8'), '뺀 것.png');
+  assert.equal((await api('GET', '/trash')).files.length, 0);
+
+  await save({ notes: '첫 줄' });
+  await api('POST', '/materials/tidy', { id: 'm1', names: ['뺀 것.png', '확인서.pdf'] });
+  const { files } = await api('GET', '/trash');
+  const { restored, failed } = await api('POST', '/trash/restore-batch', { items: files.map(({ key }) => ({ kind: 'file', key })) });
+  assert.deepEqual(failed, []);
+  const state = await api('GET', '/materials/state');
+  assert.equal(restored[1].previousVersion, restored[0].version);
+  assert.equal(restored[1].version, state.version);
+  assert.deepEqual(state.list[0].notes.split('\n').filter(Boolean).sort(), ['[[사진: 뺀 것.png]]', '[[파일: 확인서.pdf]]', '첫 줄']);
+
+  // 소재가 휴지통에 있으면 사진만 먼저 되살리지 않는다.
+  await save({ notes: '' });
+  await api('POST', '/materials/tidy', { id: 'm1', names: ['확인서.pdf'] });
+  await api('PUT', '/materials', { base: (await api('GET', '/materials/state')).version, list: [] });
+  [file] = (await api('GET', '/trash')).files;
+  await assert.rejects(api('POST', '/trash/restore', { kind: 'file', key: file.key }), { status: 409 });
+});
+
+test('예전에 뺀 채 남은 파일은 앱을 열 때 휴지통으로 가고, 지운 소재의 파일은 그대로 둔다', async () => {
+  const { createTrashStore } = require('../trash-store');
+  const moved = [];
+  const old = { size: 1, t: Date.now() - 86400000, changed: Date.now() - 86400000 };
+  const store = createTrashStore({
+    root: '', dirs: { trash: '' }, projectStore: {}, log() {},
+    lists: { readList: async () => [{ id: 'm1', notes: '[[사진: a.png]]' }] },
+    listFiles: async owner => owner === 'mat_m1' ? [{ name: 'a.png', ...old }, { name: 'b.png', ...old }, { name: 'c.png', ...old, changed: Date.now() }] : assert.fail(owner),
+    deleteFile: async (owner, name) => { moved.push(owner + '/' + name); },
+  });
+  assert.equal(await store.tidyMaterials(), 1);
+  assert.deepEqual(moved, ['mat_m1/b.png']);
+});

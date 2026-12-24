@@ -341,6 +341,14 @@ const renderTrash = (() => {
           S.matVersion = r.version;
         }
         singleMsg = '소재를 복구했습니다';
+      } else if (kind === 'file' && r.material) {
+        const index = S.materials.findIndex(m => m.id === r.material.id);
+        if (S.matDirty || S.matVersion !== r.previousVersion || index < 0) refresh = true;
+        else {
+          S.materials[index] = r.material;
+          S.matVersion = r.version;
+        }
+        singleMsg = `‘${r.name}’을(를) ‘${materialName(r.material)}’ 글 끝에 다시 넣었습니다`;
       } else if (kind === 'file') {
         if (!String(r.pid).startsWith('spec_')) ProjectFiles.changed(r.pid);
         else specFileReload.add(r.pid.slice(5));

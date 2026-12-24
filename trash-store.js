@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
+const NoteEditor = require('./public/note-editor');
 const { readJSON, writeJSONAtomic, ID_RE, safeId, httpError } = require('./data-files');
 const { isDeepStrictEqual } = require('node:util');
 const { SPEC_OWNER, MATERIAL_OWNER, freeName, safeFileName } = require('./attachment-store');
@@ -12,6 +13,7 @@ const { SPEC_OWNER, MATERIAL_OWNER, freeName, safeFileName } = require('./attach
 // 지운 파일: trash/files/<지원서 id>-<시각>-<이름>
 // 지운 소재·자격·스펙: trash/materials-deleted.jsonl, trash/specs-deleted.jsonl 한 줄씩
 //   (자격·스펙과 소재에 넣어 둔 파일 files/spec_<id>, files/mat_<id>는 그대로 둠 → 되살리면 같이 돌아옴)
+// 소재 글에서 뺀 사진과 파일: 다른 지운 파일처럼 trash/files/mat_<소재 id>-<시각>-<이름>
 // settings.json의 trashDays일이 지나면 완전히 지움 (0이면 자동으로 안 지움). 날짜별 backups/는 건드리지 않음
 const STAMP_RE = '(\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z)';
 const TRASH_PROJECT_RE = new RegExp(`^project-([A-Za-z0-9_-]+)-${STAMP_RE}\\.json$`);
@@ -20,7 +22,7 @@ const stampTime = (s) => Date.parse(s.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/,
 const TRASH_KIND = { material: 'materials', spec: 'specs' }; // 휴지통 항목 종류 → 목록
 
 
-function createTrashStore({ root, dirs, projectStore, lists, filesDir, ownerExists, log }) {
+function createTrashStore({ root, dirs, projectStore, lists, filesDir, listFiles, deleteFile, ownerExists, log }) {
   const { readList, readTrashList, writeTrashList, trashKey } = lists;
   const { projectFile } = projectStore;
   const settingsFile = path.join(root, 'settings.json');
@@ -70,6 +72,60 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, ownerExis
     const specs = trashedSpecs.map((x) => ({ key: trashKey('specs', x), name: x.spec.name || '', kind: x.spec.kind || '', spec: x.spec, deletedAt: x.t }));
     const byTime = (a, b) => b.deletedAt - a.deletedAt;
     return { projects: projects.sort(byTime), files: files.sort(byTime), materials: materials.sort(byTime), specs: specs.sort(byTime) };
+  }
+
+  // ---------- 소재 글에서 뺀 사진과 파일 ----------
+  // 소재 글 어디에든 '[[사진: 이름]]'이나 '[[파일: 이름]]'이 남아 있으면 쓰는 중이다.
+  function usesFile(material, name) {
+    const text = Object.values(material).filter(v => typeof v === 'string').join('\n').normalize('NFC');
+    const mark = ': ' + name.normalize('NFC');
+    return text.includes(mark + ']]') || text.includes(mark + '|');
+  }
+
+  // 저장된 글을 기준으로 안 쓰는 것만 휴지통으로 옮긴다. 화면이 방금 뺐다고 알린 이름(names)은 바로,
+  // 그런 말이 없는 예전 것은 막 올려서 아직 글에 저장되지 않았을 수 있는 10분 동안은 두고 본다.
+  async function tidyMaterials(id, names) {
+    let moved = 0;
+    for (const m of await readList('materials')) {
+      const owner = MATERIAL_OWNER + m.id;
+      if ((id && m.id !== id) || !ID_RE.test(owner)) continue;
+      for (const f of await listFiles(owner)) {
+        if (usesFile(m, f.name)) continue;
+        if (names ? !names.includes(f.name) : Date.now() - Math.max(f.t, f.changed) < 10 * 60000) continue;
+        await deleteFile(owner, f.name);
+        moved++;
+      }
+    }
+    return moved;
+  }
+
+  // 휴지통으로 보낸 뒤 다른 창이나 기기에서 그 사진이 든 글을 저장하면 제자리로 돌려놓는다.
+  async function returnUsedFiles() {
+    const fdir = path.join(dirs.trash, 'files');
+    const keys = (await fsp.readdir(fdir).catch(() => [])).filter(f => f.startsWith(MATERIAL_OWNER)).sort().reverse(); // 최근 것부터
+    if (!keys.length) return;
+    const list = await readList('materials');
+    for (const key of keys) {
+      const [, owner, , name] = key.match(TRASH_FILE_RE) || [];
+      const m = owner && list.find(x => MATERIAL_OWNER + x.id === owner);
+      if (!m || !usesFile(m, name)) continue;
+      const to = path.join(filesDir(owner), name);
+      if (fs.existsSync(to)) continue;
+      await fsp.mkdir(filesDir(owner), { recursive: true });
+      await fsp.rename(path.join(fdir, key), to);
+      log(`휴지통: 다시 쓰는 파일을 돌려놓음 ${owner}/${name}`);
+    }
+  }
+
+  // 되살린 파일은 글에 있어야 보인다. 빠진 자리는 알 수 없으므로 글 끝에 넣는다.
+  async function putBackInText(id, name) {
+    const { list, version } = await lists.readListState('materials');
+    const i = list.findIndex(m => m.id === id);
+    if (usesFile(list[i], name)) return { material: list[i], previousVersion: version, version };
+    const { text, rich } = NoteEditor.append(list[i].notes || '', list[i].notesRich, [name]);
+    const material = { ...list[i], notes: text, notesRich: rich, updatedAt: Date.now() };
+    const saved = await lists.saveList('materials', { base: version, list: list.with(i, material) });
+    return { material, previousVersion: version, version: saved.version };
   }
 
   // 삭제 시점의 스냅샷을 읽는다. 복구하거나 원본 폴더를 만들지 않는다.
@@ -143,13 +199,18 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, ownerExis
       const m = key.match(TRASH_FILE_RE);
       const src = path.join(dirs.trash, 'files', path.basename(key));
       if (!m || !fs.existsSync(src)) throw httpError(404, '휴지통에 없는 항목');
-      if (!await ownerExists(m[1])) throw httpError(409, '원래 지원서나 스펙을 먼저 복구해 주세요. 원본이 없으면 미리보기에서 파일을 저장해 주세요.');
+      if (!await ownerExists(m[1])) throw httpError(409, '원래 지원서나 소재, 스펙을 먼저 복구해 주세요. 원본이 없으면 미리보기에서 파일을 저장해 주세요.');
       const dir = filesDir(m[1]);
       await fsp.mkdir(dir, { recursive: true });
       const name = freeName(dir, safeFileName(m[3]));
       await fsp.rename(src, path.join(dir, name));
+      let text = {};
+      if (m[1].startsWith(MATERIAL_OWNER)) {
+        try { text = await putBackInText(m[1].slice(MATERIAL_OWNER.length), name); }
+        catch (e) { await fsp.rename(path.join(dir, name), src); throw e; }
+      }
       log(`휴지통: 파일 되살림 ${m[1]}/${name}`);
-      return { pid: m[1], name };
+      return { pid: m[1], name, ...text };
     }
     if (TRASH_KIND[kind]) {
       const k = TRASH_KIND[kind];
@@ -235,7 +296,7 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, ownerExis
     return n;
   }
 
-  return { readSettings, setTrashDays, purgedProjects, listTrash, previewProject, previewFile, purgeTrash, purgeItem, purgeItems, restoreItem, restoreItems };
+  return { readSettings, setTrashDays, purgedProjects, listTrash, previewProject, previewFile, purgeTrash, purgeItem, purgeItems, restoreItem, restoreItems, tidyMaterials, returnUsedFiles };
 }
 
 module.exports = { createTrashStore };

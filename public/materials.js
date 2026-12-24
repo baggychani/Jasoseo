@@ -234,15 +234,37 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
   // ---------- 글에 넣는 사진과 파일 (files/mat_<id>/) ----------
   const MaterialFiles = (() => {
     const LIMIT = 200 * 1024 * 1024;
-    let open = null; // 지금 연 소재와 마지막으로 쓰던 칸
+    let open = null; // 지금 연 소재와 마지막으로 쓰던 칸, 여는 동안 글에 있었던 파일 이름
     let picker;
     const base = id => `/materials/${encodeURIComponent(id)}/files`;
     const of = m => ({ url: name => `/api${base(m.id)}/${encodeURIComponent(name)}`, pick, add });
     const current = () => open && open.editor.host.isConnected ? open : null;
 
+    const namesIn = m => ['notes', ...MAT_FIELDS.map(([k]) => k)].flatMap(k => NoteEditor.embedNames(m[k]));
+
     function watch(item, editors) {
-      open = { item, editor: editors[0] };
+      const before = open?.item.id === item.id ? open.names : [];
+      open = { item, editor: editors[0], names: new Set([...before, ...namesIn(item)]) };
       for (const editor of editors) editor.host.addEventListener('focusin', () => { open.editor = editor; });
+    }
+
+    // 글에서 뺀 사진은 실행 취소로 되돌릴 수 있으므로, 그 소재를 떠날 때 휴지통으로 보낸다.
+    async function leave() {
+      if (!open || location.hash === '#/materials/' + open.item.id) return;
+      const { item: { id }, names } = open;
+      open = null;
+      const live = S.materials.find(x => x.id === id);
+      if (!live) return;
+      const used = new Set(namesIn(live)), gone = [...names].filter(name => !used.has(name));
+      if (!gone.length) return;
+      await saveList('materials');
+      if (!S.matDirty && !S.conflict) await api('POST', '/materials/tidy', { id, names: gone });
+    }
+
+    // 창을 바로 닫았거나 예전 버전에서 뺀 것은 앱을 열 때 한 번 살핀다.
+    async function tidy() {
+      await requireSaved();
+      await api('POST', '/materials/tidy', {});
     }
 
     function pick(kind) {
@@ -273,6 +295,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
         } finally { clearTimeout(wait); }
       }
       if (!names.length) return;
+      if (open?.item.id === item.id) for (const name of names) open.names.add(name);
       if (editor.host.isConnected) return editor.insertFiles(names);
       // 올리는 사이 다른 화면으로 옮겼으면 글 끝에 붙인다.
       const live = S.materials.find(x => x.id === item.id);
@@ -295,7 +318,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
         </div><div class="fm-body">${SpecFiles.viewerBody(src, name)}</div></div>`, { wide: true });
     }
 
-    return { of, watch, add, show, current };
+    return { of, watch, leave, tidy, add, show, current };
   })();
 
   // 편집 중인 사진은 버튼으로, 파일과 읽기 화면의 사진은 바로 눌러서 연다.

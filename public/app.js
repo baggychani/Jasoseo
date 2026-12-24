@@ -355,7 +355,9 @@ function normalizeProject(p) {
 // ---------- 라우팅 ----------
 async function route({ placeSheet = false } = {}) {
   const { hash } = location;
+  const left = MaterialFiles.leave().catch(() => {}); // 실패하면 다음에 앱을 열 때 다시 살핀다
   if (hash === '#/trash') {
+    await left;
     await renderTrash.prepare(); // 그동안 보던 화면을 그대로 둔다
     if (location.hash !== hash) return; // 기다리는 사이 옮긴 화면은 그 이동이 그린다
   }
@@ -1001,7 +1003,7 @@ async function init() {
     return;
   }
   await route();
-  LibraryDrafts.resume().catch(() => {}); // 실패하면 스스로 다시 시도한다
+  LibraryDrafts.resume().then(MaterialFiles.tidy).catch(() => {}); // 저장에 실패하면 스스로 다시 시도한다
   restoreUpdateForm();
   WhatsNew.showAfterUpdate();
 }
