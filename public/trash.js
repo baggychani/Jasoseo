@@ -77,7 +77,7 @@ const renderTrash = (() => {
     listEl.addEventListener('change', onListChange);
     const read = prepared ?? undefined;
     prepared = null;
-    loadTrash(false, read);
+    loadTrash(null, read);
   }
 
   function onSelectAll(e) {
@@ -232,7 +232,7 @@ const renderTrash = (() => {
   }
 
   let requestId = 0;
-  async function loadTrash(lift = false, read = readTrash()) {
+  async function loadTrash(purgedBy = null, read = readTrash()) {
     const request = ++requestId;
     const el = $('#trash-list');
     if (!el) return;
@@ -247,20 +247,27 @@ const renderTrash = (() => {
     }
     const t = read.data;
     const draw = () => { if (request === requestId && el.isConnected) drawTrash(el, t); };
-    if (lift) return AppMotion.liftSheet(draw);
-    draw();
+    if (!purgedBy) return draw();
+    // 실제로 지워진 줄만 파쇄한다. 지우지 못한 줄은 그대로 남는다.
+    const left = trashIds(t);
+    const box = purgedBy.getBoundingClientRect();
+    const rowId = row => { const { kind, key } = $('.tr-check', row).dataset; return itemId(kind, key); };
+    await AppMotion.dropRows({
+      list: el, page: $('.page.trash'), from: box.left + box.width / 2, empties: left.size === 0,
+      gone: row => !left.has(rowId(row)),
+      keyOf: node => node.matches('.trow') ? rowId(node) : node.dataset.kind,
+      update: draw,
+    });
   }
+
+  const trashIds = t => new Set(['project', 'material', 'spec', 'file']
+    .flatMap(kind => (t[kind + 's'] || []).map(x => itemId(kind, x.key))));
 
   function drawTrash(el, t) {
     S.trash = t;
     S.trashDays = t.days;
     // 현재 휴지통에 없는 항목은 선택 집합에서 뺀다.
-    const valid = new Set([
-      ...(t.projects || []).map((p) => itemId('project', p.key)),
-      ...(t.materials || []).map((m) => itemId('material', m.key)),
-      ...(t.specs || []).map((x) => itemId('spec', x.key)),
-      ...(t.files || []).map((f) => itemId('file', f.key)),
-    ]);
+    const valid = trashIds(t);
     for (const id of [...selected]) if (!valid.has(id)) selected.delete(id);
     if (previewId && !valid.has(previewId)) {
       previewId = null;
@@ -387,7 +394,7 @@ const renderTrash = (() => {
     await loadTrash();
   }
 
-  async function trashPurgeSelected() {
+  async function trashPurgeSelected(btn) {
     const items = selectedItems();
     if (!items.length) return;
     const { removed = 0, failed = [] } = await requestTrashSelection('purge', items);
@@ -396,7 +403,7 @@ const renderTrash = (() => {
       const id = itemId(kind, key);
       if (!failedIds.has(id)) selected.delete(id);
     }
-    await loadTrash(removed > 0);
+    await loadTrash(removed > 0 ? btn : null);
     if (removed && !failed.length) toast(`${removed}개를 완전히 지웠습니다`);
     else if (removed && failed.length) toast(`${removed}개 삭제, ${failed.length}개 실패 (${failed[0].error})`, 'error');
     else if (failed.length) toast('지우지 못했습니다: ' + failed[0].error, 'error');
@@ -410,14 +417,14 @@ const renderTrash = (() => {
     'trash-purge': async (el) => {
       await api('POST', '/trash/purge', { kind: el.dataset.kind, key: el.dataset.key });
       selected.delete(itemId(el.dataset.kind, el.dataset.key));
-      await loadTrash(true);
+      await loadTrash(el);
       toast('완전히 지웠습니다');
     },
-    'trash-purge-selected': () => trashPurgeSelected(),
-    'trash-empty': async () => {
+    'trash-purge-selected': (el) => trashPurgeSelected(el),
+    'trash-empty': async (el) => {
       const r = await api('POST', '/trash/empty', {});
       selected.clear();
-      await loadTrash(r.removed > 0);
+      await loadTrash(r.removed > 0 ? el : null);
       toast(`${r.removed}개를 완전히 지웠습니다`);
     },
   });

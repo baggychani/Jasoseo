@@ -59,6 +59,16 @@ input, textarea, [contenteditable="true"], .review-text, .read-answer, .note-cop
   to { filter: brightness(1); }
 }
 
+/* 휴지통에서 완전히 지운 줄만 종잇조각이 되어 떨어진다. */
+.page.trash { position: relative; }
+.shreds { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+.shred { position: absolute; perspective: 600px; transform-style: preserve-3d; will-change: transform, opacity; }
+.shred > * { position: absolute; inset: 0; backface-visibility: hidden; background: var(--surface); box-shadow: 0 0 0 .5px color-mix(in srgb, var(--text) 24%, transparent), 0 2px 5px rgb(0 0 0 / 12%); }
+.shred > div { overflow: hidden; }
+.shred > div::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, rgb(0 0 0 / 9%), transparent 45%, rgb(255 255 255 / 10%)); }
+.shred > i { transform: rotateY(180deg); background: color-mix(in srgb, var(--surface) 90%, var(--text)); }
+.shred-copy { border-radius: 0; transition: none; }
+
 /* 새 종이는 휘어진 아랫단이 먼저 닿고 모서리가 뒤따라 펴진다.
    스냅샷만 변형해 실제 입력 화면의 크기와 스크롤 범위는 유지한다. */
 .placing-sheet { --paper-time: 1.08s; }
