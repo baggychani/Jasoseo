@@ -32,7 +32,8 @@ function copyTree(from, to) {
   if (fs.statSync(to).size !== stat.size) throw new Error('자료를 새 폴더로 모두 옮기지 못했어요.');
 }
 
-function recovery(app, data, tag, oldData) {
+// staged: 설치하기 전에 확인할 새 프로그램을 풀어 둔 폴더
+function recovery(app, data, tag, oldData, staged = app) {
   const adopting = path.join(data, ADOPTING);
   const oldNames = () => oldData && fs.existsSync(oldData) ? fs.readdirSync(oldData).filter(name => !SKIP.has(name)) : [];
   // 옛 폴더는 그대로 두고 복사한다. 설치가 도중에 실패하면 옛 프로그램이 원래 자료로 계속 켜진다.
@@ -111,8 +112,8 @@ function recovery(app, data, tag, oldData) {
     const state = fs.existsSync(marker) ? read(marker) : null;
     if (state) write(marker, { ...state, stage: 'verify' });
     try {
-      if ('v' + read(metadata).version !== tag) throw new Error('설치한 버전이 다릅니다.');
-      await probe(app, data, tag);
+      if ('v' + read(path.join(staged, 'installed.json')).version !== tag) throw new Error('설치한 버전이 다릅니다.');
+      await probe(staged, data, tag);
     } catch (e) {
       if (state) write(marker, { ...state, error: e.message });
       throw e;
@@ -180,8 +181,8 @@ async function probe(app, data, tag) {
 
 module.exports = { recovery, ADOPTING };
 if (require.main === module) {
-  const [, , mode, app, data, tag, oldData] = process.argv;
-  const store = recovery(app, data, tag, oldData);
+  const [, , mode, app, data, tag, oldData, staged] = process.argv;
+  const store = recovery(app, data, tag, oldData, staged);
   Promise.resolve().then(() => mode === 'resume' ? store.restore(true) : store[mode]())
     .catch(e => { console.error(e.message); process.exitCode = 1; });
 }
