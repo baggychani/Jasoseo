@@ -1,0 +1,74 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { startServer } = require('../test-support/server');
+const { html, append, withoutEmbeds, model } = require('../public/note-editor.js');
+const { embed, read, plain, changeList, caret } = model;
+
+test('소재에 넣은 파일은 삭제와 복구를 따라가고, 영구 삭제할 때만 지운다', async t => {
+  const { api, url, dataDir } = await startServer(t);
+  const upload = id => fetch(`${url}/api/materials/${id}/files?name=${encodeURIComponent('현장.png')}`, { method: 'POST', body: '그림' });
+  assert.equal((await upload('m1')).status, 404); // 목록에 없는 소재에는 올리지 않는다
+  const item = { id: 'm1', title: '봉사', notes: '글\n[[사진: 현장.png]]\n' };
+  const saved = await api('PUT', '/materials', { base: '', list: [item] });
+  assert.equal((await (await upload('m1')).json()).name, '현장.png');
+  assert.equal((await (await upload('m1')).json()).name, '현장 (2).png');
+  const src = `${url}/api/materials/m1/files/${encodeURIComponent('현장.png')}`;
+  await api('PUT', '/materials', { base: saved.version, list: [] });
+  assert.equal((await fetch(src)).status, 200); // 휴지통 미리보기
+  await api('POST', '/trash/restore', { kind: 'material', key: (await api('GET', '/trash')).materials[0].key });
+  assert.deepEqual(await api('GET', '/materials'), [item]);
+  assert.equal(await (await fetch(src)).text(), '그림');
+  const { version } = await api('GET', '/materials/state');
+  await api('PUT', '/materials', { base: version, list: [] });
+  await api('POST', '/trash/empty', {});
+  assert.equal((await fetch(src)).status, 404);
+  assert.equal(fs.existsSync(path.join(dataDir, 'files', 'mat_m1')), false);
+});
+
+test('글 사이의 사진은 평문 한 줄로 남고 문장 가운데에 넣으면 앞뒤를 나눈다', () => {
+  const next = embed(read('앞뒤'), { row: 0, col: 1 }, ['a [1].png', '확인서.pdf']);
+  assert.equal(plain(next.lines), '앞\n[[사진: a [1].png]]\n[[파일: 확인서.pdf]]\n뒤');
+  assert.deepEqual(next.sel, caret(3, 0));
+  // 서식 정보가 없는 옛 버전의 평문에서도 같은 줄로 읽는다
+  const files = { url: name => '/f/' + encodeURIComponent(name) };
+  assert.equal((html(plain(next.lines), null, files).match(/note-embed /g) || []).length, 2);
+  assert.doesNotMatch(html(plain(next.lines)), /<img/);
+  assert.equal(withoutEmbeds(plain(next.lines)), '앞\n뒤');
+  assert.equal(append('글', null, ['a.jpg']).text, '글\n[[사진: a.jpg]]\n');
+  const all = { anchor: { row: 0, col: 0 }, focus: { row: 3, col: 1 } };
+  assert.equal(plain(changeList(next.lines, all, 'list')), '- 앞\n[[사진: a [1].png]]\n[[파일: 확인서.pdf]]\n- 뒤');
+});
+
+test('사진 이름의 태그와 따옴표는 실행 가능한 HTML이 되지 않는다', () => {
+  const out = html('[[사진: "><img src=x onerror=alert(1)>.png]]', null, { url: encodeURIComponent });
+  assert.doesNotMatch(out, /<img src=x|onerror=alert\(1\)>\.png">/);
+  assert.equal((out.match(/<img/g) || []).length, 1);
+});
+
+test('사진 크기는 이름 뒤의 비율로 남고 이름은 그대로 읽는다', () => {
+  const files = { url: name => '/f/' + encodeURIComponent(name) };
+  const text = plain([model.embedLine('a.png', 60)]);
+  assert.equal(text, '[[사진: a.png|60%]]');
+  const out = html(text, null, files);
+  assert.match(out, /data-name="a\.png" data-src="\/f\/a\.png"[^>]* style="width:60%"/);
+  assert.equal(withoutEmbeds('글\n' + text), '글');
+});
+
+test('소재에 넣은 PDF를 Windows에서 쪽 그림으로 보여 준다', { skip: process.platform !== 'win32' || !process.env.JASO_TEST_PDF }, async t => {
+  const { api, url } = await startServer(t);
+  await api('PUT', '/materials', { base: '', list: [{ id: 'm1', title: '봉사', notes: '' }] });
+  const objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>'];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((body, i) => { const at = pdf.length; pdf += `${i + 1} 0 obj${body}endobj\n`; return at; });
+  const xref = pdf.length;
+  pdf += `xref\n0 4\n0000000000 65535 f \n${offsets.map(at => String(at).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size 4/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  const name = encodeURIComponent('계획서.pdf');
+  assert.equal((await fetch(`${url}/api/materials/m1/files?name=${name}`, { method: 'POST', body: pdf })).status, 200);
+  const page = await fetch(`${url}/api/materials/m1/thumb/${name}?page=1`);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('X-Pdf-Pages'), '1');
+  assert.deepEqual([...new Uint8Array(await page.arrayBuffer())].slice(0, 2), [0xff, 0xd8]);
+});

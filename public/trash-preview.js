@@ -17,15 +17,15 @@ const TrashPreview = (() => {
     return rows.length ? `<dl class="tr-fields">${rows.join('')}</dl>` : '';
   }
 
-  function notes(item, definitions) {
+  function notes(item, definitions, files) {
     return definitions.filter(([key]) => item[key]).map(([key, label]) =>
-      `<section class="tr-paragraph"><h4>${esc(label)}</h4><div>${NoteEditor.html(item[key], item[key + 'Rich'])}</div></section>`).join('');
+      `<section class="tr-paragraph"><h4>${esc(label)}</h4><div>${NoteEditor.html(item[key], item[key + 'Rich'], files)}</div></section>`).join('');
   }
 
   function materialBody(m) {
     const tags = (m.tags || []).map(t => `<span>#${esc(t)}</span>`).join('');
     return (tags && `<div class="tr-tags">${tags}</div>`) +
-      fields(m, [['period', '시기'], ['role', '역할']]) + notes(m, [['notes', '자유 메모'], ...MAT_FIELDS]);
+      fields(m, [['period', '시기'], ['role', '역할']]) + notes(m, [['notes', '글'], ...MAT_FIELDS], MaterialFiles.of(m));
   }
 
   function specBody(spec) {
@@ -91,7 +91,7 @@ const TrashPreview = (() => {
   }
 
   async function show(pane, kind, item) {
-    const title = item.name || item.title || (kind === 'material' ? '제목 없는 소재' : '이름 없는 항목');
+    const title = item.name || (kind === 'material' ? materialName(item.material) : '이름 없는 항목');
     pane.innerHTML = header(kind === 'spec' ? specKind(item.spec).label : types[kind]) +
       `<article class="tr-document"><h3>${esc(title)}</h3></article>`;
     const article = $('article', pane);

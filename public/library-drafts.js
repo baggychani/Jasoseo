@@ -1,6 +1,7 @@
 'use strict';
 
-// 새 항목은 이 브라우저의 데이터 폴더별 임시본에만 쓴다. 목록 저장·검색·내보내기와 분리한다.
+// 새 항목은 이 브라우저의 데이터 폴더별 임시본에 먼저 쓴다.
+// 스펙은 '저장'을 눌러야 목록에 들어가고, 소재는 쓰기 시작하면 저절로 들어간다.
 const LibraryDrafts = (() => {
   const entries = new Map();
   const prefix = () => 'jaso-library:' + encodeURIComponent(S.dataDir) + ':';
@@ -27,6 +28,13 @@ const LibraryDrafts = (() => {
     }
   }
 
+  // 아직 목록에 없는 소재를 바로 저장한다. 지난번에 못 한 저장도 앱을 열 때 이어서 한다.
+  async function resume() {
+    const waiting = () => [...entries.values()].filter(e => e.type === 'materials' && e.filled);
+    await Promise.all(waiting().map(autosave));
+    if (waiting().length) throw new Error('소재를 저장하지 못했습니다.');
+  }
+
   function leaveBlank() {
     for (const [id, entry] of entries) {
       if (!entry.filled && !entry.saving && id !== currentId()) entries.delete(id);
@@ -39,15 +47,18 @@ const LibraryDrafts = (() => {
     if (!items.length) return '';
     return `<details class="library-resume"><summary>임시저장 <b>${items.length}</b></summary>
       ${items.map(({ item }) => {
-        const title = item.name || item.title || (type === 'specs' ? specKindLabel(item.kind) : item.notes || '새 소재');
+        const title = item.name || specKindLabel(item.kind);
         return `<a href="#/${type}/${item.id}"><span>${esc(title)}</span><small>${fmtTime(item.updatedAt)}</small></a>`;
       }).join('')}</details>`;
   }
 
+  const notice = item => entries.get(item.id)?.unsaved
+    ? '<p class="mat-unsaved" role="status">저장하지 못했습니다. 다시 시도하고 있습니다.</p>' : '';
+
   function status(entry) {
     if (entry.saving) return '저장 중…';
     if (entry.failed) return '임시저장 실패 · 창을 닫지 마세요';
-    return entry.filled ? '이 브라우저에 임시저장됨' : entry.type === 'specs' ? '새 항목' : '새 소재';
+    return entry.filled ? '이 브라우저에 임시저장됨' : '새 항목';
   }
 
   function controls(item) {
@@ -81,7 +92,54 @@ const LibraryDrafts = (() => {
       else localStorage.removeItem(key);
       entry.failed = false;
     } catch { entry.failed = true; }
-    refresh(entry);
+    if (entry.type === 'materials') {
+      clearTimeout(entry.timer);
+      if (filled) entry.timer = setTimeout(autosave, 800, entry);
+    } else refresh(entry);
+  }
+
+  // 쓰는 중에도 입력칸이 바뀌지 않도록, 편집기가 잡고 있는 객체를 그대로 목록에 넣는다.
+  function autosave(entry) {
+    clearTimeout(entry.timer);
+    if (entry.saving) return entry.saving;
+    if (!entry.filled || entries.get(entry.item.id) !== entry) return;
+    return entry.saving = adopt(entry).finally(() => { entry.saving = null; });
+  }
+
+  async function adopt(entry) {
+    const { type, item, link } = entry, { id } = item;
+    const sent = { ...item };
+    delete sent.draft;
+    try {
+      if (!S[type].some(x => x.id === id)) await EditorSave.insertListItem(type, sent);
+    } catch {
+      entry.timer = setTimeout(autosave, 5000, entry);
+      if (!entry.unsaved) { entry.unsaved = true; materialSaved(item); }
+      return;
+    }
+    const index = S[type].findIndex(x => x.id === id), stored = S[type][index];
+    delete item.draft;
+    S[type][index] = item;
+    remove(id);
+    // 저장 요청이 오가는 사이에 더 쓴 글은 평소의 자동 저장이 이어받는다.
+    if (JSON.stringify(stored) !== JSON.stringify(item)) markListDirty(type);
+    if (link) attach(id, link);
+    renderNav();
+    materialSaved(item);
+  }
+
+  // 파일은 목록에 있는 소재에만 올릴 수 있다. 빈 글에 사진부터 넣어도 먼저 저장한다.
+  async function ensure(item) {
+    const entry = entries.get(item.id);
+    if (!entry) return;
+    update(item, true);
+    await autosave(entry);
+    if (item.draft) throw new Error('소재를 저장하지 못했습니다.');
+  }
+
+  function attach(id, link) {
+    const p = findProject(link.pid), q = p?.questions.find(q => q.id === link.qid);
+    if (q && !q.materialIds.includes(id)) { q.materialIds.push(id); markDirty(p); }
   }
 
   function remove(id) {
@@ -93,7 +151,7 @@ const LibraryDrafts = (() => {
   async function save() {
     const id = currentId(), entry = entries.get(id);
     if (!entry?.filled || entry.saving) return;
-    const { type, item, link } = entry;
+    const { type, item } = entry;
     const saved = { ...item, updatedAt: Date.now() };
     delete saved.draft;
     entry.saving = true;
@@ -107,10 +165,6 @@ const LibraryDrafts = (() => {
       return;
     }
     remove(id);
-    if (type === 'materials' && link) {
-      const p = findProject(link.pid), q = p?.questions.find(q => q.id === link.qid);
-      if (q && !q.materialIds.includes(id)) { q.materialIds.push(id); markDirty(p); }
-    }
     if (S.route.view === type) render();
     else renderNav();
     toast('저장했습니다');
@@ -127,5 +181,5 @@ const LibraryDrafts = (() => {
   window.addEventListener('beforeunload', e => {
     if ([...entries.values()].some(x => x.failed || x.saving)) { e.preventDefault(); e.returnValue = ''; }
   });
-  return { start, load, get, leaveBlank, update, menu, controls, save };
+  return { start, load, resume, get, leaveBlank, update, menu, controls, notice, ensure, save };
 })();

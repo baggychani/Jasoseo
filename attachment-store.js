@@ -11,6 +11,8 @@ const { safeId, httpError, stamp, newId } = require('./data-files');
 
 // 자격·스펙마다 넣어 둔 파일(자격증 사본 등)은 지원서 파일과 같은 곳에: files/spec_<id>/
 const SPEC_OWNER = 'spec_';
+// 소재 글에 넣은 사진과 파일: files/mat_<id>/. 글에는 [[사진: 이름]]처럼 이름만 남는다(note-editor.js).
+const MATERIAL_OWNER = 'mat_';
 
 // ---------- 지원서별 파일 ----------
 // files/<지원서 id>/<파일 이름> — 공고문, 지난 자소서, 증빙 서류 등. 지우면 trash/files/로 옮김
@@ -44,12 +46,14 @@ function freeName(dir, name) {
 const THUMB_DIR = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'Jasoseol', 'thumbs');
 
 // 기기 연동 시 데이터 경로가 바뀐다. 시작할 때 경로를 고정하지 않고 각 작업에서 확인한다.
-function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log }) {
+function createAttachmentStore({ getDirs, projectFile, readSpecs, readMaterials, serial, log }) {
   const specOwner = (id) => safeId(SPEC_OWNER + safeId(id));
+  const materialOwner = (id) => safeId(MATERIAL_OWNER + safeId(id));
 
-  // 파일 주인(지원서 또는 자격·스펙)이 있는지
+  // 파일 주인(지원서, 자격·스펙, 소재)이 있는지
   async function ownerExists(owner) {
     if (owner.startsWith(SPEC_OWNER)) return (await readSpecs()).some((s) => SPEC_OWNER + s.id === owner);
+    if (owner.startsWith(MATERIAL_OWNER)) return (await readMaterials()).some((m) => MATERIAL_OWNER + m.id === owner);
     return fs.existsSync(projectFile(owner));
   }
 
@@ -103,7 +107,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
     const checkDir = () => {
       if (dir !== filesDir(pid)) throw httpError(409, '데이터 폴더가 바뀌어 업로드를 중단했습니다.');
     };
-    if (!(await ownerExists(pid))) throw httpError(404, pid.startsWith(SPEC_OWNER) ? '없는 자격·스펙 항목' : '없는 지원서');
+    if (!(await ownerExists(pid))) throw httpError(404, pid.startsWith(SPEC_OWNER) ? '없는 자격·스펙 항목' : pid.startsWith(MATERIAL_OWNER) ? '없는 소재' : '없는 지원서');
     if (Number(req.headers['content-length'] || 0) > MAX_FILE) throw httpError(413, '파일이 너무 큽니다 (200MB까지)');
     checkDir();
     await fsp.mkdir(dir, { recursive: true });
@@ -349,9 +353,9 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, serial, log })
   }
 
   return {
-    specOwner, ownerExists, specFileCounts, filesDir, listFiles,
+    specOwner, materialOwner, ownerExists, specFileCounts, filesDir, listFiles,
     receiveFile, serveFile, serveTrashFile, serveThumb, pdfPage, deleteFile, openFile, pregenThumbs, cleanThumbs,
   };
 }
 
-module.exports = { OPEN_EXT, createAttachmentStore, SPEC_OWNER, safeFileName, freeName };
+module.exports = { OPEN_EXT, createAttachmentStore, SPEC_OWNER, MATERIAL_OWNER, safeFileName, freeName };

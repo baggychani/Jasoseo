@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { html, model } = require('../public/note-editor.js');
-const { read, plain, format, changeList, replace, enter, marker, caret, maskAt } = model;
+const { read, plain, format, changeList, replace, enter, marker, caret, maskAt, pack, renumber, autofix } = model;
 const range = (row, col, endRow, endCol) => ({ anchor: { row, col }, focus: { row: endRow, col: endCol } });
 const rich = lines => JSON.parse(JSON.stringify({ version: 1, lines }));
 
@@ -104,4 +104,61 @@ test('여러 줄을 평문으로 교체해도 양끝과 남은 서식 및 선택
   assert.deepEqual(after.lines[1].runs, [['항목', 0], [' 뒤', 1]]);
   assert.deepEqual(after.sel, caret(1, 2));
   assert.equal(plain(before), '앞 삭제\n삭제 뒤');
+});
+
+test('1. 뒤 공백은 번호 목록이 되고 Enter로 이어지며, 줄이 늘거나 줄면 번호를 다시 매긴다', () => {
+  const first = marker(read('1.가'), caret(0, 2));
+  assert.equal(plain(first.lines), '1. 가');
+  assert.equal(marker(read('3)'), caret(0, 2)).lines[0].num, 3);
+  assert.equal(marker(read('2023.'), caret(0, 5)), null);
+  let lines = read('1. 가\n2. 나\n3. 다');
+  const split = enter(lines, caret(0, 1), false, 0);
+  lines = renumber(lines, split.lines);
+  assert.equal(plain(lines), '1. 가\n2. \n3. 나\n4. 다');
+  const exit = enter(lines, caret(1, 0), false, 0);
+  assert.equal(plain(renumber(lines, exit.lines)), '1. 가\n\n2. 나\n3. 다');
+  const inner = changeList(lines, caret(2, 0), 'in');
+  assert.equal(plain(renumber(lines, inner)), '1. 가\n2. \n  1. 나\n3. 다');
+  // 글자만 고친 목록과 손대지 않은 목록의 번호는 그대로 둔다
+  const own = read('1. 가\n1. 나\n\n글');
+  assert.equal(plain(renumber(own, replace(own, caret(0, 1), '!', 0).lines)), '1. 가!\n1. 나\n\n글');
+  assert.equal(plain(renumber(own, enter(own, caret(3, 1), false, 0).lines)), '1. 가\n1. 나\n\n글\n');
+});
+
+test('글머리표와 번호 목록을 서로 바꾸고 같은 버튼을 다시 누르면 푼다', () => {
+  const sel = range(0, 0, 1, 1), lines = read('- 가\n- 나');
+  const numbered = changeList(lines, sel, 'number');
+  assert.equal(plain(numbered), '1. 가\n2. 나');
+  assert.equal(plain(changeList(numbered, sel, 'list')), '- 가\n- 나');
+  assert.equal(plain(changeList(numbered, sel, 'number')), '가\n나');
+});
+
+test('번호 목록의 서식 정보는 옛 버전이 읽는 형식이고 다시 열면 그대로다', () => {
+  let lines = read('1. 가나\n  2. 다\n끝');
+  lines = format(lines, range(0, 0, 0, 1), 1);
+  lines = replace(lines, caret(0, 2), '\n둘째', 0, 'soft').lines;
+  const text = plain(lines), packed = pack(lines);
+  assert.equal(text, '1. 가나\n둘째\n  2. 다\n끝');
+  assert.ok(packed.every(line => line.level === 0 && !('num' in line)));
+  // 1.3.2의 평문 규칙으로 읽어도 원문과 같다
+  assert.equal(packed.map(line => line.runs.map(run => run[0]).join('')).join('\n'), text);
+  assert.deepEqual(read(text, rich(packed)), lines);
+  assert.match(html(text, rich(packed)), /data-num="1"><b>가<\/b>나/);
+  for (const own of ['01. 가', '2023. 5. 1', '1.가', '3. 1 운동\n7. 끝']) assert.equal(plain(read(own)), own);
+});
+
+test('화살표와 기호, **굵게**를 치는 대로 바꾼다', () => {
+  const type = text => {
+    let lines = read(''), sel = caret(0, 0);
+    for (const char of text) {
+      ({ lines, sel } = replace(lines, sel, char, 0));
+      const fixed = autofix(lines, sel, 0);
+      if (fixed) ({ lines, sel } = fixed);
+    }
+    return lines;
+  };
+  assert.equal(plain(type('가 -> 나 <- 다 <-> 라 --> 마')), '가 → 나 ← 다 ↔ 라 → 마');
+  assert.equal(plain(type('=> >= <= != +- ...')), '⇒ ≥ ≤ ≠ ± …');
+  assert.deepEqual(type('앞 **굵게** 뒤')[0].runs, [['앞 ', 0], ['굵게', 1], [' 뒤', 0]]);
+  assert.equal(plain(type('2 ** 3 ** 4')), '2 ** 3 ** 4');
 });
