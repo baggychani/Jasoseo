@@ -20,7 +20,7 @@ public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cla
 
 # 같은 브라우저 프로세스에 일반 창과 앱 창이 함께 있어 MainWindowHandle만으로는 찾을 수 없다.
 # 이름을 바꾸기 전에 열어 둔 창은 제목이 아직 '자소설'이다.
-function Find-JasoseorapWindow($skip = @()) {
+function Find-JasoseorabWindow($skip = @()) {
   foreach ($title in '자소서랍', '자소설') {
     $handle = [IntPtr]::Zero
     while (($handle = [Jaso.AppWindow]::FindWindowEx([IntPtr]::Zero, $handle, 'Chrome_WidgetWin_1', $title)) -ne [IntPtr]::Zero) {
@@ -81,12 +81,12 @@ static void Write(IPropertyStore store, string icon, string id, string name, str
   else { [Jaso.TaskbarIcon]::Set([IntPtr]$target, $icon, $id, $name, $command) }
 }
 
-function Set-JasoseorapIcon($handle) {
+function Set-JasoseorabIcon($handle) {
   # 아이콘을 바꾸지 못해도 자소서랍은 그대로 열려야 한다.
   try {
     $command = "`"$env:SystemRoot\System32\wscript.exe`" `"$(Join-Path $appRoot 'hidden.vbs')`" launch.ps1"
     # Windows는 경로가 같으면 옛 그림을 계속 보여 줄 수 있다. 그림을 바꿀 때는 파일 이름의 번호도 올린다.
-    Set-TaskbarIcon $handle (Join-Path $appRoot 'public\app-3.ico') 'Jasoseorap' '자소서랍' $command
+    Set-TaskbarIcon $handle (Join-Path $appRoot 'public\app-3.ico') 'Jasoseorab' '자소서랍' $command
   } catch {
     Add-Content -LiteralPath (Join-Path $appRoot 'logs\server.log') -Value "$(Get-Date -Format s) [window-icon] 작업표시줄 아이콘 지정 실패: $($_.Exception.Message)" -Encoding utf8 -ErrorAction SilentlyContinue
   }
@@ -96,7 +96,7 @@ if ($Apply) {
   $timer = [Diagnostics.Stopwatch]::StartNew()
   $done = @()
   do {
-    while (($handle = Find-JasoseorapWindow $done) -ne [IntPtr]::Zero) { Set-JasoseorapIcon $handle; $done += $handle }
+    while (($handle = Find-JasoseorabWindow $done) -ne [IntPtr]::Zero) { Set-JasoseorabIcon $handle; $done += $handle }
     if ($done) { break }
     Start-Sleep -Milliseconds 200
   } while ($timer.Elapsed.TotalSeconds -lt 5)
@@ -116,6 +116,6 @@ if ($MovePins) {
     $link.SetIconLocation($icon, 0)
     $link.Save()
     # 창과 고정한 아이콘의 이름표가 다르면 작업표시줄에 두 개로 나뉘어 보인다.
-    Set-TaskbarIcon $file.FullName $icon 'Jasoseorap' '자소서랍' "`"$($link.Path)`" $($link.Arguments)"
+    Set-TaskbarIcon $file.FullName $icon 'Jasoseorab' '자소서랍' "`"$($link.Path)`" $($link.Arguments)"
   }
 }

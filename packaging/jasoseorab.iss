@@ -18,7 +18,7 @@ AppVerName=자소서랍 {#Version}
 AppPublisher=배기찬
 AppPublisherURL=https://github.com/baggychani/Jasoseo
 VersionInfoVersion={#Version}
-DefaultDirName={#LocalRoot}\Programs\Jasoseorap
+DefaultDirName={#LocalRoot}\Programs\Jasoseorab
 UsePreviousAppDir=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -39,7 +39,7 @@ RestartApplications=no
 Compression={#Pack}
 SolidCompression=yes
 OutputDir={#Output}
-OutputBaseFilename=Jasoseorap-Setup-{#Version}
+OutputBaseFilename=Jasoseorab-Setup-{#Version}
 
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
@@ -59,11 +59,11 @@ Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1 -New
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" keep-alive.ps1"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
 
 [UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\stop.ps1"""; Flags: runhidden; RunOnceId: "StopJasoseorap"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\stop.ps1"""; Flags: runhidden; RunOnceId: "StopJasoseorab"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\logs"
-Type: filesandordirs; Name: "{#LocalRoot}\Jasoseorap\updates"
+Type: filesandordirs; Name: "{#LocalRoot}\Jasoseorab\updates"
 
 [Code]
 var
@@ -81,10 +81,10 @@ begin
   Staged := ExpandConstant('{tmp}\') + '{app}';
   Node := ExpandConstant('{app}\runtime\node.exe');
   if (Mode = 'adopt') or (Mode = 'verify') then Node := Staged + '\runtime\node.exe';
-  if Mode = 'restore' then Node := ExpandConstant('{#LocalRoot}\Jasoseorap\rollback\program\runtime\node.exe');
+  if Mode = 'restore' then Node := ExpandConstant('{#LocalRoot}\Jasoseorab\rollback\program\runtime\node.exe');
   if Mode = 'abandon' then Node := ExpandConstant('{#OldApp}\runtime\node.exe');
   Result := Exec(Node, '"' + ExpandConstant('{tmp}\update-recovery.js') + '" ' + Mode +
-    ' "' + ExpandConstant('{app}') + '" "' + ExpandConstant('{#LocalRoot}\Jasoseorap') + '" "v{#Version}" "' + ExpandConstant('{#OldData}') + '" "' + Staged + '"',
+    ' "' + ExpandConstant('{app}') + '" "' + ExpandConstant('{#LocalRoot}\Jasoseorab') + '" "v{#Version}" "' + ExpandConstant('{#OldData}') + '" "' + Staged + '"',
     ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
@@ -122,7 +122,7 @@ begin
   if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\prepare.ps1') + '"' +
     ' -App "' + ExpandConstant('{app}') + '"' +
-    ' -Data "' + ExpandConstant('{#LocalRoot}\Jasoseorap') + '"' +
+    ' -Data "' + ExpandConstant('{#LocalRoot}\Jasoseorab') + '"' +
     ' -OldApp "' + ExpandConstant('{#OldApp}') + '"' +
     ' -OldData "' + ExpandConstant('{#OldData}') + '"' +
     ' -Startup "' + ExpandConstant('{#Startup}') + '"' +
@@ -193,5 +193,5 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
     MsgBox('작성한 글은 지우지 않았습니다. 다시 설치하면 이어서 쓸 수 있습니다.' + #13#10#13#10 +
-      ExpandConstant('{#LocalRoot}\Jasoseorap'), mbInformation, MB_OK);
+      ExpandConstant('{#LocalRoot}\Jasoseorab'), mbInformation, MB_OK);
 end;

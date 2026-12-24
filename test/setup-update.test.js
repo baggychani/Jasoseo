@@ -12,7 +12,7 @@ const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const base = 'https://github.com/baggychani/Jasoseo/releases/download/v1.0.1/';
 
 async function fixture(t, { data = Buffer.from('설치 파일'), asset = {}, badSignature = false, exit = 0 } = {}) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseorap setup '));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseorab setup '));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const dir = path.join(root, 'updates');
   const calls = [], runs = [];
@@ -24,9 +24,9 @@ async function fixture(t, { data = Buffer.from('설치 파일'), asset = {}, bad
       calls.push(url);
       if (url.startsWith('https://api.github.com/')) {
         return Response.json({ tag_name: 'v1.0.1', prerelease: false, draft: false,
-          body: '<!-- jasoseorap-ed25519:' + signature.toString('base64') + ' -->',
-          assets: [{ name: 'Jasoseorap-Setup-1.0.1.exe', size: Buffer.byteLength('설치 파일'), digest,
-          browser_download_url: base + 'Jasoseorap-Setup-1.0.1.exe', ...asset }] });
+          body: '<!-- jasoseorab-ed25519:' + signature.toString('base64') + ' -->',
+          assets: [{ name: 'Jasoseorab-Setup-1.0.1.exe', size: Buffer.byteLength('설치 파일'), digest,
+          browser_download_url: base + 'Jasoseorab-Setup-1.0.1.exe', ...asset }] });
       }
       return new Response(data);
     },
@@ -43,7 +43,7 @@ test('버전은 숫자로 비교하고 더 높은 정식 버전만 새 버전으
 
 test('저장소에서 실행하면 설치본으로 보지 않는다', async t => {
   assert.equal(readInstall(path.resolve(__dirname, '..')), null);
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseorap setup '));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseorab setup '));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(path.join(root, 'installed.json'), '{"version":"1.0.0"}');
   assert.deepEqual(readInstall(root), { version: '1.0.0' });
@@ -72,7 +72,7 @@ test('확인한 설치 파일은 한 번만 받고, 바뀌었거나 설치에 �
 test('검증값이 다르거나 없고, 다른 주소이거나 설치 파일이 없는 릴리스는 받지 않는다', async t => {
   for (const options of [
     { badSignature: true }, { data: Buffer.from('설치 파읽') }, { data: Buffer.alloc(1000) }, { asset: { digest: null } },
-    { asset: { name: 'other.exe' } }, { asset: { browser_download_url: 'https://example.org/Jasoseorap-Setup-1.0.1.exe' } },
+    { asset: { name: 'other.exe' } }, { asset: { browser_download_url: 'https://example.org/Jasoseorab-Setup-1.0.1.exe' } },
     { asset: { size: 1024 ** 3 } },
   ]) {
     const { store, dir, runs } = await fixture(t, options);

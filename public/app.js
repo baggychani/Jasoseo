@@ -4,7 +4,7 @@
    자소서랍 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.4.0'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.4.1'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -537,11 +537,11 @@ function syncHeadH() {
   const y = Math.round(body.getBoundingClientRect().top);
   if (y > 20 && y < 240) {
     document.documentElement.style.setProperty('--head-h', y + 'px');
-    try { localStorage.setItem('jasoseorap:headH', y); } catch {}
+    try { localStorage.setItem('jasoseorab:headH', y); } catch {}
   }
 }
 try { // 첫 화면이 지원서가 아니어도 지난번 높이로 시작
-  const y = Number(localStorage.getItem('jasoseorap:headH'));
+  const y = Number(localStorage.getItem('jasoseorab:headH'));
   if (y > 20 && y < 240) document.documentElement.style.setProperty('--head-h', y + 'px');
 } catch {}
 function watchHeadH() {

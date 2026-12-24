@@ -32,8 +32,8 @@ test('열린 창의 임시본을 건드리지 않고 이전 형식과 닫힌 창
   c.save(draft(4));
   c.clear('p');
   assert.deepEqual((await c.scan()).drafts.map(d => d.value.t), [1]);
-  live.delete('jasoseorap-draft:a');
-  live.delete('jasoseorap-draft:b');
+  live.delete('jasoseorab-draft:a');
+  live.delete('jasoseorab-draft:b');
   const { drafts } = await c.scan();
   assert.deepEqual(drafts.map(d => d.value.t), [3, 2, 1]);
   assert.ok(c.remove(drafts[1]));
@@ -202,7 +202,7 @@ test('창을 닫을 때 보내지 못한 목록은 닫힌 창의 것만 복구 �
   const a = open('a'), b = open('b');
   assert.ok(a.saveList({ kind: 'materials', t: 1, base: 'v1', list: [{ id: 'm' }] }));
   assert.deepEqual((await b.scan()).lists, []);
-  live.delete('jasoseorap-draft:a');
+  live.delete('jasoseorab-draft:a');
   const { lists } = await b.scan();
   assert.equal(lists.length, 1);
   assert.equal(lists[0].value.base, 'v1');

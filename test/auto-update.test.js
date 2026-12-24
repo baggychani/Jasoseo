@@ -97,7 +97,7 @@ test('창을 열면 바로 확인하되 자주 묻지 않고, 다른 창이 없�
 
 // 네트워크에 접속하지 않고 실제 Git으로 원격 릴리스와 별도의 설치본을 만든다.
 async function fixture(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseorap update '));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseorab update '));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const source = path.join(root, 'remote');
   const app = path.join(root, 'app');

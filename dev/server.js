@@ -9,18 +9,18 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const repo = require('./sync').repository(ROOT);
-const checked = process.env.JASOSEORAP_DEV_SYNC;
-const HOME = process.env.JASOSEORAP_DEV_HOME || path.join(ROOT, 'data-dev', 'sandbox');
+const checked = process.env.JASOSEORAB_DEV_SYNC;
+const HOME = process.env.JASOSEORAB_DEV_HOME || path.join(ROOT, 'data-dev', 'sandbox');
 const CONFIG = path.join(HOME, 'config.json');
 fs.mkdirSync(HOME, { recursive: true });
 
-for (const key of Object.keys(process.env)) if (key.startsWith('JASOSEORAP_')) delete process.env[key];
+for (const key of Object.keys(process.env)) if (key.startsWith('JASOSEORAB_')) delete process.env[key];
 Object.assign(process.env, {
   PORT: process.env.PORT || '4331', // PORT를 정하면 자동 업데이트도 꺼진다.
-  JASOSEORAP_CONFIG: CONFIG,
-  JASOSEORAP_DATA: path.join(HOME, 'data'),
-  JASOSEORAP_LOCAL: path.join(HOME, 'data'),
-  JASOSEORAP_NAME: os.hostname() + ' 개발판',
+  JASOSEORAB_CONFIG: CONFIG,
+  JASOSEORAB_DATA: path.join(HOME, 'data'),
+  JASOSEORAB_LOCAL: path.join(HOME, 'data'),
+  JASOSEORAB_NAME: os.hostname() + ' 개발판',
   LOCALAPPDATA: HOME, // ChatGPT 로그인과 미리보기 캐시의 위치
 });
 

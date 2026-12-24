@@ -11,8 +11,8 @@ const FOLDER = '자소서데이터';
 // 모르는 파일이 있으면 복사를 멈춘다. 그래서 새 이름은 이미 있을 때만 쓰고, 만들 때는 옛 이름을 유지한다.
 const MARKER = 'jasoseol.storage.json';
 const LOCK = 'jasoseol.lock';
-const MARKERS = ['jasoseorap.storage.json', MARKER];
-const LOCKS = ['jasoseorap.lock', LOCK];
+const MARKERS = ['jasoseorab.storage.json', MARKER];
+const LOCKS = ['jasoseorab.lock', LOCK];
 const present = (dir, names) => names.map(name => path.join(dir, name)).find(file => fs.existsSync(file));
 const markerFile = dir => present(dir, MARKERS) || path.join(dir, MARKER);
 const lockFile = dir => present(dir, LOCKS) || path.join(dir, LOCK);
@@ -77,7 +77,7 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
       if (!rel && LOCKS.includes(name) && s.isFile()) { hasLock = true; continue; }
       if (!rel && MARKERS.includes(name) && s.isFile()) {
         marker = json(await fsp.readFile(file), key);
-        if (!['Jasoseorap', 'Jasoseol'].includes(marker?.app) || marker.version !== 1 || !marker.id) throw fail('자소서랍 데이터 폴더 식별 정보가 올바르지 않습니다.');
+        if (!['Jasoseorab', 'Jasoseol'].includes(marker?.app) || marker.version !== 1 || !marker.id) throw fail('자소서랍 데이터 폴더 식별 정보가 올바르지 않습니다.');
         continue;
       }
       if (!rel && !(s.isDirectory() ? DIRS : ROOT_FILES).includes(name)) {

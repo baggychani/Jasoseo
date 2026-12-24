@@ -4,7 +4,7 @@
 // 기기 연동 가림막에 멈춘 창에서도 업데이트할 수 있게 그 위에 띄운다.
 function watchUpdates() {
   const id = uid(), url = '/api/update/window?id=' + id, opened = Date.now();
-  const LATER = 'js-update-later', channel = new BroadcastChannel('jasoseorap-install');
+  const LATER = 'js-update-later', channel = new BroadcastChannel('jasoseorab-install');
   let interacted = false, prompted = false, failure = '', summary = '', ticket = '', refused = '';
   const markWork = e => { if (e.isTrusted) interacted = true; };
   for (const type of ['pointerdown', 'keydown', 'input']) {

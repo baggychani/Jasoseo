@@ -9,8 +9,8 @@ const { chromium } = require('playwright-core');
 const sharp = require('sharp');
 const { createKongiArt } = require('../public/kongi-character.js');
 
-const house = '홈 Jasoseorap Home';
-const materials = '소재 창고 빈 화면 Jasoseorap Empty Materials';
+const house = '홈 Jasoseorab Home';
+const materials = '소재 창고 빈 화면 Jasoseorab Empty Materials';
 
 // Windows 아이콘의 각 크기에 독립된 투명 PNG를 넣는다. 256px은 디렉터리에서 0으로 표시한다.
 function windowsIcon(entries) {
@@ -56,7 +56,7 @@ async function render(source) {
 async function main() {
   if (!process.argv[2]) throw new Error('3D_Assets 경로를 지정하세요.');
   const gallery = path.resolve(process.argv[2]);
-  const original = path.join(gallery, '원본', '자소서랍 Jasoseorap');
+  const original = path.join(gallery, '원본', '자소서랍 Jasoseorab');
   const source = path.join(original, 'source');
   const app = path.join(__dirname, '..', 'public');
   const preview = fs.readFileSync(path.join(source, '미리보기.html'), 'utf8');

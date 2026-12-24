@@ -9,11 +9,11 @@ Set-Location -LiteralPath $root
 
 # 중복 실행 방지
 $created = $false
-$mutex = New-Object System.Threading.Mutex($true, 'Local\JasoseorapKeepAlive', [ref]$created)
+$mutex = New-Object System.Threading.Mutex($true, 'Local\JasoseorabKeepAlive', [ref]$created)
 if (-not $created) { exit 0 }
 
 # 복사 도중 전원이 꺼진 경우 다음 시작에서 프로그램만 복원한다.
-$homeDir = Join-Path (Split-Path -Parent (Split-Path -Parent $root)) 'Jasoseorap'
+$homeDir = Join-Path (Split-Path -Parent (Split-Path -Parent $root)) 'Jasoseorab'
 $backup = Join-Path $homeDir 'rollback'
 if ((Test-Path -LiteralPath (Join-Path $root 'installed.json')) -and (Test-Path -LiteralPath "$backup\pending.json")) {
   & "$backup\program\runtime\node.exe" "$backup\recover.js" resume $root $homeDir
@@ -47,7 +47,7 @@ if (-not (Test-Path -LiteralPath $node)) { $node = (Get-Command node.exe -Comman
 if (-not $node) { $node = 'C:\Program Files\nodejs\node.exe' }
 $serverScript = '"' + (Join-Path $root 'server.js') + '"'
 
-$env:JASOSEORAP_WATCHED = '1'
+$env:JASOSEORAB_WATCHED = '1'
 $fails = 0
 while ($true) {
  try {
@@ -72,7 +72,7 @@ while ($true) {
 
   if ($code -eq 42) {
     # 업데이트 시도 후 즉시 다시 시작한다. 다음 확인은 한 시간 뒤에 한다.
-    $env:JASOSEORAP_UPDATE_DELAY = '1'
+    $env:JASOSEORAB_UPDATE_DELAY = '1'
     $fails = 0
     continue
   }

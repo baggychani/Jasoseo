@@ -14,9 +14,9 @@ const put = (file, text = '') => { fs.mkdirSync(path.dirname(file), { recursive:
 const read = file => fs.readFileSync(file, 'utf8');
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorap old '));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorab old '));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
-  const app = path.join(root, 'Programs', 'Jasoseorap'), data = path.join(root, 'Jasoseorap');
+  const app = path.join(root, 'Programs', 'Jasoseorab'), data = path.join(root, 'Jasoseorab');
   const oldApp = path.join(root, 'Programs', 'Jasoseol'), oldData = path.join(root, 'Jasoseol');
   put(path.join(oldApp, 'installed.json'), '{"version":"1.4.0"}');
   put(path.join(oldApp, 'server.js'));
@@ -89,22 +89,22 @@ test('동기화 폴더의 잠금은 옛 버전도 보는 이름으로 쓰고, �
   const lock = createDeviceLock({ id: 'm1', name: '시험' });
   lock.writeLock({ held: true }, dir);
   assert.equal(fs.existsSync(path.join(dir, 'jasoseol.lock')), true);
-  put(path.join(dir, 'jasoseorap.lock'), JSON.stringify({ id: 'm2', name: '노트북', held: true, at: 1 }));
+  put(path.join(dir, 'jasoseorab.lock'), JSON.stringify({ id: 'm2', name: '노트북', held: true, at: 1 }));
   assert.equal(lock.readLock(dir).id, 'm2');
   assert.throws(() => lock.requireOwner(dir), /다른 기기/);
   lock.writeLock({ held: true }, dir);
-  assert.equal(JSON.parse(read(path.join(dir, 'jasoseorap.lock'))).id, 'm1');
+  assert.equal(JSON.parse(read(path.join(dir, 'jasoseorab.lock'))).id, 'm1');
 
   const shared = path.join(oldData, 'shared');
   for (const name of ['projects', 'files']) fs.mkdirSync(path.join(shared, name), { recursive: true });
-  put(path.join(shared, 'jasoseorap.storage.json'), '{"app":"Jasoseorap","version":1,"id":"x"}');
+  put(path.join(shared, 'jasoseorab.storage.json'), '{"app":"Jasoseorab","version":1,"id":"x"}');
   assert.equal((await storage.inspect(shared, { destination: true })).marker.id, 'x');
   assert.equal(storage.targetPath(shared), shared);
 });
 
 test('1.4.0까지의 설치본이 확인하는 서명 내용은 파일 이름만 다르다', () => {
-  assert.equal(assetName('v1.5.0'), 'Jasoseorap-Setup-1.5.0.exe');
+  assert.equal(assetName('v1.5.0'), 'Jasoseorab-Setup-1.5.0.exe');
   assert.equal(String(manifest('v1.5.0', 3, 'abc', 'Jasoseol-Setup.exe')),
     'baggychani/Jasoseo\nwindows-x64\nv1.5.0\nJasoseol-Setup.exe\n3\nabc');
-  assert.match(String(manifest('v1.5.0', 3, 'abc')), /\nJasoseorap-Setup-1\.5\.0\.exe\n/);
+  assert.match(String(manifest('v1.5.0', 3, 'abc')), /\nJasoseorab-Setup-1\.5\.0\.exe\n/);
 });

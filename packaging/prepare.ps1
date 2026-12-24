@@ -18,9 +18,9 @@ $previous = $null
 $stopped = $false
 
 # 같은 방식의 다른 앱(keep-alive.ps1, server.js)을 건드리지 않게 내용으로 확인한다.
-function Test-Jasoseorap($Root) {
+function Test-Jasoseorab($Root) {
   if (!$Root -or !(Test-Path -LiteralPath (Join-Path $Root 'server.js') -PathType Leaf)) { return $false }
-  if ([IO.File]::ReadAllText((Join-Path $Root 'server.js')) -match "app: 'Jaso(seorap|seol)'") { return $true }
+  if ([IO.File]::ReadAllText((Join-Path $Root 'server.js')) -match "app: 'Jaso(seorab|seol)'") { return $true }
   $page = Join-Path $Root 'public\index.html'
   return (Test-Path -LiteralPath $page) -and [IO.File]::ReadAllText($page) -match '<title>[^<]*(자소서랍|자소설|자소서 작업실)'
 }
@@ -56,7 +56,7 @@ try {
       if ($arguments -match 'dev[\\/]launch\.ps1') { continue }
       if ($arguments -notmatch '"([^"]+)\\(?:hidden\.vbs|keep-alive\.ps1|launch\.ps1)"') { continue }
       $root = $Matches[1]
-      if ($root -ne $App -and (Test-Jasoseorap $root)) { $links += [pscustomobject]@{ Path = $file.FullName; Root = $root } }
+      if ($root -ne $App -and (Test-Jasoseorab $root)) { $links += [pscustomobject]@{ Path = $file.FullName; Root = $root } }
     }
   }
 
@@ -67,7 +67,7 @@ try {
   $liveData = $null
   foreach ($entry in Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'") {
     $root = Get-WatcherRoot $entry
-    if (!$root -or !(Test-Jasoseorap $root)) { continue }
+    if (!$root -or !(Test-Jasoseorab $root)) { continue }
     $watchers += $entry
     $servers += @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($entry.ProcessId) AND Name = 'node.exe'" |
       Where-Object { $_.CommandLine -match 'server\.js' })
@@ -77,19 +77,19 @@ try {
     $entry = Get-Entry $id
     if (!$entry -or $entry.Name -ne 'node.exe') { continue }
     $known = $servers.ProcessId -contains $id
-    if (!$known -and (Get-Api '/api/ping').app -notin 'Jasoseorap', 'Jasoseol') { continue }
+    if (!$known -and (Get-Api '/api/ping').app -notin 'Jasoseorab', 'Jasoseol') { continue }
     if (!$known) { $servers += $entry }
     if ($entry.CommandLine -match '"([^"]+)\\server\.js"' -and $Matches[1] -notin $App, $OldApp) { $running = $Matches[1] }
     $liveData = (Get-Api '/api/info').dataDir
     # 폴더에서 직접 켜면 경로를 알 수 없으므로 데이터 폴더의 위치로 찾는다.
     if (!$running -and $liveData) {
       $root = Split-Path -Parent $liveData
-      if ($root -and $root -ne $App -and (Test-Jasoseorap $root)) { $running = $root }
+      if ($root -and $root -ne $App -and (Test-Jasoseorab $root)) { $running = $root }
     }
   }
   $source = $running
   if (!$source) { $source = $links.Root | Where-Object { $_ -and $_ -ne $OldApp } | Select-Object -First 1 }
-  $current = if (Test-Jasoseorap $App) { $App } elseif (Test-Jasoseorap $OldApp) { $OldApp }
+  $current = if (Test-Jasoseorab $App) { $App } elseif (Test-Jasoseorab $OldApp) { $OldApp }
   if ($watchers -or $servers) {
     $previous = if ($running) { $running } else { $current }
   }

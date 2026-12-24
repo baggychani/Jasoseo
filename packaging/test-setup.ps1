@@ -15,8 +15,8 @@ function Get-Json($Path) {
   $value # 5.1은 배열을 한 덩어리로 내보내므로 변수에 담아 푼다.
 }
 # 1.4.0까지는 폴더 이름이 Jasoseol이었다.
-$app = "$env:LOCALAPPDATA\Programs\Jasoseorap"
-$data = "$env:LOCALAPPDATA\Jasoseorap"
+$app = "$env:LOCALAPPDATA\Programs\Jasoseorab"
+$data = "$env:LOCALAPPDATA\Jasoseorab"
 $oldApp = "$env:LOCALAPPDATA\Programs\Jasoseol"
 $oldData = "$env:LOCALAPPDATA\Jasoseol"
 $setupLog = Join-Path $env:RUNNER_TEMP 'setup.log'
@@ -138,7 +138,7 @@ if ($renaming) {
   $item = (New-Object -ComObject Shell.Application).Namespace($pins).ParseName('자소서랍.lnk')
   $pin = $item.GetLink
   if ($pin.Arguments -ne "`"$app\hidden.vbs`" launch.ps1" -or $pin.WorkingDirectory -ne $app) { throw "고정한 아이콘이 옛 폴더를 가리킵니다: $($pin.Arguments)" }
-  if ($item.ExtendedProperty('System.AppUserModel.ID') -ne 'Jasoseorap') { throw '고정한 아이콘의 이름표가 창과 다릅니다.' }
+  if ($item.ExtendedProperty('System.AppUserModel.ID') -ne 'Jasoseorab') { throw '고정한 아이콘의 이름표가 창과 다릅니다.' }
   '옛 이름의 폴더와 고정한 아이콘 옮기기 확인'
 }
 

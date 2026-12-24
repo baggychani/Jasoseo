@@ -12,7 +12,7 @@ const storage = require('../sync-storage');
 const project = id => JSON.stringify({ id, name: id, questions: [{ id: 'q', content: '글' }] });
 
 function setup(t, { dirs = ['projects', 'history', 'backups', 'trash'], lock, local } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorap-wait-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorab-wait-'));
   const drive = path.join(root, 'My Drive', '자소서데이터'), localDir = path.join(root, 'data');
   for (const d of dirs) fs.mkdirSync(path.join(drive, d), { recursive: true });
   fs.mkdirSync(drive, { recursive: true });

@@ -9,7 +9,7 @@ const { crc32 } = require('node:zlib');
 const { createBackup } = require('../backup');
 
 async function fixture(t) {
-  const prefix = path.join(os.tmpdir(), 'jasoseorap-backup-test-');
+  const prefix = path.join(os.tmpdir(), 'jasoseorab-backup-test-');
   const root = await fsp.mkdtemp(prefix);
   t.after(async () => {
     assert.equal(path.dirname(path.resolve(root)), path.resolve(os.tmpdir()));
@@ -64,7 +64,7 @@ test('전체 ZIP에 한국어 파일, 이력, 제출본, 휴지통을 보존하�
     'trash/files/p-시간-공고.txt': '', 'trash/materials-deleted.jsonl': '{}\n',
   };
   for (const [name, bytes] of Object.entries(sample)) await put(name, bytes);
-  for (const name of ['chatgpt.json', 'jasoseorap.lock', 'config.json', 'files/p/.upload-abc.tmp', 'projects/a.json.1234.tmp']) {
+  for (const name of ['chatgpt.json', 'jasoseorab.lock', 'config.json', 'files/p/.upload-abc.tmp', 'projects/a.json.1234.tmp']) {
     await put(name, '비공개');
   }
   const zip = await createBackup(root);

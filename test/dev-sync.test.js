@@ -10,7 +10,7 @@ const { repository } = require('../dev/sync');
 
 // 실제 개발 폴더나 GitHub에 접근하지 않고 로컬에 두 저장소를 만든다.
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorap dev '));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorab dev '));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
   const source = path.join(root, 'remote'), app = path.join(root, 'local');
   const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test',

@@ -25,7 +25,7 @@ test('처음 보는 창마다 한 번만 아이콘을 지정하고, 실패해도
 });
 
 test('바로가기, 설치 파일, 창이 같은 아이콘 파일을 쓴다', () => {
-  const names = ['window-icon.ps1', 'install.ps1', 'packaging/jasoseorap.iss']
+  const names = ['window-icon.ps1', 'install.ps1', 'packaging/jasoseorab.iss']
     .flatMap(file => String(read(file)).match(/public\\app[\w-]*\.ico/g));
   assert.equal(new Set(names).size, 1);
   // app.ico와 app-2.ico는 옛 바로가기가 가리키므로 지우지 않는다. 그림은 같아야 한다.

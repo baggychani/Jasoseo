@@ -19,7 +19,7 @@ const RESTORE = Buffer.from([
   '4. 압축을 푼 data 폴더를 설치 폴더 안에 복사합니다. 기존 데이터와 합치지 마세요.',
   '5. start.bat으로 열어 복구 결과를 확인한 뒤 필요할 때만 기기 연동을 다시 설정합니다.',
   '',
-  '별도 데이터 경로(JASOSEORAP_DATA)를 사용 중이면 그 위치에 복구하세요.',
+  '별도 데이터 경로(JASOSEORAB_DATA)를 사용 중이면 그 위치에 복구하세요.',
   '지원서, 소재, 자격·스펙, 첨부파일, 수정·제출 기록, 날짜별 백업, 휴지통, 보관 설정을 포함합니다.',
   '브라우저 임시본·대화, 기기 연동과 로그인 정보는 포함하지 않습니다.',
   '개인정보와 증빙서류가 포함된 암호화되지 않은 백업입니다. 안전한 곳에 보관하세요.',
@@ -129,7 +129,7 @@ async function createBackup(dataDir) {
   if (!crc32) throw new Error('전체 백업에는 Node.js 22 이상이 필요합니다.');
   const root = path.resolve(dataDir);
   const entries = await inventory(root);
-  const file = path.join(os.tmpdir(), 'jasoseorap-' + randomUUID() + '.zip');
+  const file = path.join(os.tmpdir(), 'jasoseorab-' + randomUUID() + '.zip');
   const out = await fsp.open(file, 'wx', 0o600);
   const dispose = () => fsp.unlink(file).catch((e) => { if (e.code !== 'ENOENT') throw e; });
   let size;
@@ -150,7 +150,7 @@ async function createBackup(dataDir) {
       const date = new Date().toLocaleDateString('sv-SE');
       res.writeHead(200, {
         'Content-Type': 'application/zip',
-        'Content-Disposition': 'attachment; filename="jasoseorap-full-' + date + '.zip"',
+        'Content-Disposition': 'attachment; filename="jasoseorab-full-' + date + '.zip"',
         'Content-Length': size, 'Cache-Control': 'no-store',
       });
       await pipeline(fs.createReadStream(file), res);

@@ -1,4 +1,4 @@
-' Jasoseorap: run a PowerShell script with no window at all (not even a flash).
+' Jasoseorab: run a PowerShell script with no window at all (not even a flash).
 ' Usage: wscript.exe hidden.vbs keep-alive.ps1
 ' An optional second argument is passed on to the script (launch.ps1 -NewWindow).
 ' powershell -WindowStyle Hidden alone can still leave a console window open, so start it through this.

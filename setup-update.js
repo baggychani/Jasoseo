@@ -12,7 +12,7 @@ const { pipeline } = require('node:stream/promises');
 
 const API = 'https://api.github.com/repos/baggychani/Jasoseo/releases/tags/';
 const DOWNLOAD = 'https://github.com/baggychani/Jasoseo/releases/download/';
-const assetName = tag => `Jasoseorap-Setup-${tag.replace(/^v/, '')}.exe`;
+const assetName = tag => `Jasoseorab-Setup-${tag.replace(/^v/, '')}.exe`;
 const MAX_BYTES = 300 * 1024 * 1024;
 
 // installed.json은 설치 파일을 만들 때만 넣는다. 저장소에서 바로 실행하면 없다.
@@ -45,7 +45,7 @@ function runSetup(file) {
   // detached: 설치 파일이 이 서버를 끈 뒤에도 끝까지 실행된다.
   return spawn(file, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE=1'], {
     cwd: path.dirname(file), detached: true, stdio: 'ignore', windowsHide: true,
-    env: { ...process.env, JASOSEORAP_UPDATE_DELAY: '1' },
+    env: { ...process.env, JASOSEORAB_UPDATE_DELAY: '1' },
   });
 }
 
@@ -61,7 +61,7 @@ function setupStore({ version, dir, request = fetch, run = runSetup, publicKey =
     }
     const name = assetName(tag);
     const response = await request(API + encodeURIComponent(tag), {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Jasoseorap-updater' },
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Jasoseorab-updater' },
       redirect: 'error', signal: AbortSignal.timeout(12000),
     });
     if (!response.ok) throw new Error('GitHub HTTP ' + response.status);
@@ -73,7 +73,7 @@ function setupStore({ version, dir, request = fetch, run = runSetup, publicKey =
         asset.browser_download_url !== DOWNLOAD + tag + '/' + name) {
       throw new Error('릴리스에 확인할 수 있는 설치 파일이 없습니다.');
     }
-    const signature = /<!-- jasoseorap-ed25519:([A-Za-z0-9+/=]+) -->/.exec(notes)?.[1];
+    const signature = /<!-- jasoseorab-ed25519:([A-Za-z0-9+/=]+) -->/.exec(notes)?.[1];
     if (!signature || !crypto.verify(null, manifest(tag, asset.size, digest), publicKey, Buffer.from(signature, 'base64'))) {
       throw new Error('설치 파일의 배포자 서명을 확인하지 못했어요.');
     }

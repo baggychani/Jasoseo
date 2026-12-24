@@ -159,7 +159,7 @@ test('휴지통에서 선택한 항목만 영구 삭제하고 나머지는 유�
 
 test('영구 삭제하면 지금 없는 PDF의 미리보기 캐시를 지우고 남은 PDF의 그림은 둔다', async (t) => {
   const { api, url, dataDir } = await startServer(t);
-  const thumbs = path.join(path.dirname(dataDir), 'Jasoseorap', 'thumbs');
+  const thumbs = path.join(path.dirname(dataDir), 'Jasoseorab', 'thumbs');
   const project = await api('POST', '/projects', { name: '지원서 C', questions: [{ content: '본문' }] });
   for (const name of ['keep.pdf', 'gone.pdf']) {
     const res = await fetch(`${url}/api/projects/${project.id}/files?name=${encodeURIComponent(name)}`, { method: 'POST', body: '%PDF-1.4 ' + name });

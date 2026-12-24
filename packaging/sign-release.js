@@ -20,7 +20,7 @@ async function sign(file) {
     return signature.toString('base64');
   };
   process.stdout.write(releaseNotes() + '\nSHA-256 · ' + digest +
-    '\n\n<!-- jasoseorap-ed25519:' + signed() + ' -->\n<!-- jasoseol-ed25519:' + signed(LEGACY_ASSET) + ' -->\n');
+    '\n\n<!-- jasoseorab-ed25519:' + signed() + ' -->\n<!-- jasoseol-ed25519:' + signed(LEGACY_ASSET) + ' -->\n');
 }
 
 sign('dist/' + assetName(appVersion())).catch(() => {

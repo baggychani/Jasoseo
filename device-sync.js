@@ -63,7 +63,7 @@ async function pruneBackups(dir, label, log = () => {}, now = Date.now()) {
 }
 
 function createDeviceSync({ machineId, connected, currentDir, localDir, backupsDir, commitDir, log }) {
-  const machine = { id: machineId, name: process.env.JASOSEORAP_NAME || os.hostname() };
+  const machine = { id: machineId, name: process.env.JASOSEORAB_NAME || os.hostname() };
   const { readLock, writeLock, requireOwner, claim } = createDeviceLock(machine);
   const session = {
     on: connected, held: false, myHash: null, fresh: false, lastActive: 0, other: null, state: 'idle', reason: null,

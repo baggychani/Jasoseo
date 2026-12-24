@@ -72,7 +72,7 @@ function recovery(app, data, tag, oldData, staged = app) {
   }
   function removeBackup() {
     if (fs.existsSync(backup) && !fs.lstatSync(backup).isSymbolicLink() &&
-        fs.existsSync(path.join(backup, 'jasoseorap-snapshot'))) {
+        fs.existsSync(path.join(backup, 'jasoseorab-snapshot'))) {
       fs.rmSync(backup, { recursive: true, force: true, maxRetries: 3 });
     }
   }
@@ -82,7 +82,7 @@ function recovery(app, data, tag, oldData, staged = app) {
     removeBackup();
     fs.mkdirSync(data, { recursive: true });
     fs.mkdirSync(backup);
-    fs.writeFileSync(path.join(backup, 'jasoseorap-snapshot'), '');
+    fs.writeFileSync(path.join(backup, 'jasoseorab-snapshot'), '');
     fs.mkdirSync(program);
     copy(app, program);
     fs.copyFileSync(__filename, path.join(backup, 'recover.js'));
@@ -129,7 +129,7 @@ function recovery(app, data, tag, oldData, staged = app) {
 }
 
 async function probe(app, data, tag) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorap-verify-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorab-verify-'));
   let child;
   try {
     const source = path.join(data, 'data', 'projects');
@@ -146,8 +146,8 @@ async function probe(app, data, tag) {
     await new Promise(resolve => test.close(resolve));
     child = spawn(path.join(app, 'runtime', 'node.exe'), [path.join(app, 'server.js')], {
       cwd: app, windowsHide: true, stdio: 'ignore',
-      env: { ...process.env, PORT: String(port), LOCALAPPDATA: dir, JASOSEORAP_DATA: dir,
-        JASOSEORAP_LOCAL: dir, JASOSEORAP_CONFIG: path.join(dir, 'config.json') },
+      env: { ...process.env, PORT: String(port), LOCALAPPDATA: dir, JASOSEORAB_DATA: dir,
+        JASOSEORAB_LOCAL: dir, JASOSEORAB_CONFIG: path.join(dir, 'config.json') },
     });
     let failed = false;
     child.on('error', () => { failed = true; });
@@ -162,7 +162,7 @@ async function probe(app, data, tag) {
       await sleep(200);
       const ping = await get('/api/ping').catch(() => null);
       if (!ping) continue;
-      if (ping.app !== 'Jasoseorap' || 'v' + ping.version !== tag) throw new Error('실행 버전을 확인하지 못했어요.');
+      if (ping.app !== 'Jasoseorab' || 'v' + ping.version !== tag) throw new Error('실행 버전을 확인하지 못했어요.');
       const list = await get('/api/projects');
       if (!Array.isArray(list) || (await get('/api/info')).broken?.length) throw new Error('지원서 사본을 읽지 못했어요.');
       if ((await get('/changes.json'))[0]?.version !== ping.version) throw new Error('업데이트 안내 버전이 다릅니다.');
