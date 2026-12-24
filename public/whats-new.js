@@ -28,7 +28,7 @@ const WhatsNew = (() => {
     openModal(`
       <div class="wn-top">
         <button class="wn-kongi" type="button" data-act="play-kongi" aria-label="콩이와 놀기"><jaso-kongi scene="plane" aria-hidden="true"></jaso-kongi></button>
-        <h3>자소설이 새로워졌어요</h3>
+        <h3>자소서랍이 새로워졌어요</h3>
       </div>
       ${fresh.map(section).join('')}
       ${old.length ? `<details class="wn-old"><summary>지난 버전에서 바뀐 점</summary>${old.map(section).join('')}</details>` : ''}
@@ -55,7 +55,7 @@ const WhatsNew = (() => {
     try {
       const list = await load();
       if (!$('#modal-root').children.length) open(list, unseen(list, null, APP_VERSION));
-    } catch (e) { toast(e instanceof TypeError ? '자소설 서버에 연결하지 못했습니다.' : e.message, 'error'); }
+    } catch (e) { toast(e instanceof TypeError ? '자소서랍 서버에 연결하지 못했습니다.' : e.message, 'error'); }
   };
 
   return { showAfterUpdate, unseen };

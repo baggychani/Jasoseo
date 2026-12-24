@@ -23,7 +23,7 @@ const stat = async file => {
   catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 };
 
-// 일반 폴더의 projects/는 자소설과 무관할 수 있다. 이름이 다른 기존 전용 폴더는
+// 일반 폴더의 projects/는 자소서랍과 무관할 수 있다. 이름이 다른 기존 전용 폴더는
 // 앱 식별 파일이나 이 앱의 잠금 파일이 있는 경우에만 직접 선택할 수 있다.
 function targetPath(dir) {
   return path.basename(dir) === FOLDER || fs.existsSync(path.join(dir, MARKER)) || fs.existsSync(path.join(dir, LOCK))
@@ -70,11 +70,11 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
       if (!rel && name === LOCK && s.isFile()) { hasLock = true; continue; }
       if (!rel && name === MARKER && s.isFile()) {
         marker = json(await fsp.readFile(file), key);
-        if (marker?.app !== 'Jasoseol' || marker.version !== 1 || !marker.id) throw fail('자소설 데이터 폴더 식별 정보가 올바르지 않습니다.');
+        if (marker?.app !== 'Jasoseol' || marker.version !== 1 || !marker.id) throw fail('자소서랍 데이터 폴더 식별 정보가 올바르지 않습니다.');
         continue;
       }
       if (!rel && !(s.isDirectory() ? DIRS : ROOT_FILES).includes(name)) {
-        throw fail(`자소설에서 관리하지 않는 항목이 있어 중단했습니다. ${name}`);
+        throw fail(`자소서랍에서 관리하지 않는 항목이 있어 중단했습니다. ${name}`);
       }
       if (rel === 'projects' && (!s.isFile() || !/^[A-Za-z0-9_-]{1,64}\.json$/.test(name))) {
         throw fail(`지원서 폴더에 확인할 수 없는 항목이 있습니다. ${name}`);
@@ -114,7 +114,7 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
   // 구 버전 폴더는 앱 잠금 또는 실제 지원서와 앱 폴더 구조를 함께 확인한다.
   const legacy = has('projects') && (hasLock || (summary.projects > 0 && has('history') && has('backups')));
   if (destination && !marker && !legacy && (entries.length || hasLock)) {
-    throw fail('기존 자소설 폴더임을 확인할 수 없습니다. 다른 빈 폴더를 골라 주세요.');
+    throw fail('기존 자소서랍 폴더임을 확인할 수 없습니다. 다른 빈 폴더를 골라 주세요.');
   }
   if (destination && marker && (!has('projects') || !has('files'))) throw fail('지원서 또는 첨부 폴더가 아직 동기화되지 않았습니다.');
   summary.hasData = Boolean(marker || legacy || entries.some(e => !e.dir));

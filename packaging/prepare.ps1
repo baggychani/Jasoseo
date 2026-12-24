@@ -1,5 +1,5 @@
 ﻿# 설치 파일이 파일을 복사하기 직전에 실행한다.
-#  1) 실행 중인 자소설을 끈다. stop.ps1이 없던 옛 버전이나 폴더에서 직접 켠 서버도 자소설인지 확인한 뒤 끈다.
+#  1) 실행 중인 자소서랍을 끈다. stop.ps1이 없던 옛 버전이나 폴더에서 직접 켠 서버도 자소서랍인지 확인한 뒤 끈다.
 #  2) 옛 설치본이 있으면 설정과 글을 복사해 이어 쓴다. 옛 폴더와 원본은 지우지 않는다.
 param(
   [Parameter(Mandatory)][string]$App,      # 설치할 폴더
@@ -20,7 +20,7 @@ function Test-Jasoseol($Root) {
   if (!$Root -or !(Test-Path -LiteralPath (Join-Path $Root 'server.js') -PathType Leaf)) { return $false }
   if ([IO.File]::ReadAllText((Join-Path $Root 'server.js')).Contains("app: 'Jasoseol'")) { return $true }
   $page = Join-Path $Root 'public\index.html'
-  return (Test-Path -LiteralPath $page) -and [IO.File]::ReadAllText($page) -match '<title>[^<]*(자소설|자소서 작업실)'
+  return (Test-Path -LiteralPath $page) -and [IO.File]::ReadAllText($page) -match '<title>[^<]*(자소서랍|자소설|자소서 작업실)'
 }
 function Get-Listener {
   Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter 'LocalPort = 4321 AND State = 2' |
@@ -58,7 +58,7 @@ try {
     }
   }
 
-  # --- 실행 중인 자소설 찾기 ---
+  # --- 실행 중인 자소서랍 찾기 ---
   $watchers = @()   # 먼저 끈다. 남아 있으면 서버를 다시 켠다.
   $servers = @()
   $running = $null  # 지금 켜져 있는 옛 설치본
@@ -100,13 +100,13 @@ try {
   foreach ($live in $targets) {
     if ($live.HasExited) { continue }
     $stopped = $true
-    try { Stop-Process -InputObject $live -Force } catch { if (!$live.HasExited) { throw '실행 중인 자소설을 끄지 못했습니다. 컴퓨터를 다시 시작한 뒤 설치해 주세요.' } }
-    if (!$live.WaitForExit(5000)) { throw '실행 중인 자소설을 끄지 못했습니다. 컴퓨터를 다시 시작한 뒤 설치해 주세요.' }
+    try { Stop-Process -InputObject $live -Force } catch { if (!$live.HasExited) { throw '실행 중인 자소서랍을 끄지 못했습니다. 컴퓨터를 다시 시작한 뒤 설치해 주세요.' } }
+    if (!$live.WaitForExit(5000)) { throw '실행 중인 자소서랍을 끄지 못했습니다. 컴퓨터를 다시 시작한 뒤 설치해 주세요.' }
   }
   foreach ($id in Get-Listener) {
     $entry = Get-Entry $id
     $name = if ($entry.ExecutablePath) { $entry.ExecutablePath } elseif ($entry.Name) { $entry.Name } else { "프로세스 $id" }
-    throw "다른 프로그램이 자소설에 필요한 4321 포트를 쓰고 있습니다. 이 프로그램을 끈 뒤 다시 설치해 주세요: $name (번호 $id)"
+    throw "다른 프로그램이 자소서랍에 필요한 4321 포트를 쓰고 있습니다. 이 프로그램을 끈 뒤 다시 설치해 주세요: $name (번호 $id)"
   }
 
   # --- 이어 쓰기 ---

@@ -135,7 +135,7 @@ jobs:
           tag="v$VERSION"
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$PREVIOUS"
           test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
-          gh release create "$tag" dist/Jasoseol-Setup.exe --draft --target "$GITHUB_SHA" --title "자소설 $VERSION" --notes-file notes.md
+          gh release create "$tag" dist/Jasoseol-Setup.exe --draft --target "$GITHUB_SHA" --title "자소서랍 $VERSION" --notes-file notes.md
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.draft and .tag_name==\"$tag\") | .id")
           base="repos/$GITHUB_REPOSITORY/releases"
           test "$(gh api "$base/$id" --jq .target_commitish)" = "$GITHUB_SHA"

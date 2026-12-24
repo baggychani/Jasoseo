@@ -89,7 +89,7 @@ function watchUpdates() {
   function ask() {
     show(`<h2 id="upd-title">새 버전이 나왔어요</h2><p>${esc(APP_VERSION)} → ${version()}</p>
       ${summary ? '<p style="white-space:pre-line;text-align:left">' + esc(summary) + '</p>' : ''}
-      <p>나중에를 선택하면 자소설 창을 모두 닫을 때 설치해요.</p>`,
+      <p>나중에를 선택하면 자소서랍 창을 모두 닫을 때 설치해요.</p>`,
       '<button class="btn ghost" data-upd="later">나중에</button><button class="btn primary" data-upd="now">지금 업데이트</button>');
   }
   const progress = text => show(`<h2 id="upd-title">업데이트하고 있어요</h2><div class="sy-live" role="status"><i></i>${text}</div>`);
@@ -169,7 +169,7 @@ function watchUpdates() {
         const res = await fetch('/api/update/apply?' + new URLSearchParams({ id, ticket, tag }), { method: 'POST' });
         if (res.ok) break;
         const data = await res.json();
-        if (Date.now() >= end || !data.error?.startsWith('다른 자소설 창')) throw new Error(data.error);
+        if (Date.now() >= end || !data.error?.startsWith('다른 자소서랍 창')) throw new Error(data.error);
         await new Promise(resolve => setTimeout(resolve, 350));
       }
       channel.postMessage({ kind: 'install', id, ticket, boot: before.boot });
@@ -177,7 +177,7 @@ function watchUpdates() {
       await finish(before.boot);
     } catch (e) {
       channel.postMessage({ kind: 'resume', id, ticket });
-      fail(e instanceof TypeError ? '자소설 서버에 연결하지 못했어요.' : e.message);
+      fail(e instanceof TypeError ? '자소서랍 서버에 연결하지 못했어요.' : e.message);
     }
   }
 
@@ -192,7 +192,7 @@ function watchUpdates() {
       const res = await (await fetch(url, { method: 'POST' })).json();
       throw new Error('설치가 끝나지 않아 쓰던 버전으로 다시 켰어요.' + (res.failed ? ` (${res.failed})` : ''));
     }
-    show('<h2 id="upd-title">업데이트가 오래 걸리고 있어요</h2><p>자소설을 껐다 켠 뒤 확인해 주세요.</p>',
+    show('<h2 id="upd-title">업데이트가 오래 걸리고 있어요</h2><p>자소서랍을 껐다 켠 뒤 확인해 주세요.</p>',
       '<button class="btn primary" data-upd="reload">새로고침</button>');
   }
 

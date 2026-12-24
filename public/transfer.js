@@ -15,7 +15,7 @@ const renderTransfer = (() => {
   function bar(mode, id) {
     const back = mode === 'import' ? '#/' : '#/p/' + id;
     return `<header class="np np-bar xfer-bar">
-      <h1><img class="logo" alt="" src="/icon.svg">${labels[mode]}</h1>
+      <h1>${LOGO}${labels[mode]}</h1>
       ${mode === 'import' ? `<nav aria-label="가져오기 단계">
         <button type="button"><span class="np-number">1</span>파일 선택</button>
         <button type="button"><span class="np-number">2</span>내용 확인</button>

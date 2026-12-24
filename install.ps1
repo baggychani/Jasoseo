@@ -1,4 +1,4 @@
-﻿# 자소설 — 이 컴퓨터에 설치 (노트북 등 새 컴퓨터에서 한 번만 실행)
+﻿# 자소서랍 — 이 컴퓨터에 설치 (노트북 등 새 컴퓨터에서 한 번만 실행)
 #  1) Node.js 확인
 #  2) 로그인 때 서버 자동 시작(시작프로그램) + 바탕화면 바로가기 만들기
 #  3) 서버 켜고 앱 창 열기
@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location -LiteralPath $root
 Add-Type -AssemblyName PresentationFramework
-function Show-Msg($m) { [System.Windows.MessageBox]::Show($m, '자소설 설치') | Out-Null }
+function Show-Msg($m) { [System.Windows.MessageBox]::Show($m, '자소서랍 설치') | Out-Null }
 
 # --- Node.js ---
 if (-not (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue)) {
@@ -28,7 +28,7 @@ try {
 # --- 바로가기 ---
 # wscript + hidden.vbs로 띄움: powershell을 바로 부르면 콘솔 창이 보일 수 있음
 $ws = "$env:SystemRoot\System32\wscript.exe"
-$icon = Join-Path $root 'public\app-2.ico'
+$icon = Join-Path $root 'public\app-3.ico'
 $sh = New-Object -ComObject WScript.Shell
 function New-Shortcut($path, $script) {
   $l = $sh.CreateShortcut($path)
@@ -39,12 +39,13 @@ function New-Shortcut($path, $script) {
   $l.WindowStyle = 7
   $l.Save()
 }
-# 이미 설치된 자동 실행 항목은 같은 파일을 갱신해 중복 실행을 막는다.
 $startupDir = [Environment]::GetFolderPath('Startup')
-$startupLink = Join-Path $startupDir '자소서 작업실 서버.lnk'
-if (-not (Test-Path -LiteralPath $startupLink)) { $startupLink = Join-Path $startupDir '자소설 서버.lnk' }
-New-Shortcut $startupLink 'keep-alive.ps1'
-New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) '자소설.lnk') 'launch.ps1'
+$desktopDir = [Environment]::GetFolderPath('Desktop')
+New-Shortcut (Join-Path $startupDir '자소서랍 서버.lnk') 'keep-alive.ps1'
+New-Shortcut (Join-Path $desktopDir '자소서랍.lnk') 'launch.ps1'
+# 옛 이름의 바로가기를 지워 중복 실행을 막는다.
+Remove-Item -ErrorAction SilentlyContinue -LiteralPath (Join-Path $startupDir '자소서 작업실 서버.lnk'),
+  (Join-Path $startupDir '자소설 서버.lnk'), (Join-Path $desktopDir '자소설.lnk')
 
 & (Join-Path $root 'launch.ps1')
-Show-Msg "설치 완료!`n`n바탕화면의 '자소설'로 여세요. 로그인하면 서버가 자동으로 켜집니다.`n`n데스크톱과 같은 자소서를 쓰려면: 앱 왼쪽 아래 '기기 연동' → Google Drive → 연결 → 폴더 데이터 쓰기"
+Show-Msg "설치 완료!`n`n바탕화면의 '자소서랍'로 여세요. 로그인하면 서버가 자동으로 켜집니다.`n`n데스크톱과 같은 자소서를 쓰려면: 앱 왼쪽 아래 '기기 연동' → Google Drive → 연결 → 폴더 데이터 쓰기"

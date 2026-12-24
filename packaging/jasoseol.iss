@@ -1,4 +1,4 @@
-﻿; 자소설 설치 파일. packaging/build.ps1이 필요한 값을 넘겨 컴파일한다.
+﻿; 자소서랍 설치 파일. packaging/build.ps1이 필요한 값을 넘겨 컴파일한다.
 #ifndef LocalRoot
   #define LocalRoot "{localappdata}"
   #define Desktop "{userdesktop}"
@@ -9,9 +9,9 @@
 
 [Setup]
 AppId={{6B0C2F53-7C0B-4E0B-9B53-0E4B6D0F4321}
-AppName=자소설
+AppName=자소서랍
 AppVersion={#Version}
-AppVerName=자소설 {#Version}
+AppVerName=자소서랍 {#Version}
 AppPublisher=배기찬
 AppPublisherURL=https://github.com/baggychani/Jasoseo
 VersionInfoVersion={#Version}
@@ -22,8 +22,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 CreateUninstallRegKey={#RegKey}
-UninstallDisplayIcon={app}\public\app-2.ico
-SetupIconFile={#Stage}\public\app-2.ico
+UninstallDisplayIcon={app}\public\app-3.ico
+SetupIconFile={#Stage}\public\app-3.ico
 WizardStyle=modern
 DisableWelcomePage=yes
 DisableDirPage=yes
@@ -48,9 +48,9 @@ Source: "{#Stage}\*"; Excludes: "installed.json"; DestDir: "{app}"; Flags: recur
 Source: "{#Stage}\installed.json"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: VerifyVersion
 
 [Icons]
-Name: "{#Desktop}\자소설"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-2.ico"
-Name: "{#Programs}\자소설"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-2.ico"
-Name: "{#Startup}\자소설 서버"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" keep-alive.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-2.ico"
+Name: "{#Desktop}\자소서랍"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-3.ico"
+Name: "{#Programs}\자소서랍"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-3.ico"
+Name: "{#Startup}\자소서랍 서버"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" keep-alive.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-3.ico"
 
 [Run]
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1 -NewWindow"; WorkingDir: "{app}"; Flags: nowait; Check: not IsUpdate
@@ -137,9 +137,13 @@ begin
     Installed := True;
     // 옛 설치본을 가리키던 바로가기만 지운다. 같은 이름은 이미 새 바로가기로 바뀌었다.
     for I := 1 to GetArrayLength(OldLinks) - 1 do
-      if (CompareText(OldLinks[I], ExpandConstant('{#Startup}\자소설 서버.lnk')) <> 0) and
-         (CompareText(OldLinks[I], ExpandConstant('{#Desktop}\자소설.lnk')) <> 0) then
+      if (CompareText(OldLinks[I], ExpandConstant('{#Startup}\자소서랍 서버.lnk')) <> 0) and
+         (CompareText(OldLinks[I], ExpandConstant('{#Desktop}\자소서랍.lnk')) <> 0) then
         DeleteFile(OldLinks[I]);
+    // 옛 이름의 바로가기. 설치가 끝난 뒤에 지워야 도중에 실패해도 쓰던 바로가기가 남는다.
+    DeleteFile(ExpandConstant('{#Desktop}\자소설.lnk'));
+    DeleteFile(ExpandConstant('{#Programs}\자소설.lnk'));
+    DeleteFile(ExpandConstant('{#Startup}\자소설 서버.lnk'));
   end;
 end;
 
@@ -147,7 +151,7 @@ procedure DeinitializeSetup;
 var
   Code: Integer;
 begin
-  // 복사 도중 실패하면 쓰던 자소설을 다시 켠다.
+  // 복사 도중 실패하면 쓰던 자소서랍을 다시 켠다.
   if Installed then Exit;
   if Saved then begin
     if not Recovery('restore') then begin

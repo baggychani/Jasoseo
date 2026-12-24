@@ -51,7 +51,7 @@ const JasoseoFile = (() => {
   }
 
   function validate(file) {
-    if (file?.format !== 'jasoseo') throw new Error('자소설에서 내보낸 지원서 파일(.jasoseo)을 선택해 주세요.');
+    if (file?.format !== 'jasoseo') throw new Error('자소서랍에서 내보낸 지원서 파일(.jasoseo)을 선택해 주세요.');
     if (file.version !== 1) throw new Error('지원하지 않는 지원서 파일 버전입니다.');
     fields(file, ['format', 'version', 'answers', 'project'], '지원서 파일');
     if (typeof file.answers !== 'boolean') throw new Error('답변 포함 여부를 확인할 수 없습니다.');

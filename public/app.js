@@ -1,10 +1,10 @@
 'use strict';
 
 /* =========================================================
-   자소설 — 클라이언트
+   자소서랍 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.2.0'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.3.0'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -967,7 +967,7 @@ async function init() {
   try {
     const [projects, mats, specs, info] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/specs/state'), api('GET', '/info')]);
     if (!info.revision || info.revision < 9) {
-      $('#main').innerHTML = '<div class="page"><h1>이전 버전의 서버가 실행 중입니다</h1><p>수정 기록과 제출본을 안전하게 보관하려면 자소설 서버를 다시 시작한 뒤 새로고침하세요.</p></div>';
+      $('#main').innerHTML = '<div class="page"><h1>이전 버전의 서버가 실행 중입니다</h1><p>수정 기록과 제출본을 안전하게 보관하려면 자소서랍 서버를 다시 시작한 뒤 새로고침하세요.</p></div>';
       return;
     }
     S.serverRevision = info.revision;
