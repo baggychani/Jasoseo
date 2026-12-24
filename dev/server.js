@@ -8,6 +8,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
+const repo = require('./sync').repository(ROOT);
+const checked = process.env.JASOSEOL_DEV_SYNC;
 const HOME = process.env.JASOSEOL_DEV_HOME || path.join(ROOT, 'data-dev', 'sandbox');
 const CONFIG = path.join(HOME, 'config.json');
 fs.mkdirSync(HOME, { recursive: true });
@@ -33,6 +35,7 @@ http.createServer = handler => createServer((req, res) => {
   // 창 제목이 같으면 배포본과 개발판이 서로의 창을 자기 것으로 안다.
   if (pathname === '/' || pathname === '/index.html') {
     const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8')
+      .replace('<html lang="ko">', `<html lang="ko" data-dev-status="${repo.describe(checked)}">`)
       .replace(/<title>.*?<\/title>/, '<title>자소서랍 개발판</title>')
       .replace(/<link rel="icon"[^>]*>/, '<link rel="icon" href="/dev-icon.png" type="image/png">');
     return send(200, 'text/html; charset=utf-8', html);

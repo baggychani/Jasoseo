@@ -43,6 +43,7 @@ const { renderHome, renderNav, HomeUndo } = (() => {
     title="${esc(S.updateNotice || '')}" ${S.updateNotice ? '' : 'hidden'}>${compact ? '업데이트' : esc(S.updateNotice || '')}</button>`;
 
   function renderNav() {
+    const dev = document.documentElement.dataset.devStatus;
     if (S.prefs.navHidden) {
       $('#nav').innerHTML = `
       <div class="nav-rail">
@@ -50,6 +51,7 @@ const { renderHome, renderNav, HomeUndo } = (() => {
         ${navLinks(true)}
         ${updateButton(true)}
         <span class="save-ind"></span>
+        ${dev ? `<button class="dev-rail" data-act="toggle-nav" title="개발판 v${APP_VERSION} · ${esc(dev)}" aria-label="개발판 v${APP_VERSION} · ${esc(dev)} · 메뉴 펼치기">DEV</button>` : ''}
       </div>`;
       return;
     }
@@ -79,6 +81,7 @@ const { renderHome, renderNav, HomeUndo } = (() => {
           <button class="foot-btn" data-act="theme-toggle" title="${S.prefs.theme === 'dark' ? '밝은 화면으로' : '어두운 화면으로'}">${S.prefs.theme === 'dark' ? NAV_I.sun : NAV_I.moon}<span>${S.prefs.theme === 'dark' ? '라이트' : '다크'}</span></button>
         </div>
         <div class="nav-credit">© 2026 배기찬 · <button data-act="whats-new" title="새로워진 점 보기" aria-label="버전 ${APP_VERSION}, 새로워진 점 보기">v${APP_VERSION}</button></div>
+        ${dev ? `<div class="dev-status">개발판 · ${esc(dev)}</div>` : ''}
         ${updateButton(false)}
       </div>`;
   }

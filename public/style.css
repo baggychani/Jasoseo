@@ -222,6 +222,9 @@ body.nav-hidden #nav { padding: 0; overflow: hidden; scrollbar-gutter: auto; } /
 .foot-acts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
 .nav-credit { font-size: 11px; color: var(--muted); opacity: .75; padding: 0 4px; font-variant-numeric: tabular-nums; }
 .nav-credit button { padding: 0; border: 0; background: none; }
+.dev-status { padding: 0 4px; font-size: 12px; color: var(--accent); }
+.dev-rail { flex: none; margin-bottom: 10px; padding: 3px 6px; border: 0; border-radius: 5px; background: var(--accent-soft); color: var(--accent); font-size: 11px; }
+@media (max-width: 820px) { .dev-rail { margin-bottom: 0; } }
 .nav-credit button:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .foot-btn {
   display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0 6px;

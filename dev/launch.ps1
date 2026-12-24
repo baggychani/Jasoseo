@@ -81,6 +81,8 @@ if ($old -match '^\d+$') {
   }
 }
 
+# 새 개발판 창을 열 때 한 번만 확인한다. 원격 확인에 실패해도 현재 코드로 실행한다.
+$env:JASOSEOL_DEV_SYNC = & $node (Join-Path $PSScriptRoot 'sync.js')
 $server = Start-Server
 try {
   $timer = [Diagnostics.Stopwatch]::StartNew()
