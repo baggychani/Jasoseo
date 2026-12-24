@@ -3,7 +3,7 @@ param([switch]$ForInstall)
 
 $ErrorActionPreference = 'Stop'
 
-function Test-JasoseolCommand($Entry, $Root, $Watcher) {
+function Test-JasoseorabCommand($Entry, $Root, $Watcher) {
   # -Command 안의 문자열이나 다른 설치본의 동명 스크립트는 허용하지 않는다.
   if (!$Entry -or !$Entry.CommandLine -or !$Entry.ExecutablePath) { return $false }
   $exe = [regex]::Escape($Entry.ExecutablePath)
@@ -21,7 +21,7 @@ function Test-JasoseolCommand($Entry, $Root, $Watcher) {
   return $Entry.CommandLine.Trim() -match $pattern
 }
 
-function Get-JasoseolHandle($Entry) {
+function Get-JasoseorabHandle($Entry) {
   if (!$Entry.CreationDate -or $Entry.ProcessId -eq $PID -or
       $Entry.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) {
     throw '현재 세션의 자소서랍 프로세스인지 확인할 수 없습니다.'
@@ -40,7 +40,7 @@ function Get-JasoseolHandle($Entry) {
   return $live
 }
 
-function Get-JasoseolListener {
+function Get-JasoseorabListener {
   Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter 'LocalPort = 4321 AND State = 2' |
     Where-Object { $_.LocalAddress -in '127.0.0.1','0.0.0.0','::' } |
     Select-Object -ExpandProperty OwningProcess -Unique
@@ -53,18 +53,18 @@ $servers = @()
 if ((Test-Path -LiteralPath $pidFile) -and
     [int]::TryParse((Get-Content -LiteralPath $pidFile -Raw), [ref]$watchId) -and $watchId -gt 0) {
   $entry = Get-CimInstance Win32_Process -Filter "ProcessId = $watchId AND Name = 'powershell.exe'"
-  if (Test-JasoseolCommand $entry $PSScriptRoot $null) {
-    $watch = Get-JasoseolHandle $entry
+  if (Test-JasoseorabCommand $entry $PSScriptRoot $null) {
+    $watch = Get-JasoseorabHandle $entry
     $children = Get-CimInstance Win32_Process -Filter "ParentProcessId = $watchId AND Name = 'node.exe'"
     foreach ($child in $children) {
-      if (Test-JasoseolCommand $child $PSScriptRoot $entry) { $servers += Get-JasoseolHandle $child }
+      if (Test-JasoseorabCommand $child $PSScriptRoot $entry) { $servers += Get-JasoseorabHandle $child }
     }
   }
 }
 
 $busy = '4321 포트를 이 설치본의 서버로 확인할 수 없습니다. 해당 프로그램을 직접 종료하거나 다른 설치본이 실행 중인지 확인해 주세요.'
 if ($ForInstall) {
-  foreach ($listener in Get-JasoseolListener) {
+  foreach ($listener in Get-JasoseorabListener) {
     if ($listener -notin $servers.Id) { throw $busy }
   }
 }
@@ -74,6 +74,6 @@ foreach ($target in (@($watch) + $servers)) {
   Stop-Process -InputObject $target -Force
   if (!$target.WaitForExit(5000)) { throw '자소서랍 종료를 확인하지 못했습니다.' }
 }
-if (Get-JasoseolListener) { throw $busy }
+if (Get-JasoseorabListener) { throw $busy }
 if ($watch) { Write-Output '자소서랍 서버와 감시자를 종료했습니다.' }
 elseif (!$ForInstall) { Write-Output '이 설치본에서 실행 중인 자소서랍 서버가 없습니다.' }

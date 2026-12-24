@@ -2,7 +2,8 @@
 // 자동 저장·충돌 처리는 자기 키만 정리하고 복구 후보는 선택 시에만 개별 처리한다.
 (function () {
   'use strict';
-  const LOCK = 'jasoseol-draft:';
+  const LOCK = 'jasoseorab-draft:';
+  const OLD_LOCK = 'jasoseol-draft:'; // 이름을 바꾸기 전 버전에서 열어 둔 창
   const HISTORY = 'history-pending:';
   const LIST = 'list-draft:'; // 창을 닫을 때 보내지 못한 소재 창고·자격·스펙 목록
 
@@ -41,7 +42,7 @@
         try {
           const parts = name.split(':');
           const writer = parts[2];
-          if (writer === owner || active.has(LOCK + writer)) continue;
+          if (writer === owner || active.has(LOCK + writer) || active.has(OLD_LOCK + writer)) continue;
           const raw = storage().getItem(name);
           const value = JSON.parse(raw);
           if (name.startsWith(LIST)) {

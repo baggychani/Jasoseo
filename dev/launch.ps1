@@ -24,7 +24,7 @@ function Show-Error($message) {
   [System.Windows.MessageBox]::Show($message, $title) | Out-Null
 }
 function Test-Up {
-  try { return (Invoke-RestMethod -TimeoutSec 1 -Uri ($url + 'api/ping')).app -eq 'Jasoseol' } catch { return $false }
+  try { return (Invoke-RestMethod -TimeoutSec 1 -Uri ($url + 'api/ping')).app -eq 'Jasoseorab' } catch { return $false }
 }
 function Find-Window {
   $handle = [IntPtr]::Zero
@@ -43,7 +43,7 @@ function Set-DevIcon($window) {
   try {
     . (Join-Path $root 'window-icon.ps1')
     $command = "`"$env:SystemRoot\System32\wscript.exe`" `"$(Join-Path $root 'hidden.vbs')`" dev\launch.ps1"
-    Set-TaskbarIcon $window (Join-Path $PSScriptRoot 'icon.ico') 'Jasoseol.Dev' $title $command
+    Set-TaskbarIcon $window (Join-Path $PSScriptRoot 'icon.ico') 'Jasoseorab.Dev' $title $command
   } catch { Add-Content -LiteralPath (Join-Path $logDir 'launch.log') -Value "$(Get-Date -Format s) 작업표시줄 아이콘 지정 실패: $($_.Exception.Message)" -Encoding utf8 }
 }
 function Start-Server {
@@ -58,7 +58,7 @@ $node = (Get-Command node.exe -CommandType Application -ErrorAction SilentlyCont
 if (-not $node) { Show-Error '개발판을 켜려면 Node.js가 필요합니다.'; exit 1 }
 
 # 이미 열려 있으면 그 창을 앞으로 가져온다. 켜지거나 꺼지는 중이면 끝나기를 기다린다.
-$mutex = New-Object Threading.Mutex($false, 'Local\JasoseolDev')
+$mutex = New-Object Threading.Mutex($false, 'Local\JasoseorabDev')
 $mine = $false
 while (-not $mine) {
   $window = Find-Window
@@ -82,7 +82,7 @@ if ($old -match '^\d+$') {
 }
 
 # 새 개발판 창을 열 때 한 번만 확인한다. 원격 확인에 실패해도 현재 코드로 실행한다.
-$env:JASOSEOL_DEV_SYNC = & $node (Join-Path $PSScriptRoot 'sync.js')
+$env:JASOSEORAB_DEV_SYNC = & $node (Join-Path $PSScriptRoot 'sync.js')
 $server = Start-Server
 try {
   $timer = [Diagnostics.Stopwatch]::StartNew()

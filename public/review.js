@@ -126,7 +126,7 @@ async function downloadBackup(el) {
     if (!res.ok) throw new Error((await res.json()).error);
     const blob = await res.blob();
     const file = res.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1];
-    download(file || (zip ? 'jasoseol.zip' : 'jasoseol.json'), blob, blob.type);
+    download(file || (zip ? 'jasoseorab.zip' : 'jasoseorab.json'), blob, blob.type);
     if (box.isConnected) closeModal();
   } catch (e) { message.textContent = e.message; }
   finally { buttons.forEach(b => b.disabled = false); }

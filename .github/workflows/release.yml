@@ -90,18 +90,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LATEST: ${{ needs.version.outputs.latest }}
         run: |
-          gh release download $env:LATEST --pattern Jasoseol-Setup.exe --dir previous
+          # 1.4.0까지의 이름은 Jasoseol-Setup.exe다. 둘 다 있으면 새 이름을 쓴다.
+          gh release download $env:LATEST --pattern 'Jaso*-Setup*.exe' --dir previous
           if ($LASTEXITCODE) { throw '지금 릴리스를 받지 못했습니다.' }
-          $digest = (gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:LATEST" | ConvertFrom-Json).assets | Where-Object { $_.name -eq 'Jasoseol-Setup.exe' } | Select-Object -ExpandProperty digest
-          if ($LASTEXITCODE -or $digest -ne ('sha256:' + (Get-FileHash previous\Jasoseol-Setup.exe).Hash)) { throw '이전 릴리스의 SHA-256 불일치' }
-          $sha = (Get-FileHash dist\Jasoseol-Setup.exe).Hash.ToLowerInvariant()
-          packaging\test-setup.ps1 -Previous previous\Jasoseol-Setup.exe -Setup dist\Jasoseol-Setup.exe
-          if ($sha -ne (Get-FileHash dist\Jasoseol-Setup.exe).Hash) { throw '시험 후 설치 파일이 변경됐습니다.' }
+          $previous = Get-ChildItem previous\*.exe | Sort-Object { $_.Name -notlike 'Jasoseorab-*' } | Select-Object -First 1
+          $digest = (gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:LATEST" | ConvertFrom-Json).assets | Where-Object { $_.name -eq $previous.Name } | Select-Object -ExpandProperty digest
+          if ($LASTEXITCODE -or $digest -ne ('sha256:' + (Get-FileHash $previous.FullName).Hash)) { throw '이전 릴리스의 SHA-256 불일치' }
+          gh release download v1.0.4 --pattern Jasoseol-Setup.exe --dir oldest
+          if ($LASTEXITCODE) { throw '오래된 릴리스를 받지 못했습니다.' }
+          $setup = Get-Item dist\Jasoseorab-Setup-*.exe
+          $sha = (Get-FileHash $setup.FullName).Hash.ToLowerInvariant()
+          packaging\test-setup.ps1 -Previous $previous.FullName -Setup $setup.FullName -Oldest oldest\Jasoseol-Setup.exe
+          if ($sha -ne (Get-FileHash $setup.FullName).Hash) { throw '시험 후 설치 파일이 변경됐습니다.' }
           "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - uses: actions/upload-artifact@v7
         with:
-          name: Jasoseol-Setup
-          path: dist/Jasoseol-Setup.exe
+          name: Jasoseorab-Setup
+          path: dist/Jasoseorab-Setup-*.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -117,12 +122,12 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with:
-          name: Jasoseol-Setup
+          name: Jasoseorab-Setup
           path: dist
       - name: 시험한 설치 파일에 대한 업데이트 서명
         env:
           TESTED_SHA256: ${{ needs.setup.outputs.sha256 }}
-          JASOSEOL_RELEASE_KEY: ${{ secrets.JASOSEOL_RELEASE_KEY }}
+          RELEASE_KEY: ${{ secrets.JASOSEOL_RELEASE_KEY }} # 비밀값은 값을 다시 넣어야만 이름을 바꿀 수 있다.
         run: node packaging/sign-release.js > notes.md
       - name: 게시
         env:
@@ -135,11 +140,16 @@ jobs:
           tag="v$VERSION"
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$PREVIOUS"
           test -z "$(git ls-remote --tags origin "refs/tags/$tag")"
-          gh release create "$tag" dist/Jasoseol-Setup.exe --draft --target "$GITHUB_SHA" --title "자소서랍 $VERSION" --notes-file notes.md
+          setup="Jasoseorab-Setup-$VERSION.exe"
+          # 1.4.0까지의 설치본은 옛 이름의 파일만 찾는다. 두 PC가 모두 올라온 뒤 지운다(packaging/sign-release.js와 함께).
+          cp "dist/$setup" dist/Jasoseol-Setup.exe
+          gh release create "$tag" "dist/$setup" "dist/Jasoseol-Setup.exe#1.4.0 이하 버전의 자동 업데이트용" --draft --target "$GITHUB_SHA" --title "자소서랍 $VERSION" --notes-file notes.md
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.draft and .tag_name==\"$tag\") | .id")
           base="repos/$GITHUB_REPOSITORY/releases"
           test "$(gh api "$base/$id" --jq .target_commitish)" = "$GITHUB_SHA"
-          test "$(gh api "$base/$id" --jq '.assets[] | select(.name=="Jasoseol-Setup.exe") | .digest')" = "sha256:$TESTED_SHA256"
+          for name in "$setup" Jasoseol-Setup.exe; do
+            test "$(gh api "$base/$id" --jq ".assets[] | select(.name==\"$name\") | .digest")" = "sha256:$TESTED_SHA256"
+          done
           test "$(gh api "$base/latest" --jq .tag_name)" = "$PREVIOUS"
           target=$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)
           test -z "$target" || test "$target" = "$GITHUB_SHA"

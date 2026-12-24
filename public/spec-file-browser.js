@@ -147,7 +147,7 @@ const renderSpecFilesView = (() => {
     if (v.dataset.preview === src) return;
     v.dataset.preview = src;
     v.hidden = false;
-    const body = /\.pdf$/i.test(f.name) ? `<jasoseol-pdf class="fbv-stage" data-poster="${specThumbSrc(x.id, f)}" data-src="${src}" data-name="${esc(f.name)}"></jasoseol-pdf>`
+    const body = /\.pdf$/i.test(f.name) ? `<jasoseorab-pdf class="fbv-stage" data-poster="${specThumbSrc(x.id, f)}" data-src="${src}" data-name="${esc(f.name)}"></jasoseorab-pdf>`
       : IMG_EXT.test(f.name) ? `<div class="fbv-media"><img src="${src}" alt="${esc(f.name)}"></div>`
       : VIEW_EXT.test(f.name) ? `<div class="fbv-stage"><iframe src="${src}" title="${esc(f.name)}"></iframe></div>`
       : `<div class="fbv-none"><span class="fc-ext t-${esc(fileExt(f.name).toLowerCase())}">${esc(fileExt(f.name))}</span><button class="btn small" data-act="fb-open">PC 프로그램으로 열기</button></div>`;

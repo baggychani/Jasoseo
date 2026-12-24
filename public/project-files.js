@@ -54,7 +54,7 @@ function closeFileView() {
 const ProjectFiles = (() => {
   const cache = new WeakMap();
   let lastId, channel;
-  try { channel = new BroadcastChannel('jasoseol-project-files'); }
+  try { channel = new BroadcastChannel('jasoseorab-project-files'); }
   catch { /* 창 간 통신이 제한되면 창으로 돌아올 때 갱신한다. */ }
 
   function display(p, list) {

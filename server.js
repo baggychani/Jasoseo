@@ -16,6 +16,7 @@ const { createDeviceSync } = require('./device-sync');
 const { createUpdater, releaseStore } = require('./auto-update');
 const { readInstall, setupStore } = require('./setup-update');
 const { createWindowIcon } = require('./window-icon');
+const { claimData, cleanOldName } = require('./old-name');
 const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
 const { safeId, httpError, today, logTime, createDailyBackup } = require('./data-files');
@@ -26,14 +27,15 @@ const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
 // exe로 설치하면 글과 설정을 프로그램 폴더 밖에 둔다. 업데이트하거나 제거해도 남는다.
 const INSTALL = readInstall(ROOT);
-const HOME = INSTALL && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jasoseol') : ROOT;
+const HOME = INSTALL && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jasoseorab') : ROOT;
 fs.mkdirSync(HOME, { recursive: true });
+if (INSTALL) claimData(HOME);
 
 // ---------- 설정 (config.json: 컴퓨터마다 따로, .gitignore) ----------
 // { "machineId": "...", "dataDir": "G:\\내 드라이브\\자소서데이터" }
-// 시험용 환경변수: JASOSEOL_CONFIG(설정 파일), JASOSEOL_LOCAL(이 컴퓨터 데이터 폴더), JASOSEOL_NAME(컴퓨터 이름),
-//                 JASOSEOL_DATA(연동 없이 이 폴더를 바로 씀)
-const CONFIG_FILE = process.env.JASOSEOL_CONFIG ? path.resolve(process.env.JASOSEOL_CONFIG) : path.join(HOME, 'config.json');
+// 시험용 환경변수: JASOSEORAB_CONFIG(설정 파일), JASOSEORAB_LOCAL(이 컴퓨터 데이터 폴더), JASOSEORAB_NAME(컴퓨터 이름),
+//                 JASOSEORAB_DATA(연동 없이 이 폴더를 바로 씀)
+const CONFIG_FILE = process.env.JASOSEORAB_CONFIG ? path.resolve(process.env.JASOSEORAB_CONFIG) : path.join(HOME, 'config.json');
 function loadConfig() {
   try {
     return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8').replace(/^\uFEFF/, ''));
@@ -51,9 +53,9 @@ const CONFIG = loadConfig();
 if (!CONFIG.machineId) { CONFIG.machineId = crypto.randomUUID(); saveConfig(); }
 
 // 이 컴퓨터의 데이터 폴더. 기기 연동 중에는 동기화 폴더의 최신 사본을 여기 둠(동기화 폴더가 망가져도 남게).
-const LOCAL_DATA = process.env.JASOSEOL_LOCAL ? path.resolve(process.env.JASOSEOL_LOCAL) : path.join(HOME, 'data');
+const LOCAL_DATA = process.env.JASOSEORAB_LOCAL ? path.resolve(process.env.JASOSEORAB_LOCAL) : path.join(HOME, 'data');
 const LOCAL_BACKUPS = path.join(path.dirname(LOCAL_DATA), 'data-backups'); // 연결·끊기 전에 바뀌는 쪽을 보관
-const FIXED_DATA = process.env.JASOSEOL_DATA ? path.resolve(process.env.JASOSEOL_DATA) : '';
+const FIXED_DATA = process.env.JASOSEORAB_DATA ? path.resolve(process.env.JASOSEORAB_DATA) : '';
 
 // 기기 연동을 바꿀 때 모든 저장소와 이력 캐시를 한 번에 교체한다.
 // 개별 요청은 시작할 때 선택된 저장소 묶음만 사용한다.
@@ -351,14 +353,14 @@ async function api(req, res, pathname, query) {
     const all = { exportedAt: new Date().toISOString(), projects: await projectStore.listProjects(), materials: await lists.readList('materials'), specs: await lists.readList('specs') };
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
-      'Content-Disposition': `attachment; filename="jasoseol-backup-${today()}.json"`,
+      'Content-Disposition': `attachment; filename="jasoseorab-backup-${today()}.json"`,
     });
     return res.end(JSON.stringify(all, null, 2));
   }
 
   // 실행기(launch.ps1)가 "진짜 이 앱 서버가 떠 있는지" 확인하는 용도
   if (parts[0] === 'ping' && m === 'GET') {
-    return send(res, 200, { ok: true, app: 'Jasoseol', revision: SERVER_REVISION, autoUpdate: !!updater, version: VERSION, boot: BOOT });
+    return send(res, 200, { ok: true, app: 'Jasoseorab', revision: SERVER_REVISION, autoUpdate: !!updater, version: VERSION, boot: BOOT });
   }
 
   if (parts[0] === 'info' && m === 'GET') {
@@ -376,9 +378,10 @@ async function api(req, res, pathname, query) {
 // ---------- ChatGPT 연결 (chatgpt.js) ----------
 // 데이터 폴더와 상관없음 (잠금 없이 열림). 토큰은 화면으로 안 보냄
 // 로그인 정보는 OneDrive 등으로 백업되지 않는 이 컴퓨터 전용 폴더에 둔다(미리보기 캐시와 같은 곳).
-const GPT_DIR = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jasoseol') : path.dirname(CONFIG_FILE);
+const GPT_DIR = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jasoseorab') : path.dirname(CONFIG_FILE);
 fs.mkdirSync(GPT_DIR, { recursive: true });
-const GPT = createChatGPT({ dir: GPT_DIR, legacyDir: path.dirname(CONFIG_FILE), appName: '자소서랍', log });
+const GPT = createChatGPT({ dir: GPT_DIR, legacyDir: path.dirname(CONFIG_FILE),
+  oldDir: process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Jasoseol'), appName: '자소서랍', log });
 const { extractSpec } = require('./spec-extract');
 
 async function aiApi(req, res, parts, m) {
@@ -454,7 +457,7 @@ function takeUpdateFailure() {
 }
 const BOOT = crypto.randomUUID();
 const VERSION = /APP_VERSION = '([^']+)'/.exec(fs.readFileSync(path.join(PUBLIC, 'app.js'), 'utf8'))?.[1] || '';
-const updater = process.env.JASOSEOL_WATCHED === '1' && !FIXED_DATA && !process.env.PORT
+const updater = process.env.JASOSEORAB_WATCHED === '1' && !FIXED_DATA && !process.env.PORT
   ? createUpdater({ store: releases, log, restart: restartForUpdate, failure: takeUpdateFailure() }) : null;
 function restartForUpdate(release) {
   server.close(async () => {
@@ -545,7 +548,8 @@ server.once('close', sync.dispose);
   .then((ok) => {
     server.listen(PORT, '127.0.0.1', () => {
       log(`자소서랍 실행 중 → http://localhost:${PORT}`);
-      updater?.start(process.env.JASOSEOL_UPDATE_DELAY === '1');
+      if (INSTALL && windowIcon) cleanOldName({ app: ROOT, data: HOME, log });
+      updater?.start(process.env.JASOSEORAB_UPDATE_DELAY === '1');
       setTimeout(() => { expireTrash(); attachments.pregenThumbs().catch(() => {}).then(cleanThumbs); }, 3000);
       const { on, provider, me } = sync.info();
       log(`데이터 폴더: ${stores.root}${on ? ` (기기 연동: ${provider}, 이 컴퓨터 ${me})` : ''}${ok ? '' : ' — 아직 찾을 수 없음'}`);

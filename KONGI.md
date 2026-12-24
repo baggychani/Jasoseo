@@ -71,7 +71,7 @@
 
 홈 애니메이션, 집 아이콘, 소재 창고 그림은 [콩이 공통 작화](public/kongi-character.js)의 `drawKongi`를 쓴다. 얼굴과 몸, 머리카락, 낙서 선은 여기서 한 번만 정의한다. 집에서는 왼쪽 문설주에 몸을 숨기고 고개를 기울인다. 작은 메뉴에서는 `compact`로 입과 볼을 또렷하게 그린다. 소재 창고에서는 카드의 첫 줄을 내려다보며 미소와 양쪽 볼이 카드 위로 보이게 한다.
 
-원본 폴더는 `3D_Assets/원본/자소설 Jasoseol/source`다. 문과 카드, 콩이의 위치와 자세는 이 폴더의 `crayon-icons.js`에서 정한다. 여기 있는 `kongi-character.js`는 미리보기를 더블클릭으로 열 수 있도록 공통 작화 함수를 내보낸 파일이다.
+원본 폴더는 `3D_Assets/원본/자소서랍 Jasoseorab/source`다. 문과 카드, 콩이의 위치와 자세는 이 폴더의 `crayon-icons.js`에서 정한다. 여기 있는 `kongi-character.js`는 미리보기를 더블클릭으로 열 수 있도록 공통 작화 함수를 내보낸 파일이다.
 
 공통 작화나 자세를 바꾼 뒤에는 저장소 루트에서 `node dev/render-kongi.js "<3D_Assets 경로>"`를 실행한다. [제작 도구](dev/render-kongi.js)가 미리보기용 함수, 갤러리와 원본 PNG, 홈 ICO, 메뉴 4종과 경험 카드 3종을 함께 갱신한다. Node.js 24, `playwright-core`, `sharp`, Chromium을 사용하며, 별도로 설치한 브라우저는 `CHROME_PATH`로 지정할 수 있다. 앱 실행과 설치에는 이 제작 도구가 필요 없다.
 
@@ -80,6 +80,6 @@
 - [홈](public/home.js)에서 시간대와 인사말, 장면을 고른다. [홈 스타일](public/styles/home.css)에서 그림과 문구의 크기를 맞춘다.
 - [콩이 요소](public/kongi.js)는 `<jaso-kongi>`의 입력과 화면 표시를 관리한다. [동작](public/kongi-motion.js)은 시간과 입력을 받아 자세를 계산한다. [장면 작화](public/kongi-art.js)는 그 자세를 공통 작화에 전달하고 연필과 비행기 등의 소품을 그린다. 새 장면을 추가할 때는 공통 표정과 이미 있는 상태 전환을 먼저 활용한다.
 - 고개 방향이 같으면 직전의 낙서 경로를 재사용한다. 평소 몽당연필은 현재 윤곽선의 그림 한 장만 보관한다. 선이 바뀌거나 입장과 클릭으로 연필의 다른 면이 보이면 새로 그린다. 장시간 화면을 열어 두어도 이전 프레임을 계속 쌓지 않는다.
-- 지금은 확인을 위해 `previewKongiOnReload`를 켜 두었다. 같은 탭에서 F5 또는 Ctrl+R로 새로고침하면 잠 → 몽당연필 → 종이비행기 → 잠 순서로 바뀐다. 탭별 마지막 장면은 `sessionStorage`의 `jasoseol:kongi-preview`에 있다. 인사말은 실제 기기 시각을 따른다.
+- 지금은 확인을 위해 `previewKongiOnReload`를 켜 두었다. 같은 탭에서 F5 또는 Ctrl+R로 새로고침하면 잠 → 몽당연필 → 종이비행기 → 잠 순서로 바뀐다. 탭별 마지막 장면은 `sessionStorage`의 `jasoseorab:kongi-preview`에 있다. 인사말은 실제 기기 시각을 따른다.
 - 미리보기를 마칠 때 [홈](public/home.js)의 `previewKongiOnReload`를 `false`로 바꾼다. 기본 배정은 22시~다음 날 5시 잠, 5~11시와 14~18시 몽당연필, 11~14시와 18~22시 종이비행기다.
 - `node --test test/kongi-motion.test.js`로 상태 전환을 확인한다. 화면에서는 세 장면마다 20초 이상 머물기, 양쪽으로 내다보는 중에 마우스 떼기, 숨은 채로 클릭하기, 클릭 직후 떠나기, 키보드와 터치, 동작 줄이기를 확인한다. 인사말이나 지원서 카드가 동작에 따라 밀리지 않아야 한다.

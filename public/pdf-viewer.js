@@ -2,7 +2,7 @@
 
 // 기본 PDF 뷰어의 확대 설정과 무관하게 한 쪽 전체가 보이도록 렌더링한다.
 // 원본 보기에서는 브라우저의 검색, 텍스트 선택, 인쇄 등을 그대로 쓸 수 있다.
-customElements.define('jasoseol-pdf', class extends HTMLElement {
+customElements.define('jasoseorab-pdf', class extends HTMLElement {
   connectedCallback() {
     const { src, name, poster } = this.dataset;
     this.innerHTML = `

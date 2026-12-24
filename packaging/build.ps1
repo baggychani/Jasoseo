@@ -1,4 +1,4 @@
-﻿# 설치 파일 만들기: packaging\build.ps1 → dist\Jasoseol-Setup.exe
+﻿# 설치 파일 만들기: packaging\build.ps1 → dist\Jasoseorab-Setup-<버전>.exe
 # Inno Setup 6과 Node.js가 필요하다. 커밋된 파일만 담으므로 개인 글과 설정은 들어가지 않는다.
 # -TestRoot: 실제 자소서랍과 겹치지 않는 시험용(별도 폴더·포트·바로가기)을 만든다.
 param([string]$TestRoot, [string]$TestVersion, [int]$TestPort = 4398)
@@ -14,7 +14,7 @@ $version = [regex]::Match([IO.File]::ReadAllText("$repo\public\app.js"), "APP_VE
 if ($TestVersion) { $version = $TestVersion }
 if (!$version) { throw 'APP_VERSION을 읽지 못했습니다.' }
 
-$work = Join-Path ([IO.Path]::GetTempPath()) ('jasoseol-build-' + [guid]::NewGuid().ToString('N'))
+$work = Join-Path ([IO.Path]::GetTempPath()) ('jasoseorab-build-' + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $work 'stage'
 New-Item -ItemType Directory -Force "$stage\runtime", "$work\packaging", $output | Out-Null
 try {
@@ -31,14 +31,14 @@ try {
   if ((& $node -p process.arch) -ne 'x64') { throw 'x64용 Node.js가 필요합니다.' }
   Copy-Item -LiteralPath $node -Destination "$stage\runtime\node.exe"
   Copy-Item "$PSScriptRoot\THIRD-PARTY-NOTICES.txt" $stage
-  Copy-Item "$PSScriptRoot\prepare.ps1", "$PSScriptRoot\jasoseol.iss" "$work\packaging"
+  Copy-Item "$PSScriptRoot\prepare.ps1", "$PSScriptRoot\jasoseorab.iss" "$work\packaging"
   [IO.File]::WriteAllText("$stage\installed.json", "{`"version`":`"$version`"}", $utf8)
 
   $defines = @("/DVersion=$version", "/DStage=$stage", "/DOutput=$output", "/DPack=$(if ($TestRoot) { 'lzma2/fast' } else { 'lzma2/max' })")
   if ($TestRoot) {
     foreach ($file in @(Get-ChildItem $stage -File) + @(Get-Item "$work\packaging\prepare.ps1")) {
       if ($file.Extension -notin '.js', '.ps1') { continue }
-      $text = [IO.File]::ReadAllText($file.FullName).Replace('4321', "$TestPort").Replace('JasoseolKeepAlive', "JasoseolKeepAliveTest$TestPort").
+      $text = [IO.File]::ReadAllText($file.FullName).Replace('4321', "$TestPort").Replace('JasoseorabKeepAlive', "JasoseorabKeepAliveTest$TestPort").
         Replace('https://api.github.com/', "http://127.0.0.1:$($TestPort - 1)/").Replace('https://github.com/baggychani/Jasoseo/releases/', "http://127.0.0.1:$($TestPort - 1)/")
       if ($file.Name -eq 'launch.ps1') { $text = $text -replace '(?m)^\s*\[System\.Windows\.MessageBox\]::Show.*$', '  [IO.File]::AppendAllText("$logDir\error.txt", $message)' -replace '(?m)^if \(\$browser\).*$', '[IO.File]::AppendAllText("$logDir\opened.txt", $url)' -replace '(?m)^else \{ Start-Process.*$', '' }
       if ($file.Name -eq 'prepare.ps1') {
@@ -48,7 +48,8 @@ try {
         $text = $text.Replace($guard, "if (!`$Root -or !`$Root.StartsWith('$TestRoot\') -or ")
       }
       if ($file.Name -eq 'server.js') {
-        $text = $text.Replace("path.join(process.env.LOCALAPPDATA, 'Jasoseol')", "path.join(ROOT, '..', '..', 'Jasoseol')")
+        $text = $text.Replace("path.join(process.env.LOCALAPPDATA, 'Jasoseorab')", "path.join(ROOT, '..', '..', 'Jasoseorab')").
+          Replace("path.join(process.env.LOCALAPPDATA, 'Jasoseol')", "path.join(ROOT, '..', '..', 'Jasoseol')")
       }
       [IO.File]::WriteAllText($file.FullName, $text, $(if ($file.Extension -eq '.ps1') { $bom } else { $utf8 }))
     }
@@ -57,13 +58,13 @@ try {
     [IO.File]::WriteAllText("$stage\public\changes.json", ([regex]::new('"version": "[^"]+"')).Replace($notes, '"version": "' + $version + '"', 1), $utf8)
     $defines += "/DLocalRoot=$TestRoot\Local", "/DDesktop=$TestRoot\Desktop", "/DStartup=$TestRoot\Startup", "/DPrograms=$TestRoot\Programs", '/DRegKey=no'
   }
-  $iss = "$work\packaging\jasoseol.iss"
-  [IO.File]::WriteAllText($iss, [IO.File]::ReadAllText("$PSScriptRoot\jasoseol.iss"), $bom)
+  $iss = "$work\packaging\jasoseorab.iss"
+  [IO.File]::WriteAllText($iss, [IO.File]::ReadAllText("$PSScriptRoot\jasoseorab.iss"), $bom)
   $prepare = "$work\packaging\prepare.ps1"
   [IO.File]::WriteAllText($prepare, [IO.File]::ReadAllText($prepare), $bom)
   & $iscc /Qp @defines $iss
   if ($LASTEXITCODE) { throw '설치 파일을 만들지 못했습니다.' }
-  Get-Item "$output\Jasoseol-Setup.exe" | Select-Object FullName, Length
+  Get-Item "$output\Jasoseorab-Setup-$version.exe" | Select-Object FullName, Length
 } finally {
   Remove-Item -LiteralPath $work -Recurse -Force
 }

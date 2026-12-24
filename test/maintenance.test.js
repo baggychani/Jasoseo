@@ -10,7 +10,7 @@ const { OPEN_EXT } = require('../attachment-store');
 const { logTime } = require('../data-files');
 
 test('자동 백업은 최근 5개와 30일 안의 것을 남기고, 직접 만든 폴더는 건드리지 않는다', async t => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseol-backups-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseorab-backups-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const now = Date.UTC(2026, 11, 18);
   const name = (label, daysAgo, i) =>
@@ -53,9 +53,9 @@ test('이미 지운 지원서를 또 지우면 내부 경로 대신 404와 한�
 
 test('ChatGPT 로그인 정보는 예전 문서 폴더 위치에서 이 컴퓨터 전용 폴더로 옮긴다', async t => {
   const { createChatGPT } = require('../chatgpt');
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseol-gpt-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseorab-gpt-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const legacy = path.join(root, 'code'), dir = path.join(root, 'local', 'Jasoseol');
+  const legacy = path.join(root, 'code'), dir = path.join(root, 'local', 'Jasoseorab');
   await fs.mkdir(legacy);
   await fs.writeFile(path.join(legacy, 'chatgpt.json'), JSON.stringify({ hostId: 'urn:uuid:00000000-0000-0000-0000-000000000000', marker: '가상' }));
   createChatGPT({ dir, legacyDir: legacy, appName: 'test' });

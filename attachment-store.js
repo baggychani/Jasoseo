@@ -43,7 +43,7 @@ function freeName(dir, name) {
   return n;
 }
 
-const THUMB_DIR = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'Jasoseol', 'thumbs');
+const THUMB_DIR = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'Jasoseorab', 'thumbs');
 
 // 기기 연동 시 데이터 경로가 바뀐다. 시작할 때 경로를 고정하지 않고 각 작업에서 확인한다.
 function createAttachmentStore({ getDirs, projectFile, readSpecs, readMaterials, serial, log }) {

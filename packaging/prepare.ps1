@@ -4,6 +4,8 @@
 param(
   [Parameter(Mandatory)][string]$App,      # 설치할 폴더
   [Parameter(Mandatory)][string]$Data,     # 글과 설정을 두는 폴더
+  [Parameter(Mandatory)][string]$OldApp,   # 이름을 바꾸기 전(1.4.0까지)의 설치 폴더
+  [Parameter(Mandatory)][string]$OldData,  # 이름을 바꾸기 전의 글과 설정. 복사는 update-recovery.js가 한다.
   [Parameter(Mandatory)][string]$Startup,  # 시작프로그램 폴더
   [Parameter(Mandatory)][string]$Desktop,  # 바탕 화면 폴더
   [Parameter(Mandatory)][string]$Result    # 첫 줄: 실패하면 다시 켤 설치본 또는 오류 문구, 다음 줄부터: 지울 옛 바로가기
@@ -16,9 +18,9 @@ $previous = $null
 $stopped = $false
 
 # 같은 방식의 다른 앱(keep-alive.ps1, server.js)을 건드리지 않게 내용으로 확인한다.
-function Test-Jasoseol($Root) {
+function Test-Jasoseorab($Root) {
   if (!$Root -or !(Test-Path -LiteralPath (Join-Path $Root 'server.js') -PathType Leaf)) { return $false }
-  if ([IO.File]::ReadAllText((Join-Path $Root 'server.js')).Contains("app: 'Jasoseol'")) { return $true }
+  if ([IO.File]::ReadAllText((Join-Path $Root 'server.js')) -match "app: 'Jaso(seorab|seol)'") { return $true }
   $page = Join-Path $Root 'public\index.html'
   return (Test-Path -LiteralPath $page) -and [IO.File]::ReadAllText($page) -match '<title>[^<]*(자소서랍|자소설|자소서 작업실)'
 }
@@ -54,7 +56,7 @@ try {
       if ($arguments -match 'dev[\\/]launch\.ps1') { continue }
       if ($arguments -notmatch '"([^"]+)\\(?:hidden\.vbs|keep-alive\.ps1|launch\.ps1)"') { continue }
       $root = $Matches[1]
-      if ($root -ne $App -and (Test-Jasoseol $root)) { $links += [pscustomobject]@{ Path = $file.FullName; Root = $root } }
+      if ($root -ne $App -and (Test-Jasoseorab $root)) { $links += [pscustomobject]@{ Path = $file.FullName; Root = $root } }
     }
   }
 
@@ -65,30 +67,31 @@ try {
   $liveData = $null
   foreach ($entry in Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'") {
     $root = Get-WatcherRoot $entry
-    if (!$root -or !(Test-Jasoseol $root)) { continue }
+    if (!$root -or !(Test-Jasoseorab $root)) { continue }
     $watchers += $entry
     $servers += @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($entry.ProcessId) AND Name = 'node.exe'" |
       Where-Object { $_.CommandLine -match 'server\.js' })
-    if ($root -ne $App) { $running = $root }
+    if ($root -notin $App, $OldApp) { $running = $root }
   }
   foreach ($id in Get-Listener) {
     $entry = Get-Entry $id
     if (!$entry -or $entry.Name -ne 'node.exe') { continue }
     $known = $servers.ProcessId -contains $id
-    if (!$known -and (Get-Api '/api/ping').app -ne 'Jasoseol') { continue }
+    if (!$known -and (Get-Api '/api/ping').app -notin 'Jasoseorab', 'Jasoseol') { continue }
     if (!$known) { $servers += $entry }
-    if ($entry.CommandLine -match '"([^"]+)\\server\.js"' -and $Matches[1] -ne $App) { $running = $Matches[1] }
+    if ($entry.CommandLine -match '"([^"]+)\\server\.js"' -and $Matches[1] -notin $App, $OldApp) { $running = $Matches[1] }
     $liveData = (Get-Api '/api/info').dataDir
     # 폴더에서 직접 켜면 경로를 알 수 없으므로 데이터 폴더의 위치로 찾는다.
     if (!$running -and $liveData) {
       $root = Split-Path -Parent $liveData
-      if ($root -and $root -ne $App -and (Test-Jasoseol $root)) { $running = $root }
+      if ($root -and $root -ne $App -and (Test-Jasoseorab $root)) { $running = $root }
     }
   }
   $source = $running
-  if (!$source -and $links) { $source = $links[0].Root }
+  if (!$source) { $source = $links.Root | Where-Object { $_ -and $_ -ne $OldApp } | Select-Object -First 1 }
+  $current = if (Test-Jasoseorab $App) { $App } elseif (Test-Jasoseorab $OldApp) { $OldApp }
   if ($watchers -or $servers) {
-    $previous = if ($running) { $running } elseif (Test-Jasoseol $App) { $App }
+    $previous = if ($running) { $running } else { $current }
   }
 
   # --- 끄기 ---
@@ -110,10 +113,11 @@ try {
   }
 
   # --- 이어 쓰기 ---
-  $written = @(Get-ChildItem -LiteralPath (Join-Path $Data 'data\projects') -Filter *.json -File -ErrorAction SilentlyContinue).Count
+  $dataNow = if ($current -eq $OldApp) { $OldData } else { $Data }
+  $written = @(Get-ChildItem -LiteralPath (Join-Path $dataNow 'data\projects') -Filter *.json -File -ErrorAction SilentlyContinue).Count
   $config = $null
-  if (!$source -and $liveData -and !(Test-Jasoseol $App)) { $config = @{ dataDir = $liveData } | ConvertTo-Json }
-  if (($source -or $config) -and (!(Test-Jasoseol $App) -or !$written)) {
+  if (!$source -and $liveData -and !$current) { $config = @{ dataDir = $liveData } | ConvertTo-Json }
+  if (($source -or $config) -and (!$current -or !$written)) {
     New-Item -ItemType Directory -Force $Data | Out-Null
     # 완전히 복사한 다음 한 번에 이름을 바꾼다. 이미 있던 자료는 옆에 보관한다.
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'

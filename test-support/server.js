@@ -9,7 +9,7 @@ const path = require('node:path');
 
 // 실제 설정과 동기화 폴더를 읽지 않는 테스트 전용 서버.
 async function startServer(t) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseol-test-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseorab-test-'));
   const dataDir = path.join(root, 'data');
   const probe = net.createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
@@ -18,8 +18,8 @@ async function startServer(t) {
   const url = 'http://127.0.0.1:' + port;
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(__dirname, '..'), windowsHide: true,
-    env: { ...process.env, PORT: String(port), JASOSEOL_CONFIG: path.join(root, 'config.json'),
-      JASOSEOL_LOCAL: dataDir, JASOSEOL_DATA: dataDir, LOCALAPPDATA: root },
+    env: { ...process.env, PORT: String(port), JASOSEORAB_CONFIG: path.join(root, 'config.json'),
+      JASOSEORAB_LOCAL: dataDir, JASOSEORAB_DATA: dataDir, LOCALAPPDATA: root },
   });
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) {

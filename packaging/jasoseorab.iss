@@ -6,6 +6,9 @@
   #define Programs "{userprograms}"
   #define RegKey "yes"
 #endif
+; 1.4.0까지의 폴더. 글과 설정은 복사해 이어 쓰고, 새 프로그램이 켜진 뒤 old-name.js가 정리한다.
+#define OldApp LocalRoot + "\Programs\Jasoseol"
+#define OldData LocalRoot + "\Jasoseol"
 
 [Setup]
 AppId={{6B0C2F53-7C0B-4E0B-9B53-0E4B6D0F4321}
@@ -15,7 +18,7 @@ AppVerName=자소서랍 {#Version}
 AppPublisher=배기찬
 AppPublisherURL=https://github.com/baggychani/Jasoseo
 VersionInfoVersion={#Version}
-DefaultDirName={#LocalRoot}\Programs\Jasoseol
+DefaultDirName={#LocalRoot}\Programs\Jasoseorab
 UsePreviousAppDir=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -36,7 +39,7 @@ RestartApplications=no
 Compression={#Pack}
 SolidCompression=yes
 OutputDir={#Output}
-OutputBaseFilename=Jasoseol-Setup
+OutputBaseFilename=Jasoseorab-Setup-{#Version}
 
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
@@ -44,8 +47,7 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 [Files]
 Source: "prepare.ps1"; Flags: dontcopy
 Source: "{#Stage}\update-recovery.js"; Flags: dontcopy
-Source: "{#Stage}\*"; Excludes: "installed.json"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
-Source: "{#Stage}\installed.json"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: VerifyVersion
+Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
 Name: "{#Desktop}\자소서랍"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1"; WorkingDir: "{app}"; IconFilename: "{app}\public\app-3.ico"
@@ -57,11 +59,11 @@ Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1 -New
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" keep-alive.ps1"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
 
 [UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\stop.ps1"""; Flags: runhidden; RunOnceId: "StopJasoseol"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\stop.ps1"""; Flags: runhidden; RunOnceId: "StopJasoseorab"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\logs"
-Type: filesandordirs; Name: "{#LocalRoot}\Jasoseol\updates"
+Type: filesandordirs; Name: "{#LocalRoot}\Jasoseorab\updates"
 
 [Code]
 var
@@ -72,20 +74,34 @@ var
 
 function Recovery(Mode: String): Boolean;
 var
-  Node: String;
+  Node, Staged: String;
   Code: Integer;
 begin
+  // ExtractTemporaryFiles는 {app}을 풀지 않고 그 이름의 폴더를 만든다.
+  Staged := ExpandConstant('{tmp}\') + '{app}';
   Node := ExpandConstant('{app}\runtime\node.exe');
-  if Mode = 'restore' then Node := ExpandConstant('{#LocalRoot}\Jasoseol\rollback\program\runtime\node.exe');
+  if (Mode = 'adopt') or (Mode = 'verify') then Node := Staged + '\runtime\node.exe';
+  if Mode = 'restore' then Node := ExpandConstant('{#LocalRoot}\Jasoseorab\rollback\program\runtime\node.exe');
+  if Mode = 'abandon' then Node := ExpandConstant('{#OldApp}\runtime\node.exe');
   Result := Exec(Node, '"' + ExpandConstant('{tmp}\update-recovery.js') + '" ' + Mode +
-    ' "' + ExpandConstant('{app}') + '" "' + ExpandConstant('{#LocalRoot}\Jasoseol') + '" "v{#Version}"',
+    ' "' + ExpandConstant('{app}') + '" "' + ExpandConstant('{#LocalRoot}\Jasoseorab') + '" "v{#Version}" "' + ExpandConstant('{#OldData}') + '" "' + Staged + '"',
     ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
-procedure VerifyVersion;
+// 임시 폴더에 푼 새 버전으로 먼저 확인하고, 정상일 때만 설치를 시작한다.
+// [Files]의 AfterInstall에서 낸 오류로는 Inno Setup이 설치를 멈추지 않는다.
+function VerifyVersion: String;
 begin
-  if not Recovery('verify') then
-    RaiseException('새 버전의 실행과 지원서 읽기를 확인하지 못해 설치를 중단했습니다.');
+  Result := '';
+  try
+    ExtractTemporaryFiles('{app}\*');
+    if not Recovery('adopt') then
+      Result := '쓰던 글과 설정을 새 폴더로 옮기지 못해 설치를 중단했습니다.'
+    else if not Recovery('verify') then
+      Result := '새 버전의 실행과 지원서 읽기를 확인하지 못해 설치를 중단했습니다.';
+  except
+    Result := '설치 파일을 풀지 못해 설치를 중단했습니다. ' + GetExceptionMessage;
+  end;
 end;
 
 function IsUpdate: Boolean;
@@ -106,7 +122,9 @@ begin
   if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\prepare.ps1') + '"' +
     ' -App "' + ExpandConstant('{app}') + '"' +
-    ' -Data "' + ExpandConstant('{#LocalRoot}\Jasoseol') + '"' +
+    ' -Data "' + ExpandConstant('{#LocalRoot}\Jasoseorab') + '"' +
+    ' -OldApp "' + ExpandConstant('{#OldApp}') + '"' +
+    ' -OldData "' + ExpandConstant('{#OldData}') + '"' +
     ' -Startup "' + ExpandConstant('{#Startup}') + '"' +
     ' -Desktop "' + ExpandConstant('{#Desktop}') + '"' +
     ' -Result "' + ResultFile + '"', ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) then
@@ -124,6 +142,7 @@ begin
       Saved := Recovery('save');
       if not Saved then Result := '이전 버전 복구본을 만들 수 없어 설치를 중단했습니다.';
     end;
+    if Result = '' then Result := VerifyVersion;
   end;
 end;
 
@@ -159,6 +178,8 @@ begin
       Exit;
     end;
     Previous := ExpandConstant('{app}');
+  end else if (Previous <> '') and (CompareText(Previous, ExpandConstant('{#OldApp}')) = 0) then begin
+    if not Recovery('abandon') then Log('복사하던 자료를 정리하지 못했습니다. 다음 설치에서 다시 복사합니다.');
   end;
   if Previous = '' then Exit;
   if FileExists(Previous + '\hidden.vbs') then
@@ -172,5 +193,5 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
     MsgBox('작성한 글은 지우지 않았습니다. 다시 설치하면 이어서 쓸 수 있습니다.' + #13#10#13#10 +
-      ExpandConstant('{#LocalRoot}\Jasoseol'), mbInformation, MB_OK);
+      ExpandConstant('{#LocalRoot}\Jasoseorab'), mbInformation, MB_OK);
 end;
