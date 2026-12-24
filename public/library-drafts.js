@@ -128,6 +128,15 @@ const LibraryDrafts = (() => {
     materialSaved(item);
   }
 
+  // 파일은 목록에 있는 소재에만 올릴 수 있다. 빈 글에 사진부터 넣어도 먼저 저장한다.
+  async function ensure(item) {
+    const entry = entries.get(item.id);
+    if (!entry) return;
+    update(item, true);
+    await autosave(entry);
+    if (item.draft) throw new Error('소재를 저장하지 못했습니다.');
+  }
+
   function attach(id, link) {
     const p = findProject(link.pid), q = p?.questions.find(q => q.id === link.qid);
     if (q && !q.materialIds.includes(id)) { q.materialIds.push(id); markDirty(p); }
@@ -172,5 +181,5 @@ const LibraryDrafts = (() => {
   window.addEventListener('beforeunload', e => {
     if ([...entries.values()].some(x => x.failed || x.saving)) { e.preventDefault(); e.returnValue = ''; }
   });
-  return { start, load, resume, get, leaveBlank, update, menu, controls, notice, save };
+  return { start, load, resume, get, leaveBlank, update, menu, controls, notice, ensure, save };
 })();

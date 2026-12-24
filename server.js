@@ -98,7 +98,7 @@ const serial = sync.write;
 // 첨부 미리보기 대기열은 유지하고, 새 작업의 파일 경로는 그때의 저장소를 따라간다.
 const attachments = createAttachmentStore({
   getDirs: () => stores.dirs, projectFile: id => stores.projectStore.projectFile(id),
-  readSpecs: () => stores.lists.readList('specs'), serial, log,
+  readSpecs: () => stores.lists.readList('specs'), readMaterials: () => stores.lists.readList('materials'), serial, log,
 });
 stores = openStores(FIXED_DATA || CONFIG.dataDir || LOCAL_DATA);
 // 미리보기 캐시 정리는 응답을 늦추거나 실패시키지 않는다.
@@ -264,8 +264,9 @@ async function api(req, res, pathname, query) {
 
   // /api/projects/:pid/files[/:name[/open|/reveal]] — 지원서별 파일
   // /api/specs/:sid/files[...] — 자격·스펙별 파일 (files/spec_<id>/)
-  if ((parts[0] === 'projects' || parts[0] === 'specs') && parts[1] && (parts[2] === 'files' || parts[2] === 'files-folder' || parts[2] === 'thumb')) {
-    const owner = parts[0] === 'projects' ? safeId(parts[1]) : attachments.specOwner(parts[1]);
+  // /api/materials/:mid/files[...] — 소재 글에 넣은 사진과 파일 (files/mat_<id>/)
+  if (['projects', 'specs', 'materials'].includes(parts[0]) && parts[1] && (parts[2] === 'files' || parts[2] === 'files-folder' || parts[2] === 'thumb')) {
+    const owner = parts[0] === 'projects' ? safeId(parts[1]) : parts[0] === 'specs' ? attachments.specOwner(parts[1]) : attachments.materialOwner(parts[1]);
     if (parts[2] === 'files-folder' && parts.length === 3 && m === 'POST') {
       const dir = attachments.filesDir(owner);
       await fsp.mkdir(dir, { recursive: true });

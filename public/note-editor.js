@@ -15,6 +15,15 @@
   const bounds = sel => order(sel.anchor, sel.focus) > 0 ? [sel.focus, sel.anchor] : [sel.anchor, sel.focus];
   const escape = str => str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
+  // 글 사이의 사진과 파일은 '[[사진: 이름]]' 한 줄이다. 평문이 원본이라 이 기능이 없는 옛 버전에서 고쳐도 남는다.
+  const EMBED = /^\[\[(사진|파일): (.+)\]\]$/;
+  const PHOTO = /\.(png|jpe?g|gif|webp|bmp)$/i;
+  const blank = () => ({ level: 0, soft: false, runs: [] });
+  const embedOf = line => line && !line.level && !line.soft ? EMBED.exec(raw(line)) : null;
+  const embedLine = name => ({ level: 0, soft: false, runs: [['[[' + (PHOTO.test(name) ? '사진' : '파일') + ': ' + name + ']]', 0]] });
+  const withTail = lines => embedOf(lines[lines.length - 1]) ? lines.concat(blank()) : lines; // 마지막이 사진이어도 이어 쓸 줄을 둔다
+  const withoutEmbeds = text => normalize(text).split('\n').filter(row => !EMBED.test(row)).join('\n');
+
   function runsOf(...runs) {
     const out = [];
     for (const [text, mask] of runs) {
@@ -73,12 +82,48 @@
     }).join('') || '<br>';
   }
 
-  function renderLine(line) {
+  const icon = d => '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="' + d + '"/></svg>';
+  const embedButton = (key, label, d) => '<button type="button" data-embed="' + key + '" aria-label="' + label + '" title="' + label + '" tabindex="-1">' + icon(d) + '</button>';
+
+  // 화면에 보이는 이름은 data 속성으로만 넣는다. 줄의 textContent는 언제나 저장되는 평문과 같아야 한다.
+  function renderEmbed([source, kind, name], files, editable) {
+    const label = escape(name), src = escape(files.url(name)), photo = kind === '사진';
+    return '<div class="note-line note-embed ' + (photo ? 'note-photo' : 'note-file') + '" data-level="0" data-name="' + label + '" data-src="' + src +
+      '" contenteditable="false" role="group" aria-label="' + kind + ' ' + label + '"><span class="note-embed-src">' + escape(source) + '</span>' +
+      (photo ? '<img src="' + src + '" alt="' + label + '" draggable="false">'
+        : '<span class="note-chip" data-ext="' + escape(/\.([^.]{1,5})$/.exec(name)?.[1].toUpperCase() || '파일') + '" data-label="' + label + '"></span>') +
+      '<span class="note-embed-tools">' + embedButton('open', photo ? '크게 보기' : '열기', 'M8 3H3v5M12 3h5v5M8 17H3v-5M12 17h5v-5') +
+      (editable ? embedButton('remove', '글에서 빼기', 'M5 5l10 10M15 5 5 15') : '') + '</span></div>';
+  }
+
+  function renderLine(line, files, editable) {
+    const embed = files && embedOf(line);
+    if (embed) return renderEmbed(embed, files, editable);
     return '<div class="note-line" data-level="' + line.level + '"' + (line.soft ? ' data-soft="1"' : '') + '>' + markup(line) + '</div>';
   }
 
-  function html(text, rich) {
-    return read(text, rich).map(renderLine).join('');
+  function html(text, rich, files) {
+    return read(text, rich).map(line => renderLine(line, files)).join('');
+  }
+
+  // 커서 자리에 사진과 파일을 끼운다. 문장 가운데면 앞뒤로 나눈다.
+  function embed(lines, { row, col }, names) {
+    const line = lines[row], before = slice(line, 0, col), after = slice(line, col), next = lines[row + 1];
+    const rows = names.map(embedLine);
+    if (before.length) rows.unshift({ ...line, runs: before });
+    const position = caret(row + rows.length, 0);
+    if (after.length) rows.push({ ...line, runs: after });
+    else if (!next || embedOf(next)) rows.push(blank());
+    const rest = lines.slice(row + 1);
+    if (!after.length) for (let i = 0; rest[i]?.soft; i++) rest[i] = { ...rest[i], soft: false };
+    return { lines: lines.slice(0, row).concat(rows, rest), sel: position };
+  }
+
+  // 화면을 떠난 뒤 올라온 파일은 글 끝에 붙인다.
+  function append(text, rich, names) {
+    const lines = read(text, rich), row = lines.length - 1;
+    const next = embed(lines, point(row, raw(lines[row]).length), names).lines;
+    return { text: plain(next), rich: { version: 1, lines: next } };
   }
 
   function maskAt(lines, sel) {
@@ -113,9 +158,10 @@
     let first = a.row, last = b.row - (b.row > a.row && b.col === 0 ? 1 : 0);
     while (first > 0 && lines[first].soft) first--;
     while (lines[last + 1]?.soft) last++;
-    const remove = action === 'list' && lines.slice(first, last + 1).every(line => line.level);
+    const remove = action === 'list' && lines.slice(first, last + 1).every(line => line.level || embedOf(line));
     const next = lines.slice();
     for (let i = first; i <= last; i++) {
+      if (embedOf(lines[i])) continue;
       const level = lines[i].level;
       const value = action === 'list' ? (remove ? 0 : level || 1) : level + (action === 'in' ? 1 : -1);
       next[i] = { ...lines[i], level: Math.min(MAX_LEVEL, Math.max(0, value)) };
@@ -173,8 +219,14 @@
     ['in', '들여쓰기', 'Tab', 'M2 4h16M2 16h16M10 8h8M10 12h8M3 7l3 3-3 3'],
   ];
 
-  function toolbar() {
-    return tools.map(([key, label, shortcut, icon]) => {
+  const fileTools = [
+    ['photo', '사진', 'M3 4h14v12H3zM3 13l4-4 4 4 2-2 4 4M13 7.5h.01'],
+    ['file', '파일', 'M15 9l-5.5 5.5a3 3 0 0 1-4.2-4.2L11 4.5a2 2 0 0 1 2.8 2.8L8.2 13a1 1 0 0 1-1.4-1.4L12 6.5'],
+  ];
+
+  function toolbar(files) {
+    return (files ? fileTools.map(([key, label, d]) => '<button type="button" class="note-add" data-note-action="' + key + '" title="' + label + ' 넣기">' + icon(d) + label + '</button>').join('') +
+      '<span class="note-divider" aria-hidden="true"></span>' : '') + tools.map(([key, label, shortcut, icon]) => {
       const title = label + (shortcut ? ' (' + shortcut + ')' : '');
       const content = formats[key] ? icon : '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="' + icon + '"/></svg>';
       return (key === 'list' ? '<span class="note-divider" aria-hidden="true"></span>' : '') +
@@ -182,12 +234,15 @@
     }).join('');
   }
 
-  function mount(host, { text = '', rich, label, placeholder = '', onChange } = {}) {
+  function mount(host, { text = '', rich, label, placeholder = '', files, onChange } = {}) {
     const doc = host.ownerDocument;
     let lines = read(text, rich), saved = caret(0, 0), pending = null;
+    if (files) lines = withTail(lines);
+    let picked = null, touched = false, waiting = null, settle = false; // 고른 사진의 행, 커서를 둔 적이 있는지, 조합이 끝나면 넣을 파일
+    const embedAt = row => files ? embedOf(lines[row]) : null;
     let composing = false, native = null, batch = null;
     const undo = [], redo = [];
-    host.innerHTML = '<div class="note-editor"><div class="note-toolbar" role="toolbar" aria-label="메모 서식">' + toolbar() +
+    host.innerHTML = '<div class="note-editor"><div class="note-toolbar" role="toolbar" aria-label="메모 서식">' + toolbar(files) +
       '</div><div class="note-editor-body" contenteditable="true" role="textbox" aria-multiline="true"></div></div>';
     const body = host.querySelector('.note-editor-body'), bar = host.querySelector('.note-toolbar');
     const buttons = [...bar.querySelectorAll('button')];
@@ -195,7 +250,18 @@
     if (label) bar.setAttribute('aria-label', label + ' 서식');
     body.setAttribute('aria-placeholder', placeholder);
     body.dataset.placeholder = placeholder;
-    body.innerHTML = lines.map(renderLine).join('');
+    // 이미 불러온 사진은 다시 그리지 않고 옮겨 쓴다. 줄이 바뀔 때마다 깜빡이지 않게 한다.
+    function paint() {
+      const loaded = new Map([...body.querySelectorAll('.note-embed')].map(node => [node.dataset.name, node]));
+      const box = doc.createElement('div');
+      box.innerHTML = lines.map(line => renderLine(line, files, true)).join('');
+      for (const node of box.querySelectorAll('.note-embed')) {
+        const old = loaded.get(node.dataset.name);
+        if (old && old.className.includes('note-photo') === node.className.includes('note-photo')) { node.replaceWith(old); loaded.delete(node.dataset.name); }
+      }
+      body.replaceChildren(...box.childNodes);
+    }
+    paint();
     const getValue = () => ({ text: plain(lines), rich: { version: 1, lines } });
 
     function location(node, offset) {
@@ -213,17 +279,33 @@
       range.setEnd(node, offset);
       return point(index, Math.min(raw(lines[index]).length, range.toString().length));
     }
+    // 커서는 사진 안에 들어가지 않는다. 여러 줄을 고르면 사진은 통째로 고른다.
+    function keepOffEmbeds(anchor, focus) {
+      if (!files) return;
+      if (!order(anchor, focus)) {
+        if (!embedAt(focus.row) || !lines[focus.row + 1]) return;
+        anchor.row = ++focus.row;
+        anchor.col = focus.col = 0;
+        return;
+      }
+      const [a, b] = bounds({ anchor, focus });
+      if (embedAt(a.row)) a.col = 0;
+      if (embedAt(b.row)) b.col = raw(lines[b.row]).length;
+    }
     function selection() {
       const sel = doc.getSelection();
       if (!sel?.rangeCount || !body.contains(sel.anchorNode) || !body.contains(sel.focusNode)) return saved;
       const anchor = location(sel.anchorNode, sel.anchorOffset), focus = location(sel.focusNode, sel.focusOffset);
       if (anchor && focus) {
+        touched = true;
+        keepOffEmbeds(anchor, focus);
         if (!collapsed({ anchor, focus }) || order(focus, saved.focus)) pending = null;
         saved = { anchor, focus };
       }
       return saved;
     }
     function at({ row, col }) {
+      if (embedAt(row)) return [body, col ? row + 1 : row];
       const line = body.children[row], walker = doc.createTreeWalker(line, 4);
       let node;
       while ((node = walker.nextNode())) {
@@ -256,6 +338,8 @@
     }
     const activeMask = sel => pending ?? maskAt(lines, sel);
     function refresh() {
+      for (const node of body.querySelectorAll('.is-picked')) node.classList.remove('is-picked');
+      if (picked != null) body.children[picked]?.classList.add('is-picked');
       const sel = saved, mask = activeMask(sel), level = lines[sel.focus.row].level;
       body.classList.toggle('is-empty', lines.length === 1 && !level && !lines[0].runs.length);
       for (const button of buttons) {
@@ -267,13 +351,14 @@
     // 한 글자마다 편집면 전체를 교체하지 않는다. 한글 조합 중에는 DOM을 건드리지 않는다.
     function draw(previous, sel, mask, nativeEdit = false) {
       if (body.children.length !== lines.length || body.childNodes.length !== lines.length || (nativeEdit && previous.length !== lines.length)) {
-        body.innerHTML = lines.map(renderLine).join('');
+        paint();
       } else {
         for (let i = 0; i < lines.length; i++) {
           if (previous[i] === lines[i] && !nativeEdit) continue;
           const node = body.children[i], line = lines[i];
-          if (node.className !== 'note-line' || node.dataset.level !== String(line.level) || node.hasAttribute('data-soft') !== line.soft) {
-            node.outerHTML = renderLine(line);
+          if (embedAt(i) ? node.dataset.name === embedAt(i)[2] : false) continue;
+          if (embedAt(i) || node.className !== 'note-line' || node.dataset.level !== String(line.level) || node.hasAttribute('data-soft') !== line.soft) {
+            node.outerHTML = renderLine(line, files, true);
           } else if (previous[i] !== line && node.innerHTML !== markup(line)) node.innerHTML = markup(line);
         }
       }
@@ -289,6 +374,8 @@
 
     function commit(change, before, kind, mask = null, nativeEdit = false) {
       native = null;
+      picked = null;
+      if (files) change = { ...change, lines: withTail(change.lines) };
       const now = Date.now();
       const grouped = (kind === 'type' || kind === 'erase') && batch?.kind === kind && now - batch.time < 900 &&
         collapsed(before) && !order(batch.end, before.focus);
@@ -306,6 +393,7 @@
       const from = back ? undo : redo, to = back ? redo : undo;
       if (!from.length) return;
       native = null;
+      picked = null;
       to.push({ lines, sel: selection(), mask: pending });
       const state = from.pop(), previous = lines;
       lines = state.lines;
@@ -314,6 +402,7 @@
     }
     function action(key) {
       if (composing) return;
+      if (key === 'photo' || key === 'file') return files.pick(key);
       const sel = selection(), mask = activeMask(sel);
       if (formats[key]) {
         if (collapsed(sel)) {
@@ -338,12 +427,30 @@
       const sel = selection(), mask = activeMask(sel);
       commit(enter(lines, sel, soft, mask), sel, 'enter', mask);
     }
+    function pick(row) {
+      place(caret(row + 1, 0));
+      picked = row;
+      refresh();
+    }
+    function removeEmbed(row) {
+      const next = lines.slice(0, row).concat(lines.slice(row + 1));
+      commit({ lines: next.length ? next : [blank()], sel: caret(Math.min(row, next.length - 1), 0) }, selection(), 'embed');
+    }
+    function insertFiles(names) {
+      if (composing) { waiting = (waiting || []).concat(names); return; }
+      const sel = touched ? selection() : caret(lines.length - 1, raw(lines[lines.length - 1]).length);
+      settle = true;
+      commit(embed(lines, bounds(sel)[1], names), sel, 'embed');
+    }
     function erase(back) {
       const sel = selection(), pos = sel.focus, line = lines[pos.row];
       let range = sel;
       if (collapsed(sel)) {
         if (back && !pos.col && line.level && !line.soft) return action('out');
+        // 사진 옆에서 지우면 먼저 고르고, 한 번 더 누르면 뺀다.
+        if (back && !pos.col && embedAt(pos.row - 1)) return pick(pos.row - 1);
         const content = raw(line);
+        if (!back && pos.col === content.length && embedAt(pos.row + 1)) return pick(pos.row + 1);
         let target;
         if (back && !pos.col) {
           if (!pos.row) return;
@@ -375,7 +482,7 @@
       const newText = normalize([...body.childNodes].map(node => node.textContent).join('\n'));
       if (oldText === newText) {
         if (body.children.length !== lines.length || !body.firstElementChild?.classList.contains('note-line')) {
-          body.innerHTML = lines.map(renderLine).join('');
+          paint();
           if (doc.activeElement === body) place(sel);
         }
         refresh();
@@ -417,7 +524,28 @@
       composing = true;
       body.classList.remove('is-empty');
     });
-    body.addEventListener('compositionend', () => { composing = false; takeNative(); });
+    body.addEventListener('compositionend', () => {
+      composing = false;
+      takeNative();
+      if (waiting) { const names = waiting; waiting = null; insertFiles(names); }
+    });
+    if (files) {
+      body.addEventListener('mousedown', event => {
+        const node = event.target.closest('.note-embed');
+        if (!node) { picked = null; return refresh(); }
+        event.preventDefault();
+        if (!composing) pick(Array.prototype.indexOf.call(body.children, node));
+      });
+      body.addEventListener('click', event => {
+        const node = event.target.closest('[data-embed="remove"]')?.closest('.note-embed');
+        if (node) removeEmbed(Array.prototype.indexOf.call(body.children, node));
+      });
+      // 방금 넣은 사진이 뜨면서 커서를 화면 밖으로 밀어내지 않게 한다.
+      body.addEventListener('load', () => {
+        if (settle && !composing && doc.activeElement === body) place(saved, true);
+        settle = false;
+      }, true);
+    }
     body.addEventListener('input', event => {
       if (!composing && !event.isComposing) takeNative();
     });
@@ -439,7 +567,22 @@
     body.addEventListener('keydown', event => {
       if (composing || event.isComposing || event.keyCode === 229 || event.altKey) return;
       const ctrl = event.ctrlKey || event.metaKey, key = event.code || event.key;
-      if (ctrl && key === 'KeyZ') history(!event.shiftKey);
+      if (picked != null && !['Control', 'Shift', 'Meta'].includes(event.key)) {
+        const row = picked;
+        picked = null;
+        refresh();
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+          event.preventDefault();
+          event.stopPropagation();
+          return removeEmbed(row);
+        }
+      }
+      // 브라우저의 전체 선택은 맨 앞에 놓인 사진을 빼놓는다.
+      if (files && ctrl && !event.shiftKey && key === 'KeyA') {
+        place({ anchor: point(0, 0), focus: point(lines.length - 1, raw(lines.at(-1)).length) });
+        refresh();
+      }
+      else if (ctrl && key === 'KeyZ') history(!event.shiftKey);
       else if (ctrl && key === 'KeyY') history(false);
       else if (ctrl && event.shiftKey && key === 'KeyX') action('strike');
       else if (ctrl && !event.shiftKey && ['KeyB', 'KeyI', 'KeyU'].includes(key)) action({ KeyB: 'bold', KeyI: 'italic', KeyU: 'underline' }[key]);
@@ -452,6 +595,14 @@
     });
     for (const type of ['paste', 'drop']) body.addEventListener(type, event => {
       event.preventDefault();
+      const attached = files && (event.clipboardData || event.dataTransfer)?.files;
+      if (attached?.length && !composing && !(event.clipboardData || event.dataTransfer).getData('text/plain')) {
+        if (type === 'paste') return files.add(attached);
+        const range = doc.caretRangeFromPoint?.(event.clientX, event.clientY);
+        if (range && body.contains(range.startContainer)) doc.getSelection().collapse(range.startContainer, range.startOffset);
+        selection();
+        return; // 놓은 파일은 화면 전체의 끌어다 놓기가 받아 이 자리에 넣는다 (project-files.js)
+      }
       const text = (event.clipboardData || event.dataTransfer)?.getData('text/plain');
       if (text && !composing) insert(text, 'paste');
     });
@@ -477,11 +628,11 @@
     body.addEventListener('focus', () => doc.addEventListener('selectionchange', syncSelection));
     body.addEventListener('blur', () => doc.removeEventListener('selectionchange', syncSelection));
     refresh();
-    return { focus: () => place(saved), getValue };
+    return { focus: () => { touched = true; place(saved); }, getValue, insertFiles, host };
   }
 
   const letters = new Intl.Segmenter('ko', { granularity: 'grapheme' });
   if (typeof module === 'object' && module.exports) {
-    module.exports = { mount, html, model: { read, plain, format, changeList, replace, enter, marker, caret, maskAt } };
-  } else globalThis.NoteEditor = { mount, html };
+    module.exports = { mount, html, append, withoutEmbeds, model: { embed, embedLine, read, plain, format, changeList, replace, enter, marker, caret, maskAt } };
+  } else globalThis.NoteEditor = { mount, html, append, withoutEmbeds };
 })();

@@ -53,7 +53,7 @@
 /* 새 소재와 등록한 소재가 같은 종이를 쓴다: 제목, 한 줄, 글 */
 .mat-sheet { max-width: 720px; }
 .mat-sheet .mat-title { font-size: 24px !important; border-bottom: 0 !important; margin-bottom: 0; padding: 0 !important; }
-.mat-line { display: flex; align-items: center; gap: 16px; height: 32px; margin: 4px 0 16px; padding-right: 250px; }
+.mat-line { display: flex; align-items: center; gap: 16px; height: 32px; margin: 4px 0 6px; }
 .mat-line input { flex: 0 1 auto; field-sizing: content; min-width: 40px; max-width: 100%; width: auto; height: 32px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--text-2); font-size: 13px; }
 .mat-line .mat-tags { flex: 1; color: var(--accent); }
 .mat-part + .mat-part { margin-top: 28px; }
@@ -62,7 +62,7 @@
 #mat-foot > .mat-foot { margin-top: 32px; }
 .mat-sheet .mat-uses { margin: 36px 0 0; padding: 0; border: 0; background: none; }
 @media (max-width: 600px) {
-  .mat-line { flex-wrap: wrap; height: auto; gap: 0 16px; margin-bottom: 48px; padding-right: 0; }
+  .mat-line { flex-wrap: wrap; height: auto; gap: 0 16px; }
 }
 .mf-notes .mf-v { color: var(--text); font-size: 13px; max-height: 260px; overflow: auto; padding: 6px 8px; background: var(--surface-2); border-radius: 6px; }
 .mat-uses { margin: 10px 0 20px; padding: 14px 16px; background: var(--surface-2); border-radius: 9px; border: 1px solid var(--border); }

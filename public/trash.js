@@ -302,7 +302,7 @@ const renderTrash = (() => {
         <ul class="tlist">${items.join('')}</ul>
       </section>` : '');
     el.innerHTML = sec('project', '지원서', (t.projects || []).map((p) => row('project', p.key, p.name, [p.role, `문항 ${p.questions}개`].filter(Boolean).join(' · '), p.deletedAt)))
-      + sec('material', '소재', (t.materials || []).map((m) => row('material', m.key, m.title || '제목 없는 소재', (m.material.tags || []).map((x) => '#' + x).join(' '), m.deletedAt)))
+      + sec('material', '소재', (t.materials || []).map((m) => row('material', m.key, materialName(m.material), (m.material.tags || []).map((x) => '#' + x).join(' '), m.deletedAt)))
       + sec('spec', '자격·스펙', (t.specs || []).map((x) => row('spec', x.key, x.name || '이름 없는 항목', typeof specKindLabel === 'function' ? specKindLabel(x.kind) : '', x.deletedAt)))
       + sec('file', '파일', (t.files || []).map((f) => row('file', f.key, f.name, [f.project, fmtSize(f.size)].filter(Boolean).join(' · '), f.deletedAt)))
       || '<div class="trash-none"><img src="/trash-empty-84.png" srcset="/trash-empty-168.png 2x, /trash-empty-252.png 3x" alt="" width="84" height="84"><p>휴지통이 비어 있습니다.</p></div>';

@@ -5,13 +5,13 @@ const fsp = fs.promises;
 const path = require('node:path');
 const { readJSON, writeJSONAtomic, ID_RE, safeId, httpError } = require('./data-files');
 const { isDeepStrictEqual } = require('node:util');
-const { SPEC_OWNER, freeName, safeFileName } = require('./attachment-store');
+const { SPEC_OWNER, MATERIAL_OWNER, freeName, safeFileName } = require('./attachment-store');
 
 // ---------- 휴지통 ----------
 // 지운 지원서: trash/project-<id>-<시각>.json (수정 기록 history/<id>, 파일 files/<id>는 그대로 둠 → 되살리면 같이 돌아옴)
 // 지운 파일: trash/files/<지원서 id>-<시각>-<이름>
 // 지운 소재·자격·스펙: trash/materials-deleted.jsonl, trash/specs-deleted.jsonl 한 줄씩
-//   (자격·스펙에 넣어 둔 파일 files/spec_<id>는 그대로 둠 → 되살리면 같이 돌아옴)
+//   (자격·스펙과 소재에 넣어 둔 파일 files/spec_<id>, files/mat_<id>는 그대로 둠 → 되살리면 같이 돌아옴)
 // settings.json의 trashDays일이 지나면 완전히 지움 (0이면 자동으로 안 지움). 날짜별 backups/는 건드리지 않음
 const STAMP_RE = '(\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z)';
 const TRASH_PROJECT_RE = new RegExp(`^project-([A-Za-z0-9_-]+)-${STAMP_RE}\\.json$`);
@@ -50,6 +50,7 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, ownerExis
     const names = new Map((await projectStore.listProjects()).map((p) => [p.id, p.name]));
     const trashedSpecs = await readTrashList('specs');
     for (const x of trashedSpecs) names.set(SPEC_OWNER + x.spec.id, x.spec.name || '자격·스펙');
+    for (const m of [...(await readTrashList('materials')).map((x) => x.material), ...await readList('materials')]) names.set(MATERIAL_OWNER + m.id, m.title || '소재');
     for (const sp of await readList('specs')) names.set(SPEC_OWNER + sp.id, sp.name || '자격·스펙');
     for (const f of await fsp.readdir(dirs.trash).catch(() => [])) {
       const m = f.match(TRASH_PROJECT_RE);
@@ -120,12 +121,10 @@ function createTrashStore({ root, dirs, projectStore, lists, filesDir, ownerExis
       if (!x) return;
       const rest = all.filter((y) => y !== x);
       await writeTrashList(k, rest);
-      // 자격·스펙: 같은 항목이 살아 있지도, 휴지통에 또 있지도 않으면 넣어 둔 파일도 지움
-      if (k === 'specs') {
-        const id = x.spec.id;
-        const alive = (await readList('specs')).some((sp) => sp.id === id) || rest.some((y) => y.spec.id === id);
-        if (!alive && ID_RE.test(SPEC_OWNER + id)) await fsp.rm(filesDir(SPEC_OWNER + id), { recursive: true, force: true });
-      }
+      // 같은 항목이 살아 있지도, 휴지통에 또 있지도 않으면 넣어 둔 파일도 지움
+      const { id } = x[kind], owner = (k === 'specs' ? SPEC_OWNER : MATERIAL_OWNER) + id;
+      const alive = (await readList(k)).some((item) => item.id === id) || rest.some((y) => y[kind].id === id);
+      if (!alive && ID_RE.test(owner)) await fsp.rm(filesDir(owner), { recursive: true, force: true });
     } else throw httpError(400, '잘못된 종류');
     log(`휴지통: 완전히 삭제 ${kind} ${key}`);
   }

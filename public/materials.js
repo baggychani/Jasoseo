@@ -1,7 +1,7 @@
 'use strict';
 
 // 소재 창고와 문항의 소재 탭. 자격·스펙도 같은 메모 편집기를 쓴다.
-const { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS, mountListNote } = (() => {
+const { renderMaterials, renderMatTab, materialCount, materialSaved, materialName, MaterialFiles, MAT_FIELDS, mountListNote } = (() => {
   function materialCount() {
     const q = curQuestion();
     return q ? q.materialIds.filter(id => S.materials.some(m => m.id === id)).length : 0;
@@ -10,7 +10,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS,
   // 제목은 비워 둬도 된다. 그때는 글의 첫 줄로 부른다.
   function materialName(m) {
     if (m.title?.trim()) return m.title;
-    const first = [m.notes, ...MAT_FIELDS.map(([k]) => m[k])].join('\n').split('\n')
+    const first = NoteEditor.withoutEmbeds([m.notes, ...MAT_FIELDS.map(([k]) => m[k])].join('\n')).split('\n')
       .map(line => line.replace(/^\s*- /, '').trim()).find(Boolean);
     return first ? first.slice(0, 40) : '제목 없는 소재';
   }
@@ -88,7 +88,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS,
   // 편집 화면 옆 패널용: 메모를 맨 위에 크게
   function matFieldsView(m) {
     const rows = [['notes', '자유 메모'], ...MAT_FIELDS].filter(([k]) => m[k])
-      .map(([k, label]) => `<div class="mf ${k === 'notes' ? 'mf-notes' : ''}">${k === 'notes' ? '' : `<div class="mf-l">${label}</div>`}<div class="mf-v">${NoteEditor.html(m[k], m[k + 'Rich'])}</div></div>`);
+      .map(([k, label]) => `<div class="mf ${k === 'notes' ? 'mf-notes' : ''}">${k === 'notes' ? '' : `<div class="mf-l">${label}</div>`}<div class="mf-v">${NoteEditor.html(m[k], m[k + 'Rich'], MaterialFiles.of(m))}</div></div>`);
     return rows.join('') || '<p class="muted small">내용이 비어 있습니다.</p>';
   }
 
@@ -139,7 +139,8 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS,
   function matCardHtml(m) {
     const n = materialUsage(m.id).length;
     const meta = [m.period, m.role].filter(Boolean).join(' · ');
-    const snip = m.title?.trim() ? m.notes : (m.notes || '').trim().split('\n').slice(1).join('\n').trim(); // 제목으로 쓴 첫 줄은 뺀다
+    const notes = NoteEditor.withoutEmbeds(m.notes).trim();
+    const snip = m.title?.trim() ? notes : notes.split('\n').slice(1).join('\n').trim(); // 제목으로 쓴 첫 줄은 뺀다
     const tags = (m.tags || []).map((t) => '#' + esc(t)).join(' ');
     return `<a class="mcard ${S.route.mid === m.id ? 'active' : ''}" href="#/materials/${m.id}" data-mid="${m.id}">
       <span class="mc-title">${esc(materialName(m))}</span>
@@ -150,11 +151,11 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS,
   }
 
   // 소재·스펙에 같은 메모 편집기를 쓴다. 기존 키의 평문은 검색·AI·CSV에서 그대로 읽는다.
-  function mountListNote(host, item, key, commit) {
+  function mountListNote(host, item, key, commit, files) {
     const label = host.parentElement.querySelector('.f-label'); // 이름표 없이 쓰는 칸은 data-label로 부른다
     const richKey = key + 'Rich';
     const editor = NoteEditor.mount(host, {
-      text: item[key], rich: item[richKey], label: label ? label.textContent : host.dataset.label, placeholder: host.dataset.placeholder,
+      text: item[key], rich: item[richKey], label: label ? label.textContent : host.dataset.label, placeholder: host.dataset.placeholder, files,
       onChange({ text, rich }) {
         if (!host.isConnected) return;
         item[key] = text;
@@ -211,7 +212,8 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS,
         </section>`).join('')}
         <div id="mat-foot"></div>
       </div>`;
-    const editors = $$('.library-note[data-mbind]', el).map(host => mountListNote(host, m, host.dataset.mbind, commitMaterialEdit));
+    const editors = $$('.library-note[data-mbind]', el).map(host => mountListNote(host, m, host.dataset.mbind, commitMaterialEdit, MaterialFiles.of(m)));
+    MaterialFiles.watch(m, editors);
     $('.mat-title', el).addEventListener('keydown', e => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
@@ -219,6 +221,84 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS,
     });
     renderMatFoot(m);
   }
+
+  // ---------- 글에 넣는 사진과 파일 (files/mat_<id>/) ----------
+  const MaterialFiles = (() => {
+    const LIMIT = 200 * 1024 * 1024;
+    let open = null; // 지금 연 소재와 마지막으로 쓰던 칸
+    let picker;
+    const base = id => `/materials/${encodeURIComponent(id)}/files`;
+    const of = m => ({ url: name => `/api${base(m.id)}/${encodeURIComponent(name)}`, pick, add });
+    const current = () => open && open.editor.host.isConnected ? open : null;
+
+    function watch(item, editors) {
+      open = { item, editor: editors[0] };
+      for (const editor of editors) editor.host.addEventListener('focusin', () => { open.editor = editor; });
+    }
+
+    function pick(kind) {
+      if (!picker) {
+        picker = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true });
+        picker.addEventListener('change', () => { add([...picker.files]); picker.value = ''; });
+        document.body.append(picker);
+      }
+      picker.accept = kind === 'photo' ? '.png,.jpg,.jpeg,.gif,.webp,.bmp' : '';
+      picker.click();
+    }
+
+    async function add(fileList) {
+      const at = current(), files = [...fileList].filter(f => f.size > 0 || f.type);
+      if (!at || !files.length) return;
+      const { item, editor } = at, { mbind: key } = editor.host.dataset, names = [];
+      try { await LibraryDrafts.ensure(item); }
+      catch (e) { return toast('파일을 넣지 못했습니다. ' + e.message, 'error'); }
+      for (const f of files) {
+        if (f.size > LIMIT) { toast(`${f.name}: 200MB가 넘어서 넣지 못했습니다`, 'error'); continue; }
+        // 화면을 캡처해 붙여 넣은 그림은 모두 image.png로 온다.
+        const name = /^image\.png$/i.test(f.name) ? '붙여 넣은 사진.png' : f.name;
+        const wait = setTimeout(toast, 400, `올리는 중… ${name}`);
+        try { names.push((await api('POST', `${base(item.id)}?name=${encodeURIComponent(name)}`, f)).name); }
+        catch (e) {
+          toast(`${name}: 넣지 못했습니다. ${e.message}`, 'error');
+          if (e.status === 423) break;
+        } finally { clearTimeout(wait); }
+      }
+      if (!names.length) return;
+      if (editor.host.isConnected) return editor.insertFiles(names);
+      // 올리는 사이 다른 화면으로 옮겼으면 글 끝에 붙인다.
+      const live = S.materials.find(x => x.id === item.id);
+      if (!live) return;
+      const next = NoteEditor.append(live[key], live[key + 'Rich'], names);
+      live[key] = next.text;
+      live[key + 'Rich'] = next.rich;
+      commitMaterialEdit(live);
+      if (S.route.view === 'materials' && S.route.mid === live.id) renderMatDetail(live.id);
+    }
+
+    function show({ name, src }) {
+      if (!VIEW_EXT.test(name)) {
+        api('POST', src.replace(/^\/api/, '') + '/open', {}).catch(e => toast('열지 못했습니다: ' + e.message, 'error'));
+        return;
+      }
+      openModal(`<div class="fmodal"><div class="fm-head">
+        <span class="fm-name">${esc(name)}</span>
+        <button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button>
+        </div><div class="fm-body">${SpecFiles.viewerBody(src, name)}</div></div>`, { wide: true });
+    }
+
+    return { of, watch, add, show, current };
+  })();
+
+  // 편집 중인 사진은 버튼으로, 파일과 읽기 화면의 사진은 바로 눌러서 연다.
+  document.addEventListener('click', e => {
+    const node = e.target.closest?.('.note-embed');
+    if (!node || e.target.closest('[data-embed="remove"]')) return;
+    if (e.target.closest('[data-embed="open"], .note-chip') || (e.target.tagName === 'IMG' && !node.closest('[contenteditable="true"]'))) MaterialFiles.show(node.dataset);
+  });
+  document.addEventListener('dblclick', e => {
+    if (e.target.tagName === 'IMG' && e.target.closest('[contenteditable="true"] .note-embed')) MaterialFiles.show(e.target.closest('.note-embed').dataset);
+  });
+  document.addEventListener('error', e => { e.target.closest?.('.note-photo')?.classList.add('is-missing'); }, true);
 
   function renderMatFoot(m) {
     const el = $('#mat-foot');
@@ -337,5 +417,5 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS,
     },
   });
 
-  return { renderMaterials, renderMatTab, materialCount, materialSaved, MAT_FIELDS, mountListNote };
+  return { renderMaterials, renderMatTab, materialCount, materialSaved, materialName, MaterialFiles, MAT_FIELDS, mountListNote };
 })();

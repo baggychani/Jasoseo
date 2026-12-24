@@ -221,7 +221,8 @@ document.body.appendChild(filePicker);
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 // 놓을 곳: 지원서 화면 → 그 지원서 파일 / 자격·스펙 화면(항목을 연 상태) → 그 항목 파일
 const dropTarget = () => (S.route.view === 'project' && curProject() ? 'project'
-  : S.route.view === 'specs' && typeof curSpec === 'function' && curSpec() ? 'spec' : null);
+  : S.route.view === 'specs' && typeof curSpec === 'function' && curSpec() ? 'spec'
+  : S.route.view === 'materials' && MaterialFiles.current() ? 'material' : null);
 let dragDepth = 0;
 document.addEventListener('dragenter', (e) => {
   if (!hasFiles(e)) return;
@@ -245,6 +246,7 @@ document.addEventListener('drop', (e) => {
   const to = dropTarget();
   if (to === 'project') uploadFiles(e.dataTransfer.files);
   else if (to === 'spec') SpecFiles.upload(e.dataTransfer.files);
+  else if (to === 'material') MaterialFiles.add(e.dataTransfer.files);
 });
 
 Object.assign(ACTIONS, {

@@ -124,7 +124,7 @@
   padding-block: 12px 20px;
   overscroll-behavior: auto;
 }
-/* 소재는 종이 한 장처럼 상자 없이 쓴다. 서식 도구는 글을 쓰는 칸의 윗줄 오른쪽에만 나온다. */
+/* 소재는 종이 한 장처럼 상자 없이 쓴다. 도구 줄은 글 위에 하나만 두고, 예전 칸에서는 쓰는 동안만 이름표 오른쪽에 나온다. */
 .mat-sheet .library-note { container-type: normal; }
 .mat-sheet .library-note .note-editor { border: 0; border-radius: 0; overflow: visible; background: none; }
 .mat-sheet .library-note .note-editor-body {
@@ -142,14 +142,15 @@
   z-index: 1;
   align-self: flex-end;
   height: 32px;
-  margin-block: -48px 16px;
   padding: 1px 0;
   border: 0;
   background: var(--surface);
   visibility: hidden;
 }
+.mat-sheet .mat-notes .note-toolbar { align-self: stretch; height: 40px; margin: 0 -6px 18px; border-bottom: 1px solid var(--border); visibility: visible; }
 .mat-sheet h4 + .library-note .note-toolbar { margin-block: -32px 0; }
 .mat-sheet .note-editor:focus-within .note-toolbar { visibility: visible; }
+.note-toolbar .note-add { display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 0 8px; font-size: 13px; }
 @media (width > 820px) { .mat-sheet .note-toolbar { top: calc(8px - max(60px, var(--page-inset))); } }
 @container note-field (max-width: 440px) {
   .library-note .note-toolbar { padding: 3px 6px; gap: 0; }
@@ -164,3 +165,25 @@
   .note-editor-body { --note-pad: 12px; padding-block: 12px 28px; }
   .note-line { --note-step: 1.2em; }
 }
+
+/* 글 사이의 사진과 파일. 저장되는 표시(.note-embed-src)는 숨기고 그림이나 이름표로 보여 준다. */
+.note-embed { width: fit-content; max-width: 100%; min-height: 0; margin-block: 10px; line-height: 0; user-select: none; cursor: default; }
+.note-embed-src { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.note-photo img { display: block; max-width: 100%; max-height: min(560px, 70vh); min-width: 40px; border-radius: 8px; }
+.note-embed.is-picked :is(img, .note-chip) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note-chip { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 9px 44px 9px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); font: 500 13.5px/1.4 var(--sans); cursor: pointer; }
+.note-chip:hover { border-color: var(--border-strong); }
+.note-chip::before { content: attr(data-ext); flex: none; padding: 4px 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); font-size: 10.5px; font-weight: 700; }
+.note-chip::after { content: attr(data-label); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.note-embed-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; }
+.note-embed:is(:hover, .is-picked) .note-embed-tools { opacity: 1; }
+@media (hover: none) { .note-embed-tools { opacity: 1; } }
+.note-embed-tools button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: rgba(20, 22, 30, .68); color: #fff; }
+.note-embed-tools svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.note-file .note-embed-tools { top: 50%; transform: translateY(-50%); }
+.note-file .note-embed-tools button { background: none; color: var(--text-2); }
+.note-file [data-embed="open"] { display: none; }
+.note-photo.is-missing img { display: none; }
+.note-photo.is-missing::after { content: attr(data-name) " · 사진을 찾을 수 없습니다"; display: block; padding: 10px 44px 10px 12px; border: 1px dashed var(--border-strong); border-radius: 9px; color: var(--muted); font: 13px/1.5 var(--sans); }
+.note-photo.is-missing [data-embed="open"] { display: none; }
+body.file-drag .mat-notes { outline: 2px dashed var(--accent); outline-offset: 12px; border-radius: 6px; }
