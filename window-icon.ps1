@@ -104,17 +104,18 @@ if ($Apply) {
 
 if ($MovePins) {
   $ErrorActionPreference = 'Stop'
-  $shell = New-Object -ComObject WScript.Shell
+  # WScript.Shell은 시스템 언어가 한국어가 아니면 한글 이름의 바로가기를 저장하지 못한다.
+  $shell = New-Object -ComObject Shell.Application
   $pins = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
   foreach ($file in Get-ChildItem -LiteralPath $pins -Filter *.lnk -File -ErrorAction SilentlyContinue) {
-    $link = $shell.CreateShortcut($file.FullName)
+    $link = $shell.Namespace($pins).ParseName($file.Name).GetLink
     if (!$link.Arguments.ToLowerInvariant().Contains("$MovePins\".ToLowerInvariant())) { continue }
     $icon = Join-Path $appRoot 'public\app-3.ico'
     $link.Arguments = "`"$(Join-Path $appRoot 'hidden.vbs')`" launch.ps1"
     $link.WorkingDirectory = $appRoot
-    $link.IconLocation = "$icon,0"
+    $link.SetIconLocation($icon, 0)
     $link.Save()
     # 창과 고정한 아이콘의 이름표가 다르면 작업표시줄에 두 개로 나뉘어 보인다.
-    Set-TaskbarIcon $file.FullName $icon 'Jasoseorap' '자소서랍' "`"$($link.TargetPath)`" $($link.Arguments)"
+    Set-TaskbarIcon $file.FullName $icon 'Jasoseorap' '자소서랍' "`"$($link.Path)`" $($link.Arguments)"
   }
 }

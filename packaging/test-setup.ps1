@@ -20,7 +20,7 @@ $data = "$env:LOCALAPPDATA\Jasoseorap"
 $oldApp = "$env:LOCALAPPDATA\Programs\Jasoseol"
 $oldData = "$env:LOCALAPPDATA\Jasoseol"
 $setupLog = Join-Path $env:RUNNER_TEMP 'setup.log'
-trap { Get-Content -LiteralPath $setupLog -Tail 60 -ErrorAction SilentlyContinue | Out-Host; break }
+trap { Get-Content -LiteralPath $setupLog -Tail 25 -ErrorAction SilentlyContinue | Out-Host; break }
 function Invoke-Setup($File, $Mode) {
   # -Wait는 설치 뒤 계속 켜져 있는 서버까지 기다리므로 쓰지 않는다.
   $process = Start-Process (Resolve-Path $File).Path -WindowStyle Hidden -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $Mode, "/LOG=`"$setupLog`"" -PassThru
@@ -40,6 +40,7 @@ function Add-Project($Name) {
 }
 # 옛 이름의 폴더는 새 서버가 켜진 뒤 정리한다. 자료는 지우지 않고 백업 폴더에 남긴다.
 function Assert-Moved {
+  Get-Content "$app\logs\server*.log*" -Encoding utf8 -ErrorAction SilentlyContinue | Select-String '옮기지 못|미룹니다' | Out-Host
   foreach ($i in 1..90) {
     if (!(Test-Path -LiteralPath $oldApp) -and !(Test-Path -LiteralPath $oldData)) { break }
     Start-Sleep -Seconds 1
@@ -101,11 +102,12 @@ $old = $kept
 # 작업표시줄에 고정한 아이콘. 실제 고정은 자동화할 수 없어 같은 위치에 바로가기를 둔다.
 $pins = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
 $null = New-Item -ItemType Directory -Force $pins
-$pin = (New-Object -ComObject WScript.Shell).CreateShortcut("$pins\자소서랍.lnk")
+$pin = (New-Object -ComObject WScript.Shell).CreateShortcut("$pins\pin.lnk")
 $pin.TargetPath = "$env:SystemRoot\System32\wscript.exe"
 $pin.Arguments = "`"$app\hidden.vbs`" launch.ps1"
 $pin.WorkingDirectory = $app
 $pin.Save()
+Move-Item -LiteralPath "$pins\pin.lnk" -Destination "$pins\자소서랍.lnk"
 
 # 옛 버전의 창을 열어 둔 채 업데이트한다. 옛 창의 제목은 새로고침할 때까지 그대로다.
 $oldTitle = Get-Title
@@ -133,9 +135,9 @@ if ([IO.File]::ReadAllText("$data\$attachment") -ne '첨부 내용') { throw '�
 if (([IO.File]::ReadAllText("$data\config.json") | ConvertFrom-Json).machineId -ne $machine) { throw '이 컴퓨터의 설정이 이어지지 않았습니다.' }
 if ($renaming) {
   Assert-Moved
-  $pin = (New-Object -ComObject WScript.Shell).CreateShortcut("$pins\자소서랍.lnk")
-  if ($pin.Arguments -ne "`"$app\hidden.vbs`" launch.ps1" -or $pin.WorkingDirectory -ne $app) { throw "고정한 아이콘이 옛 폴더를 가리킵니다: $($pin.Arguments)" }
   $item = (New-Object -ComObject Shell.Application).Namespace($pins).ParseName('자소서랍.lnk')
+  $pin = $item.GetLink
+  if ($pin.Arguments -ne "`"$app\hidden.vbs`" launch.ps1" -or $pin.WorkingDirectory -ne $app) { throw "고정한 아이콘이 옛 폴더를 가리킵니다: $($pin.Arguments)" }
   if ($item.ExtendedProperty('System.AppUserModel.ID') -ne 'Jasoseorap') { throw '고정한 아이콘의 이름표가 창과 다릅니다.' }
   '옛 이름의 폴더와 고정한 아이콘 옮기기 확인'
 }
