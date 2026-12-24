@@ -90,15 +90,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LATEST: ${{ needs.version.outputs.latest }}
         run: |
+          # 여기의 문자열은 영문으로 쓴다. PowerShell 5.1이 한글 바이트를 따옴표로 잘못 읽어 문법 오류가 난다.
           function Get-VerifiedSetup($Tag, $Pattern, $Dir) {
             gh release download $Tag --pattern $Pattern --dir $Dir | Out-Host
-            if ($LASTEXITCODE) { throw "$Tag 설치 파일을 받지 못했습니다." }
+            if ($LASTEXITCODE) { throw "$Tag setup download failed" }
             $files = @(Get-ChildItem -LiteralPath $Dir -File -Filter '*.exe')
-            if ($files.Count -ne 1) { throw "$Tag 설치 파일이 하나여야 합니다." }
+            if ($files.Count -ne 1) { throw "$Tag must have exactly one setup file" }
             $file = $files[0]
             $assets = (gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$Tag" | ConvertFrom-Json).assets
             $digest = ($assets | Where-Object { $_.name -eq $file.Name }).digest
-            if ($LASTEXITCODE -or $digest -ne ('sha256:' + (Get-FileHash $file.FullName).Hash)) { throw "$Tag 설치 파일의 SHA-256 불일치" }
+            if ($LASTEXITCODE -or $digest -ne ('sha256:' + (Get-FileHash $file.FullName).Hash)) { throw "$Tag setup SHA-256 mismatch" }
             return $file.FullName
           }
           $previous = Get-VerifiedSetup $env:LATEST "Jasoseorab-Setup-$($env:LATEST.TrimStart('v')).exe" previous
@@ -106,7 +107,7 @@ jobs:
           $setup = Get-Item dist\Jasoseorab-Setup-*.exe
           $sha = (Get-FileHash $setup.FullName).Hash.ToLowerInvariant()
           packaging\test-setup.ps1 -Previous $previous -Setup $setup.FullName -Oldest $oldest
-          if ($sha -ne (Get-FileHash $setup.FullName).Hash) { throw '시험 후 설치 파일이 변경됐습니다.' }
+          if ($sha -ne (Get-FileHash $setup.FullName).Hash) { throw 'setup changed after testing' }
           "sha256=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - uses: actions/upload-artifact@v7
         with:
