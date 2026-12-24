@@ -96,8 +96,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
   // ---------- 소재 창고 화면 ----------
   function renderMaterials() {
     const mid = S.route.mid;
-    const tags = [...new Set(S.materials.flatMap((m) => m.tags || []))].sort((a, b) => a.localeCompare(b, 'ko'));
-    if (S.matFilter.tag && !tags.includes(S.matFilter.tag)) S.matFilter.tag = '';
+    const listTop = $('.mats-list')?.scrollTop || 0; // 소재를 고를 때마다 목록이 맨 위로 돌아가지 않게
     $('#main').innerHTML = `
     <div class="mats">
       <div class="mats-list">
@@ -105,11 +104,9 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
           <h1>소재 창고</h1>
           <button class="btn primary small add-btn" data-act="new-material">${PLUS_I}추가</button>
         </div>
+        ${listRecoveryButton('materials')}
         <input id="mat-search" type="search" placeholder="제목, 내용, 태그 검색" value="${esc(S.matFilter.q)}">
-        ${tags.length ? `<div class="chips tag-row">
-          <button class="chip ${!S.matFilter.tag ? 'active' : ''}" data-act="mat-tag" data-tag="">전체</button>
-          ${tags.map((t) => `<button class="chip ${S.matFilter.tag === t ? 'active' : ''}" data-act="mat-tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}
-        </div>` : ''}
+        <div class="chips tag-row"></div>
         <div id="mat-cards"></div>
       </div>
       <div class="mats-detail" id="mat-detail"></div>
@@ -119,12 +116,25 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
       renderMatCards();
     });
     $('#mat-detail').addEventListener('input', editMaterialField);
+    // 태그 칸에서 바로 다른 버튼을 누를 수 있으니, 그 클릭이 끝난 뒤에 태그와 소재 목록을 바꾼다.
+    $('#mat-detail').addEventListener('change', e => { if (e.target.dataset.mbind === 'tags') setTimeout(() => { renderMatTags(); renderMatCards(); }, 300); });
+    renderMatTags();
     renderMatCards();
+    $('.mats-list').scrollTop = listTop;
     renderMatDetail(mid);
     if (mid && mid === createdId) {
       $('#mat-detail .mat-form')?.classList.add('new-record');
     }
     createdId = null;
+  }
+
+  function renderMatTags() {
+    const row = $('.tag-row');
+    if (!row) return;
+    const tags = [...new Set(S.materials.flatMap((m) => m.tags || []))].sort((a, b) => a.localeCompare(b, 'ko'));
+    if (S.matFilter.tag && !tags.includes(S.matFilter.tag)) S.matFilter.tag = '';
+    row.hidden = !tags.length;
+    row.innerHTML = ['', ...tags].map((t) => `<button class="chip ${S.matFilter.tag === t ? 'active' : ''}" data-act="mat-tag" data-tag="${esc(t)}">${t ? '#' + esc(t) : '전체'}</button>`).join('');
   }
 
   function renderMatCards() {
@@ -225,15 +235,37 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
   // ---------- 글에 넣는 사진과 파일 (files/mat_<id>/) ----------
   const MaterialFiles = (() => {
     const LIMIT = 200 * 1024 * 1024;
-    let open = null; // 지금 연 소재와 마지막으로 쓰던 칸
+    let open = null; // 지금 연 소재와 마지막으로 쓰던 칸, 여는 동안 글에 있었던 파일 이름
     let picker;
     const base = id => `/materials/${encodeURIComponent(id)}/files`;
     const of = m => ({ url: name => `/api${base(m.id)}/${encodeURIComponent(name)}`, pick, add });
     const current = () => open && open.editor.host.isConnected ? open : null;
 
+    const namesIn = m => ['notes', ...MAT_FIELDS.map(([k]) => k)].flatMap(k => NoteEditor.embedNames(m[k]));
+
     function watch(item, editors) {
-      open = { item, editor: editors[0] };
+      const before = open?.item.id === item.id ? open.names : [];
+      open = { item, editor: editors[0], names: new Set([...before, ...namesIn(item)]) };
       for (const editor of editors) editor.host.addEventListener('focusin', () => { open.editor = editor; });
+    }
+
+    // 글에서 뺀 사진은 실행 취소로 되돌릴 수 있으므로, 그 소재를 떠날 때 휴지통으로 보낸다.
+    async function leave() {
+      if (!open || location.hash === '#/materials/' + open.item.id) return;
+      const { item: { id }, names } = open;
+      open = null;
+      const live = S.materials.find(x => x.id === id);
+      if (!live) return;
+      const used = new Set(namesIn(live)), gone = [...names].filter(name => !used.has(name));
+      if (!gone.length) return;
+      await saveList('materials');
+      if (!S.matDirty && !S.conflict) await api('POST', '/materials/tidy', { id, names: gone });
+    }
+
+    // 창을 바로 닫았거나 예전 버전에서 뺀 것은 앱을 열 때 한 번 살핀다.
+    async function tidy() {
+      await requireSaved();
+      await api('POST', '/materials/tidy', {});
     }
 
     function pick(kind) {
@@ -264,6 +296,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
         } finally { clearTimeout(wait); }
       }
       if (!names.length) return;
+      if (open?.item.id === item.id) for (const name of names) open.names.add(name);
       if (editor.host.isConnected) return editor.insertFiles(names);
       // 올리는 사이 다른 화면으로 옮겼으면 글 끝에 붙인다.
       const live = S.materials.find(x => x.id === item.id);
@@ -286,7 +319,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
         </div><div class="fm-body">${SpecFiles.viewerBody(src, name)}</div></div>`, { wide: true });
     }
 
-    return { of, watch, add, show, current };
+    return { of, watch, leave, tidy, add, show, current };
   })();
 
   // 편집 중인 사진은 버튼으로, 파일과 읽기 화면의 사진은 바로 눌러서 연다.
@@ -322,6 +355,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
   // 새 소재가 처음 저장되거나 저장에 실패했을 때. 쓰는 중이므로 입력칸은 다시 그리지 않는다.
   function materialSaved(m) {
     if (S.route.view !== 'materials') return;
+    renderMatTags();
     renderMatCards();
     if (S.route.mid === m.id) renderMatFoot(m);
     else if (!S.route.mid) renderMatDetail();
@@ -410,7 +444,10 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
       markMatDirty();
       await saveList('materials');
       if (S.matDirty || S.conflict) {
-        if (!S.materials.some(x => x.id === m.id)) S.materials.splice(index, 0, m);
+        if (!S.materials.some(x => x.id === m.id)) {
+          S.materials.splice(index, 0, m);
+          markMatDirty();
+        }
         throw new Error('소재 삭제를 저장하지 못했습니다.');
       }
       if (S.route.mid === m.id) location.hash = '#/materials';

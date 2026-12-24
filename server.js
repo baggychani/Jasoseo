@@ -16,7 +16,7 @@ const { createDeviceSync } = require('./device-sync');
 const { createUpdater, releaseStore } = require('./auto-update');
 const { readInstall, setupStore } = require('./setup-update');
 const { createWindowIcon } = require('./window-icon');
-const { claimData, cleanOldName } = require('./old-name');
+const { claimData, cleanOldName, previousFolder } = require('./old-name');
 const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
 const { safeId, httpError, today, logTime, createDailyBackup } = require('./data-files');
@@ -68,7 +68,8 @@ function openStores(folder) {
   const daily = createDailyBackup(dirs, log);
   const projectStore = createProjectStore({ dirs, log, daily });
   const lists = createListStore({ root, dirs, daily });
-  const trash = createTrashStore({ root, dirs, projectStore, lists, filesDir: attachments.filesDir, ownerExists: attachments.ownerExists, log });
+  const trash = createTrashStore({ root, dirs, projectStore, lists, filesDir: attachments.filesDir,
+    listFiles: attachments.listFiles, deleteFile: attachments.deleteFile, ownerExists: attachments.ownerExists, log });
   return { root, dirs, projectStore, lists, trash, daily };
 }
 
@@ -130,6 +131,8 @@ async function syncApi(req, res, parts, m) {
   if (r === 'connect') return send(res, 200, await sync.connect(body));
   if (r === 'disconnect') return send(res, 200, await sync.disconnect(body.useLocal === true, body.empty === true));
   if (r === 'takeover') return send(res, 200, await sync.takeover());
+  if (r === 'conflict') return send(res, 200, await sync.conflictFiles(body.path));
+  if (r === 'repair') return send(res, 200, await sync.repairConflict(body.path, body.token));
   if (r === 'release') { sync.releaseSoon(); return send(res, 200, { ok: true }); }
   if (r === 'active') return send(res, 200, sync.active());
   if (r === 'open-folder') { await openFolder(stores.root); return send(res, 200, { ok: true }); }
@@ -297,11 +300,30 @@ async function api(req, res, pathname, query) {
     if (m === 'GET') return send(res, 200, await lists.readList(parts[0]));
     if (m === 'PUT' || m === 'POST') {
       const body = await readBody(req);
-      return send(res, 200, await serial(() => lists.saveList(parts[0], body, { force })));
+      return send(res, 200, await serial(async () => {
+        if ((body?.dataDir !== undefined && body.dataDir !== root) ||
+            (body?.folderId !== undefined && body.folderId !== sync.folderId)) {
+          throw httpError(409, '자료 폴더가 바뀌어 저장을 멈췄습니다. 원래 폴더에서 변경을 복구해 주세요.');
+        }
+        const saved = await lists.saveList(parts[0], body, { force });
+        if (parts[0] === 'materials') await trash.returnUsedFiles().catch(e => {
+          saved.materialRecoveryPending = true;
+          log('휴지통에서 파일을 돌려놓지 못함', e.message);
+        });
+        return saved;
+      }));
     }
+  }
+  // 글에서 뺀 사진과 파일을 휴지통으로 옮긴다. 대상을 정하지 않으면 예전에 남은 것까지 모두 살핀다.
+  if (parts[0] === 'materials' && parts[1] === 'tidy' && parts.length === 2 && m === 'POST') {
+    const { id, names } = await readBody(req);
+    if (id !== undefined && (!Array.isArray(names) || !names.every(n => typeof n === 'string'))) throw httpError(400, '잘못된 파일 이름');
+    return send(res, 200, { moved: await serial(() => trash.tidyMaterials(id && safeId(id), id && names)) });
   }
   if ((parts[0] === 'materials' || parts[0] === 'specs') && parts[1] === 'state' && parts.length === 2 && m === 'GET') {
     const out = await lists.readListState(parts[0]);
+    out.dataDir = root;
+    out.folderId = sync.folderId;
     if (parts[0] === 'specs') {
       out.fileVersions = {};
       out.files = await attachments.specFileCounts(out.fileVersions);
@@ -331,9 +353,13 @@ async function api(req, res, pathname, query) {
       if (r === 'restore') return send(res, 200, await serial(() => trash.restoreItem(body.kind, body.key)));
       if (r === 'restore-batch') return send(res, 200, await serial(() => trash.restoreItems(body.items)));
       if (r === 'expire') { const removed = await serial(() => trash.purgeTrash()); if (removed) await cleanThumbs(); return result({ removed }); }
-      if (r === 'purge') { await serial(() => trash.purgeItem(body.kind, body.key)); await cleanThumbs(); return result({ ok: true }); }
+      if (r === 'purge') {
+        const action = await serial(() => trash.purgeItem(body.kind, body.key));
+        if (action === 'removed') await cleanThumbs();
+        return result({ ok: true, recovered: action === 'recovered' });
+      }
       if (r === 'purge-batch') { const out = await serial(() => trash.purgeItems(body.items)); if (out.removed) await cleanThumbs(); return result(out); }
-      if (r === 'empty') { const removed = await serial(() => trash.purgeTrash(true)); if (removed) await cleanThumbs(); return result({ removed }); }
+      if (r === 'empty') { const out = await serial(() => trash.emptyTrash(body.version)); if (out.removed) await cleanThumbs(); return result(out); }
       if (r === 'settings') {
         const days = Number(body.days);
         if (!Number.isInteger(days) || days < 0 || days > 3650) throw httpError(400, '보관 기간을 확인해 주세요.');
@@ -381,7 +407,7 @@ async function api(req, res, pathname, query) {
 const GPT_DIR = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jasoseorab') : path.dirname(CONFIG_FILE);
 fs.mkdirSync(GPT_DIR, { recursive: true });
 const GPT = createChatGPT({ dir: GPT_DIR, legacyDir: path.dirname(CONFIG_FILE),
-  oldDir: process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Jasoseol'), appName: '자소서랍', log });
+  oldDir: process.env.LOCALAPPDATA && previousFolder(GPT_DIR), appName: '자소서랍', log });
 const { extractSpec } = require('./spec-extract');
 
 async function aiApi(req, res, parts, m) {

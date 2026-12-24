@@ -22,6 +22,7 @@ const EditorSave = (() => {
 
   const drafts = JasoDrafts.create({
     storage: () => localStorage, owner: crypto.randomUUID?.() || uid(), locks: navigator.locks,
+    listFolder: () => S.listFolderId ? 'id:' + S.listFolderId : S.dataDir && 'dir:' + S.dataDir,
   });
   async function loadRecoveryDrafts() {
     const found = await drafts.scan();
@@ -39,25 +40,81 @@ const EditorSave = (() => {
     flushHistory();
   }
 
-  // 지난번 창을 닫을 때 보내지 못한 목록(소재 창고·자격·스펙)을 이어서 저장한다.
-  // 그 사이 다른 곳에서 목록이 바뀌었으면 서버가 409로 알려 주고, 평소의 '어느 쪽을 쓸까요?' 창이 뜬다.
+  // 같은 폴더에서 서버가 읽어 준 목록과 일치하거나 저장 응답을 받은 사본만 정리한다.
+  const listSources = new Map(), listChoices = new Map();
   async function recoverListDrafts() {
-    const found = await drafts.scan();
-    const done = new Set();
-    for (const entry of found.lists) {
-      const { kind, base, list } = entry.value, d = LISTS[kind];
-      if (!d) continue;
-      if (done.has(kind) || S[d.dirty]) { drafts.remove(entry); continue; } // 같은 목록의 더 오래된 사본
-      if (!drafts.remove(entry)) continue; // 그 사이 다른 창이 가져감
-      done.add(kind);
-      S[d.items] = list;
-      S[d.ver] = base;
-      S[d.dirty] = true;
-      editRevision++;
+    if (!S.dataDir) return false;
+    const { lists } = await drafts.scan();
+    let started = false;
+    for (const [kind, d] of Object.entries(LISTS)) {
+      if (S[d.dirty] || savingLists.has(kind) || listSources.has(kind)) continue;
+      const choices = [];
+      for (const entry of lists) {
+        if (entry.value.kind !== kind || !drafts.unchanged(entry)) continue;
+        if (!entry.legacy && entry.verified && JSON.stringify(entry.value.list) === JSON.stringify(S[kind])) drafts.remove(entry);
+        else choices.push(entry);
+      }
+      listChoices.set(kind, choices);
+      const [entry] = choices;
+      if (choices.length !== 1 || entry.legacy || !entry.verified || entry.value.base !== S[d.ver]) continue;
       toast(`지난번 창을 닫을 때 저장하지 못한 ${d.label} 변경을 이어서 저장합니다`);
-      saveList(kind);
+      resumeList(choices.pop());
+      started = true;
     }
-    return done.size > 0;
+    return started;
+  }
+
+  function resumeList(entry) {
+    const { kind, base, list } = entry.value, d = LISTS[kind];
+    listSources.set(kind, entry); // 실패·재시작 때도 원래 창의 사본은 보존한다.
+    S[kind] = structuredClone(list); // 저장하는 동안 수정해도 원래 복구 후보는 그대로 둔다.
+    S[d.ver] = base;
+    S[d.dirty] = true;
+    editRevision++;
+    return saveList(kind);
+  }
+
+  function listRecoveryButton(kind) {
+    const n = listChoices.get(kind)?.length;
+    return n ? `<button class="btn small" data-act="list-drafts" data-kind="${kind}">${LISTS[kind].label} 임시본 ${n}개 확인</button>` : '';
+  }
+
+  function openListDrafts({ dataset: { kind } }) {
+    const items = listChoices.get(kind);
+    if (!items?.length) return;
+    const current = new Map(S[kind].map(item => [item.id, item]));
+    const rows = items.map(({ value, legacy, verified }, index) => {
+      const changed = value.list.filter(item => JSON.stringify(item) !== JSON.stringify(current.get(item.id)));
+      const removed = current.size - value.list.filter(item => current.has(item.id)).length;
+      const sample = changed.slice(0, 3).map(x => esc(String(x.title || x.name || x.notes || x.id).slice(0, 48))).join(' · ');
+      return `<section>
+        <h4>${index + 1}. ${fmtTime(value.t)} · ${value.list.length}개</h4>
+        ${legacy ? '<p class="banner warn">이전 버전의 임시본으로 원래 폴더를 확인할 수 없습니다.</p>' : ''}
+        ${!verified ? '<p class="banner warn">다른 창에서 사용 중일 수 있습니다. 먼저 다른 창을 닫아 주세요.</p>' : ''}
+        <p class="small">추가·변경 ${changed.length}개 · 제외 ${removed}개${sample ? '<br>' + sample : ''}</p>
+        <div class="modal-foot">
+          ${deleteButton('list-draft-discard', '임시본 삭제', { data: { kind, index }, hint: '현재 목록은 유지합니다' })}
+          <button class="btn" data-act="list-draft-restore" data-kind="${kind}" data-index="${index}">이 목록으로 복구</button>
+        </div></section>`;
+    });
+    openModal(`<div class="modal-head"><h3>${LISTS[kind].label} 임시본</h3>
+      <button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+      <p>선택한 임시본으로 현재 목록 전체를 교체합니다. 다른 임시본은 그대로 남습니다.</p>
+      <code class="sy-path block">${esc(S.dataDir)}</code>${rows.join('')}`);
+  }
+
+  function resolveListDraft({ dataset: { kind, index } }, restore) {
+    const choices = listChoices.get(kind), entry = choices?.[index];
+    if (!entry) return;
+    if (S[LISTS[kind].dirty] || savingLists.has(kind) || listSources.has(kind) || S.conflict) {
+      return toast('먼저 현재 목록의 저장을 마쳐 주세요.', 'error');
+    }
+    closeModal();
+    choices.splice(Number(index), 1);
+    if (!drafts.unchanged(entry)) toast('다른 창에서 이 임시본을 변경하거나 처리했습니다.', 'error');
+    else if (restore) resumeList(entry);
+    else drafts.remove(entry);
+    render();
   }
 
   function recoveryBanner(p) {
@@ -235,6 +292,29 @@ const EditorSave = (() => {
   const listTimers = {}, listChains = {};
   const anyListDirty = () => Object.values(LISTS).some((d) => S[d.dirty]);
   const liveItems = (k) => S[LISTS[k].items].slice();
+  const listPayload = (k, list = liveItems(k)) => ({
+    base: S[LISTS[k].ver], list, dataDir: S.dataDir, folderId: S.listFolderId || undefined,
+  });
+
+  function keepListDraft(k) {
+    const stored = drafts.saveList({ kind: k, t: Date.now(), base: S[LISTS[k].ver], list: S[k] });
+    if (!stored && !draftWarning) toast('목록 임시본을 보관하지 못했습니다. 저장될 때까지 창을 닫지 마세요.', 'error');
+    draftWarning = !stored;
+    return stored;
+  }
+
+  function acknowledgeList(k, version) {
+    const d = LISTS[k], source = listSources.get(k);
+    S[d.ver] = version;
+    lastSaved = Date.now();
+    if (source) {
+      drafts.remove(source);
+      listSources.delete(k);
+    }
+    // 먼저 보낸 요청을 기다리는 동안 이어 쓴 글은 새 버전을 기준으로 다시 저장한다.
+    if (S[d.dirty]) keepListDraft(k);
+    else drafts.clearList(k);
+  }
 
   function markListDirty(k) {
     editRevision++;
@@ -242,6 +322,7 @@ const EditorSave = (() => {
     setSaveState('dirty');
     clearTimeout(listTimers[k]);
     listTimers[k] = setTimeout(() => saveList(k), 800);
+    return keepListDraft(k);
   }
 
   function saveList(k) {
@@ -261,7 +342,7 @@ const EditorSave = (() => {
       savingLists.add(k);
       setSaveState('saving');
       try {
-        const put = () => api('PUT', d.url, { base: S[d.ver], list: [item, ...S[k].filter(x => x.id !== item.id)] });
+        const put = () => api('PUT', d.url, listPayload(k, [item, ...S[k].filter(x => x.id !== item.id)]));
         let r;
         try { r = await put(); }
         catch (e) {
@@ -271,9 +352,8 @@ const EditorSave = (() => {
           S[d.ver] = e.data.version;
           r = await put();
         }
-        S[d.ver] = r.version;
         S[k] = [item, ...S[k].filter(x => x.id !== item.id)];
-        lastSaved = Date.now();
+        acknowledgeList(k, r.version);
       } finally {
         savingLists.delete(k);
         setSaveState(S.conflict ? 'conflict' : S.dirty.size || anyListDirty() ? 'dirty' : 'saved');
@@ -291,22 +371,27 @@ const EditorSave = (() => {
     savingLists.add(k);
     setSaveState('saving');
     try {
-      const r = await api('PUT', d.url, { base: S[d.ver], list: liveItems(k) });
-      S[d.ver] = r.version;
-      lastSaved = Date.now();
-      if (!S[d.dirty]) drafts.clearList(k);
+      const r = await api('PUT', d.url, listPayload(k));
+      acknowledgeList(k, r.version);
     } catch (e) {
-      S[d.dirty] = true;
-      if (e.status === 409 && e.data?.conflict) {
-        if (!S.conflict) { S.conflict = { kind: k, server: e.data.server, version: e.data.version }; openConflict(); }
-        setSaveState('conflict');
+      const conflict = e.status === 409 && e.data?.conflict;
+      if (conflict && JSON.stringify(e.data.server) === JSON.stringify(S[k])) {
+        // 종료 전 전송이나 다른 창의 복구가 먼저 끝났다. 같은 목록을 다시 덮어쓰지 않는다.
+        S[d.dirty] = false;
+        acknowledgeList(k, e.data.version);
+      } else {
+        S[d.dirty] = true;
+        if (conflict) {
+          if (!S.conflict) { S.conflict = { kind: k, server: e.data.server, version: e.data.version }; openConflict(); }
+          setSaveState('conflict');
+          return;
+        }
+        saveError = e.message;
+        setSaveState('error');
+        clearTimeout(listTimers[k]);
+        listTimers[k] = setTimeout(() => saveList(k), 5000);
         return;
       }
-      saveError = e.message;
-      setSaveState('error');
-      clearTimeout(listTimers[k]);
-      listTimers[k] = setTimeout(() => saveList(k), 5000);
-      return;
     } finally {
       savingLists.delete(k);
     }
@@ -328,6 +413,9 @@ const EditorSave = (() => {
     await saveAll();
     if (S.conflict || hasPendingWrites()) throw new Error('저장 실패 또는 충돌을 먼저 해결해 주세요.');
     if (S.recoveryDrafts.size) throw new Error('지원서에 남은 임시본을 먼저 확인해 주세요.');
+    for (const [k, choices] of listChoices) {
+      if (choices.some(entry => !entry.legacy && drafts.unchanged(entry))) throw new Error(`${LISTS[k].label}에 남은 임시본을 먼저 확인해 주세요.`);
+    }
   }
 
   function setSaveState(st) {
@@ -408,7 +496,7 @@ const EditorSave = (() => {
 
   async function resolveConflict(keepMine) {
     const c = S.conflict;
-    if (!c) return;
+    if (!c || savingLists.has(c.kind)) return;
     try {
       if (c.kind === 'project') {
         const p = findProject(c.id);
@@ -424,14 +512,27 @@ const EditorSave = (() => {
       } else {
         const d = LISTS[c.kind];
         if (keepMine) {
-          const r = await api('PUT', `${d.url}?force=1`, { base: S[d.ver], list: S[d.items] });
-          S[d.ver] = r.version;
+          S[d.dirty] = false;
+          savingLists.add(c.kind);
+          try {
+            const r = await api('PUT', `${d.url}?force=1`, listPayload(c.kind));
+            acknowledgeList(c.kind, r.version);
+          } catch (e) {
+            S[d.dirty] = true;
+            throw e;
+          } finally { savingLists.delete(c.kind); }
         } else {
           S[d.items] = c.server || [];
           S[d.ver] = c.version;
+          S[d.dirty] = false;
+          drafts.clearList(c.kind);
+          // 서버 쪽을 선택한 경우에도 이전 창의 임시본은 직접 지우기 전까지 보관한다.
+          const source = listSources.get(c.kind);
+          if (source) {
+            listChoices.get(c.kind).push(source);
+            listSources.delete(c.kind);
+          }
         }
-        S[d.dirty] = false;
-        drafts.clearList(c.kind);
       }
     } catch (e) {
       toast('처리하지 못했습니다: ' + e.message, 'error');
@@ -629,6 +730,7 @@ const EditorSave = (() => {
       const revision = editRevision;
       await Promise.all([saveChain, ...Object.values(listChains)]);
       const [projects, mats, specs] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/specs/state')]);
+      if (![mats, specs].every(sameListFolder)) return toast('자료 폴더가 바뀌었습니다. 새로고침해 주세요.', 'error');
       // 불러오는 사이에 입력이 시작됐으면 이번엔 건너뜀
       if (revision !== editRevision || hasPendingWrites() || S.conflict || $('#modal-root').children.length) return;
       let changed = false;
@@ -677,15 +779,16 @@ const EditorSave = (() => {
         if (p && !beacon('/api/projects/' + id, savePayload(p))) { unsent++; keepDraft(p); }
       }
       for (const [k, d] of Object.entries(LISTS)) {
-        if (!S[d.dirty] || savingLists.has(k)) continue;
-        const body = { base: S[d.ver], list: liveItems(k) };
-        // 목록은 통째로 보내므로 항목이 많으면 한도를 넘기 쉽다. 다음에 열 때 recoverListDrafts가 이어서 저장한다.
-        if (!beacon('/api' + d.url, body)) { unsent++; drafts.saveList({ kind: k, t: Date.now(), ...body }); }
+        if (!S[d.dirty]) continue;
+        // 이미 저장 중이면 옛 버전으로 중복 전송하지 않는다. 전송이 접수돼도 사본은 유지한다.
+        const source = listSources.get(k);
+        if (!source || JSON.stringify(source.value.list) !== JSON.stringify(S[k])) keepListDraft(k);
+        if (!savingLists.has(k) && S.conflict?.kind !== k && !beacon('/api' + d.url, listPayload(k))) unsent++;
       }
       if (unsent) {
         // 닫기를 취소하고 머무르면 이 창에서 평소처럼 다시 저장한다.
         setTimeout(() => {
-          toast('창을 닫는 동안 보내지 못한 변경이 있어 다시 저장합니다. 브라우저 임시본에도 보관해 두었어요.', 'error');
+          toast('창을 닫는 동안 보내지 못한 변경이 있어 다시 저장합니다.', 'error');
           saveAll();
         }, 0);
       }
@@ -705,6 +808,9 @@ const EditorSave = (() => {
     'conflict-open': () => openConflict(),
     'draft-restore': el => resolveDraft(el, true),
     'draft-discard': el => resolveDraft(el, false),
+    'list-drafts': openListDrafts,
+    'list-draft-restore': el => resolveListDraft(el, true),
+    'list-draft-discard': el => resolveListDraft(el, false),
     'open-snap': (el) => openSnap(el),
     checkpoint: () => {
       if (document.body.classList.contains('focus')) {
@@ -723,7 +829,7 @@ const EditorSave = (() => {
   return Object.freeze({
     markDirty, saveNow, saveAll, hasPendingWrites, requireSaved, setSaveState,
     liveItems, insertListItem, markListDirty, markMatDirty, saveList,
-    loadRecoveryDrafts, recoverListDrafts, recoveryBanner, refreshFromServer, clearDraft: drafts.clear,
+    loadRecoveryDrafts, recoverListDrafts, listRecoveryButton, recoveryBanner, refreshFromServer, clearDraft: drafts.clear,
     leaveCurrent, rememberPaste, renderHistTab, refreshHistory, checkpoint, submitCheckpoint,
   });
 })();

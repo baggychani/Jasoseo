@@ -5,10 +5,12 @@
   const LOCK = 'jasoseorab-draft:';
   const OLD_LOCK = 'jasoseol-draft:'; // 이름을 바꾸기 전 버전에서 열어 둔 창
   const HISTORY = 'history-pending:';
-  const LIST = 'list-draft:'; // 창을 닫을 때 보내지 못한 소재 창고·자격·스펙 목록
+  const OLD_LIST = 'list-draft:'; // 폴더를 기록하지 않던 버전. 자동 복구하지 않는다.
+  const LIST = 'list-draft-v2:'; // 옛 버전이 새 임시본을 다른 폴더에 자동 저장하지 않도록 별도 키를 쓴다.
 
-  function create({ storage, owner, locks }) {
+  function create({ storage, owner, locks, listFolder = () => '' }) {
     const key = id => 'draft:' + id + ':' + owner;
+    const listKey = kind => LIST + kind + ':' + owner + ':' + encodeURIComponent(listFolder());
     // 다른 창이 실제로 열려 있을 때만 잠긴다. 비정상 종료 시에도 브라우저가 해제한다.
     if (locks?.request) locks.request(LOCK + owner, () => new Promise(() => {})).catch(() => {});
     function write(name, value) {
@@ -32,21 +34,25 @@
         const db = storage();
         for (let i = 0; i < db.length; i++) {
           const name = db.key(i);
-          if (name?.startsWith('draft:') || name?.startsWith(HISTORY) || name?.startsWith(LIST)) names.push(name);
+          if (name?.startsWith('draft:') || name?.startsWith(HISTORY) || name?.startsWith(LIST) || name?.startsWith(OLD_LIST)) names.push(name);
         }
       } catch { return { drafts, history, lists }; }
       let active;
-      try { active = new Set((await locks?.query())?.held?.map(lock => lock.name)); }
-      catch { active = new Set(); }
+      try { if (locks?.query) active = new Set((await locks.query()).held.map(lock => lock.name)); }
+      catch { /* 열린 창을 확인할 수 없으면 목록을 자동으로 저장하지 않는다. */ }
       for (const name of names) {
         try {
           const parts = name.split(':');
           const writer = parts[2];
-          if (writer === owner || active.has(LOCK + writer) || active.has(OLD_LOCK + writer)) continue;
+          if (writer === owner || active?.has(LOCK + writer) || active?.has(OLD_LOCK + writer)) continue;
+          if (name.startsWith(LIST) && (!listFolder() || parts.length !== 4 || parts[3] !== encodeURIComponent(listFolder()))) continue;
           const raw = storage().getItem(name);
           const value = JSON.parse(raw);
-          if (name.startsWith(LIST)) {
-            if (writer && value?.kind === parts[1] && Array.isArray(value.list)) lists.push({ key: name, raw, value });
+          if (name.startsWith(LIST) || name.startsWith(OLD_LIST)) {
+            if (writer && value?.kind === parts[1] && ['materials', 'specs'].includes(value.kind) &&
+                typeof value.base === 'string' && Array.isArray(value.list) && value.list.every(x => typeof x?.id === 'string')) {
+              lists.push({ key: name, raw, value, legacy: name.startsWith(OLD_LIST), verified: !!active });
+            }
           } else if (name.startsWith(HISTORY)) {
             if (writer && value?.id === parts[1] && typeof value.content === 'string') history.push({ key: name, raw, value });
           } else if (value?.project?.id === parts[1] && Array.isArray(value.project.questions) &&
@@ -67,8 +73,8 @@
       clear: id => clear(key(id)),
       queue: record => write(HISTORY + record.id + ':' + owner, record),
       acknowledge: record => clear(HISTORY + record.id + ':' + owner),
-      saveList: value => write(LIST + value.kind + ':' + owner, value),
-      clearList: kind => clear(LIST + kind + ':' + owner),
+      saveList: value => !!listFolder() && write(listKey(value.kind), value),
+      clearList: kind => clear(listKey(kind)),
     };
   }
 

@@ -4,7 +4,7 @@
    자소서랍 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.4.1'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.4.2'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -94,6 +94,9 @@ async function api(method, url, body) {
     if (pending) toast('원본은 저장됐지만 일일 백업을 다시 시도하고 있습니다.', 'error');
   }
   const data = await r.json();
+  if (url.startsWith('/materials') && data?.materialRecoveryPending) {
+    toast('소재는 저장됐지만 파일을 복구하지 못했습니다. 휴지통에서 다시 확인해 주세요.', 'error');
+  }
   if (url.startsWith('/trash') && data?.dataDir === S.dataDir && data.purgedProjects?.length) {
     aiPurgeChats(data.purgedProjects);
   }
@@ -175,6 +178,7 @@ const S = {
   searchQuery: '',
   fileCount: {}, // 지원서 id → 넣어 둔 파일 수 (파일 탭 숫자)
   dataDir: '',
+  listFolderId: '',
   prefs: Object.assign({ font: 'sans', size: 17, lastQ: {}, tab: 'memo', theme: 'light', layout: {}, navHidden: true, sideHidden: true }, store.get('prefs', {})),
 };
 
@@ -355,7 +359,9 @@ function normalizeProject(p) {
 // ---------- 라우팅 ----------
 async function route({ placeSheet = false } = {}) {
   const { hash } = location;
+  const left = MaterialFiles.leave().catch(() => {}); // 실패하면 다음에 앱을 열 때 다시 살핀다
   if (hash === '#/trash') {
+    await left;
     await renderTrash.prepare(); // 그동안 보던 화면을 그대로 둔다
     if (location.hash !== hash) return; // 기다리는 사이 옮긴 화면은 그 이동이 그린다
   }
@@ -376,12 +382,13 @@ async function route({ placeSheet = false } = {}) {
   LibraryDrafts.leaveBlank();
   document.body.classList.remove('focus');
   // 자격·스펙 안에서 항목만 바꿀 때는 목록·검색칸은 두고 오른쪽만 바꿈 (깜빡임 없이)
-  if (prevView === 'specs' && S.route.view === 'specs' && $('#spec-detail')) { softSpecs(); renderNav(); return; }
+  if (prevView === 'specs' && S.route.view === 'specs' && $('#spec-detail')) { softSpecs(); renderNav(); showPicked(); return; }
   const next = S.route;
   const show = () => {
     if (S.route !== next) return AppMotion.skipTransition(); // 첫 프레임 전에 다른 주소로 이동
     render();
     $('#main').scrollTop = 0;
+    showPicked();
   };
   // 전체 화면 안에서 내보내기 → 양식 재사용처럼 이동할 때는 종이를 다시 놓지 않는다.
   const wasSheet = prevView === 'new' || prevView === 'transfer';
@@ -393,6 +400,13 @@ async function route({ placeSheet = false } = {}) {
     return AppMotion.liftSheet(show);
   }
   show();
+}
+
+// 좁은 창에서는 내용이 목록 아래에 놓인다. 목록에서 고른 항목이 화면 밖에 열리지 않게 그 자리로 내려간다.
+function showPicked() {
+  const list = $('.mats-list'), detail = $('.mats-detail');
+  if (!list || !(S.route.mid || S.route.sid)) return;
+  if (detail.getBoundingClientRect().top >= list.getBoundingClientRect().bottom) detail.scrollIntoView({ block: 'start' });
 }
 
 function render() {
@@ -745,8 +759,9 @@ const ACTIONS = {
       <div><b>projects/</b><span>지원서별 현재 내용</span></div>
       <div><b>history/</b><span>문항별 수정 기록</span></div>
       <div><b>backups/</b><span>날마다 그날 마지막 상태</span></div>
-      <div><b>files/</b><span>지원서·자격·스펙별로 넣어 둔 파일</span></div>
+      <div><b>files/</b><span>지원서·자격·스펙·소재에 넣어 둔 파일</span></div>
       <div><b>specs.json</b><span>자격·스펙 목록</span></div>
+      <div><b>materials.json</b><span>소재 목록</span></div>
       <div><b>trash/</b><span>삭제한 지원서·소재·파일</span></div>
     </div>
     <div class="modal-foot">
@@ -960,6 +975,16 @@ window.addEventListener('hashchange', e => {
   route();
 });
 
+// 한 창에서 자료 폴더를 전환하는 사이 다른 창의 동시 조회에 서로 다른 폴더가 섞이지 않게 한다.
+function sameListFolder(state) {
+  return (state.dataDir === undefined || state.dataDir === S.dataDir) &&
+    (state.folderId === undefined || (state.folderId || '') === S.listFolderId);
+}
+
+function listRecoveryButton(kind) {
+  return typeof EditorSave === 'undefined' ? '' : EditorSave.listRecoveryButton?.(kind) || '';
+}
+
 // ---------- 시작 ----------
 async function init() {
   watchUpdates();
@@ -971,6 +996,13 @@ async function init() {
       return;
     }
     S.serverRevision = info.revision;
+    // 다른 창에서 연동 상태를 갱신해도 이 창의 저장·복구 대상은 다시 열 때까지 유지한다.
+    S.dataDir = info.dataDir;
+    S.listFolderId = info.sync?.folderId || '';
+    if (![mats, specs].every(sameListFolder)) {
+      $('#main').innerHTML = '<div class="page"><h1>자료 폴더가 바뀌었습니다</h1><p>새로고침하면 변경된 폴더에서 다시 엽니다.</p></div>';
+      return;
+    }
     S.specs = specs.list;
     S.specVersion = specs.version;
     SpecFiles.setCounts(specs.files, specs.fileVersions);
@@ -979,7 +1011,7 @@ async function init() {
     S.materials = mats.list;
     S.matVersion = mats.version;
     await EditorSave.recoverListDrafts();
-    S.dataDir = info.dataDir;
+    LibraryDrafts.adoptOldFolder();
     aiPurgeChats(info.purgedProjects || []);
     LibraryDrafts.load();
     S.sync = info.sync;
@@ -991,7 +1023,7 @@ async function init() {
     return;
   }
   await route();
-  LibraryDrafts.resume().catch(() => {}); // 실패하면 스스로 다시 시도한다
+  LibraryDrafts.resume().then(MaterialFiles.tidy).catch(() => {}); // 저장에 실패하면 스스로 다시 시도한다
   restoreUpdateForm();
   WhatsNew.showAfterUpdate();
 }

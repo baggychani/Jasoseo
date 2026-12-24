@@ -36,8 +36,7 @@ test('여러 창과 마지막 저장을 기다리고, 끊긴 창은 만료시키
   assert.equal(updater.presence('one').pending, 'v2');
   updater.presence('two');
   updater.presence('one', true);
-  now += 170000;
-  updater.tick();
+  for (let i = 0; i < 17; i++) { now += 10000; updater.tick(); }
   updater.activity();
   now += 10000;
   updater.presence('three');
@@ -93,6 +92,25 @@ test('창을 열면 바로 확인하되 자주 묻지 않고, 다른 창이 없�
   assert.equal(restarts.length, 1);
   assert.equal(retry.apply('a'), null);
   assert.equal(restarts.length, 2);
+});
+
+test('절전에서 깨어난 직후에는 열려 있던 창을 닫힌 것으로 보지 않는다', async () => {
+  let now = 0;
+  const restarts = [];
+  const updater = createUpdater({
+    now: () => now, log() {}, restart: job => restarts.push(job.tag),
+    latest: async () => 'v2', store: { prepare: async tag => ({ tag }) },
+  });
+  updater.presence('a');
+  await new Promise(resolve => setImmediate(resolve));
+  updater.tick();
+  now += 8 * 3600 * 1000;
+  for (let i = 0; i < 10; i++, now += 2000) updater.tick();
+  assert.deepEqual(restarts, []);
+  updater.presence('a');
+  // 정말로 사라진 창은 평소대로 3분 뒤에 잊는다.
+  for (let i = 0; i < 100; i++, now += 2000) updater.tick();
+  assert.deepEqual(restarts, ['v2']);
 });
 
 // 네트워크에 접속하지 않고 실제 Git으로 원격 릴리스와 별도의 설치본을 만든다.

@@ -32,6 +32,44 @@ function page() {
   return { ctx, run, nodes, root, S, actions, emit };
 }
 
+test('시작 중 자료 폴더가 바뀌면 복구를 멈추고 같은 폴더에서만 임시본을 읽는다', async () => {
+  const { ctx, nodes, S } = page();
+  ctx.watchUpdates = ctx.applyEditorPrefs = noop;
+  nodes['#main'] = {};
+  let folderId = 'other';
+  ctx.api = async (_, url) => {
+    if (url === '/info') return { revision: 9, dataDir: 'folder', sync: { folderId: 'right' } };
+    if (url === '/projects') return [];
+    return { list: [], version: '', dataDir: 'folder', folderId };
+  };
+  const called = [];
+  ctx.SpecFiles = { setCounts: noop };
+  ctx.EditorSave = {
+    loadRecoveryDrafts: noop,
+    recoverListDrafts() { called.push([S.dataDir, S.listFolderId]); },
+  };
+  ctx.LibraryDrafts = { adoptOldFolder: noop, load: noop, resume: async () => {} };
+  ctx.aiPurgeChats = ctx.route = ctx.restoreUpdateForm = noop;
+  ctx.MaterialFiles = { tidy: noop };
+  ctx.WhatsNew = { showAfterUpdate: noop };
+  await ctx.init();
+  assert.match(nodes['#main'].innerHTML, /자료 폴더가 바뀌었습니다/);
+  assert.deepEqual(called, []);
+  folderId = 'right';
+  await ctx.init();
+  assert.deepEqual(called, [['folder', 'right']]);
+});
+
+test('소재 저장 뒤 파일이 복구되지 않았으면 휴지통 확인을 안내한다', async () => {
+  const { ctx, nodes } = page();
+  ctx.Blob = Blob;
+  ctx.fetch = async () => ({
+    ok: true, headers: { get: noop }, json: async () => ({ materialRecoveryPending: true }),
+  });
+  await ctx.api('PUT', '/materials');
+  assert.match(nodes['#toast'].textContent, /휴지통/);
+});
+
 test('설정은 원래 지원서에만 저장한다. 순서 이동은 양식과 함께 저장한다', () => {
   const { ctx, run, nodes, root, S, actions, emit } = page();
   run(script('project-forms'));

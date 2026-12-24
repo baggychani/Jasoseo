@@ -163,6 +163,7 @@ function renderSpecs() {
         <a href="#/specs" data-spec-view="overview">보관함</a>
         <a href="#/specs/${SPEC_FILES_SID}" data-spec-view="files">파일 모음</a>
       </nav>
+      ${listRecoveryButton('specs')}
       <input id="spec-search" type="search" aria-label="자격·스펙 검색" placeholder="이름, 기관, 번호, 점수 검색" value="${esc(S.specFilter.q)}">
       <div id="spec-drafts"></div>
       <div id="spec-cards"></div>
@@ -460,6 +461,7 @@ Object.assign(ACTIONS, {
     await saveList('specs');
     if (S.specDirty || S.conflict) {
       S.specs.splice(index, 0, x);
+      markListDirty('specs');
       throw new Error('저장 상태를 확인해 주세요.');
     }
     if (!el.isConnected || S.route.sid !== x.id) return renderNav();

@@ -5,7 +5,9 @@ const fsp = fs.promises;
 const os = require('node:os');
 const path = require('node:path');
 const storage = require('./sync-storage');
-const { createDeviceLock, fingerprint, sameLock } = require('./sync-lock');
+const { migrateNames, recoverRename } = require('./sync-rename');
+const { describe, repair } = require('./sync-repair');
+const { LOCK_STALE, createDeviceLock, fingerprint, sameLock } = require('./sync-lock');
 const { newId, stamp, httpError } = require('./data-files');
 
 const LOCK_BEAT = 30 * 1000, SYNC_IDLE = 10 * 60 * 1000;
@@ -64,7 +66,6 @@ async function pruneBackups(dir, label, log = () => {}, now = Date.now()) {
 
 function createDeviceSync({ machineId, connected, currentDir, localDir, backupsDir, commitDir, log }) {
   const machine = { id: machineId, name: process.env.JASOSEORAB_NAME || os.hostname() };
-  const { readLock, writeLock, requireOwner, claim } = createDeviceLock(machine);
   const session = {
     on: connected, held: false, myHash: null, fresh: false, lastActive: 0, other: null, state: 'idle', reason: null,
   };
@@ -72,15 +73,44 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   const knownFile = path.join(path.dirname(localDir), 'sync-seen.json');
   let known = null;
   try { known = JSON.parse(fs.readFileSync(knownFile, 'utf8')); } catch { /* 처음이거나 읽을 수 없으면 평소처럼 확인 */ }
-  function remember(next) {
+  const expectedFolder = dir => session.on && known?.dir === dir ? { id: known.folderId } : null;
+  const { readLock, writeLock, requireOwner, claim } = createDeviceLock(machine, expectedFolder);
+  function remember(next, required = false) {
     known = next;
     try {
-      fs.writeFileSync(knownFile + '.tmp', JSON.stringify(known));
+      fs.writeFileSync(knownFile + '.tmp', JSON.stringify(known), { flush: required });
       fs.renameSync(knownFile + '.tmp', knownFile);
-    } catch (e) { log('sync: 넘겨받은 표시 기록 실패', e.message); }
+    } catch (e) {
+      if (required) throw e;
+      log('sync: 넘겨받은 표시 기록 실패', e.message);
+    }
   }
   // 쓰는 동안에는 지문을 비운다. 비정상 종료 뒤에는 옛 지문으로 판단하지 않는다.
-  const rememberClaim = other => { if (other || known) remember({ lock: other || known.lock, hash: null }); };
+  function rememberClaim(other, folderId) {
+    const dir = currentDir();
+    const lock = other || (!known?.dir || known.dir === dir ? known?.lock : null);
+    remember({ dir, folderId: folderId || null, lock, hash: null, retiredAt: known?.dir === dir ? known.retiredAt : undefined });
+  }
+  // 이름을 바꾼 뒤 드라이브가 예전 사용 표시를 되돌려 놓을 수 있다. 이 컴퓨터가 바꾸기 전에 쓴 표시이거나 이미 넘겨받은
+  // 표시일 때만 다시 막는 표시로 바꾼다. 다른 기기가 새로 쓴 표시는 건드리지 않고 사용자가 확인하게 한다.
+  function healReturned(dir) {
+    const file = path.join(dir, storage.OLD_LOCK);
+    if (known?.dir !== dir || !known.retiredAt || !fs.existsSync(path.join(dir, storage.LOCK)) ||
+        !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() || storage.isRetired(dir)) return;
+    const bytes = fs.readFileSync(file);
+    let old;
+    try { old = JSON.parse(bytes); } catch { return; }
+    if (!(old?.id === machine.id && old.at <= known.retiredAt) && !sameLock(old, known.lock)) return;
+    storage.retire(dir, bytes);
+    log('sync: 되돌아온 옛 이름의 사용 표시를 정리함');
+  }
+  // 처음 이름을 바꾸기 직전의 전체 사본. 문제가 생겨도 이 컴퓨터에서 되돌릴 수 있다.
+  async function backupBeforeRename() {
+    if (path.basename(storage.lockFile(currentDir())) !== storage.OLD_LOCK) return null;
+    const to = path.join(backupsDir, 'before-sync-upgrade-' + stamp() + '-' + newId());
+    try { await storage.copySnapshot(await storage.inspect(localDir), to); return to; }
+    catch (e) { await fsp.rm(to, { recursive: true, force: true }).catch(() => {}); throw e; }
+  }
   let writeQueue = Promise.resolve();
   function enqueue(fn) {
     const run = writeQueue.then(fn);
@@ -97,8 +127,9 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   function syncInfo() {
     return {
       on: session.on, dir: session.on ? currentDir() : null, local: localDir, provider: session.on ? providerOf(currentDir()) : null,
+      folderId: session.on ? expectedFolder(currentDir())?.id || null : null,
       state: session.on ? session.state : 'local', reason: session.state === 'waiting' ? session.reason : null, held: session.held, me: machine.name,
-      localCopy: session.on && (session.state === 'missing' || (session.state === 'waiting' && session.reason === 'projects')) ? hasLocalCopy() : null,
+      localCopy: session.on && (['missing', 'conflict'].includes(session.state) || (session.state === 'waiting' && session.reason === 'projects')) ? hasLocalCopy() : null,
       other: session.other && { name: session.other.name, at: session.other.at },
       mirrorError: session.mirrorError || null, mirrorAt: session.mirrorAt || null,
       conflicts: session.on ? conflictsOf(currentDir()) : [],
@@ -118,6 +149,8 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     const wait = reason => { Object.assign(session, { state: 'waiting', reason }); return syncInfo(); };
     // 드라이브가 아직 내려오지 않은 빈 경로에 잠금이나 새 데이터를 만들지 않는다. 직접 인수해도 마찬가지다.
     if (!fs.existsSync(path.join(root, 'projects'))) return wait('projects');
+    recoverRename(root, backupsDir, machine.id, expectedFolder(root)?.id);
+    healReturned(root);
     const noFiles = !fs.existsSync(path.join(root, 'files'));
     if (!force && noFiles && await expectsFiles(root)) return wait('files');
     // 덜 받은 폴더를 직접 연 경우, 그 내용으로 바뀌기 전의 이 컴퓨터 사본을 따로 남긴다.
@@ -125,13 +158,14 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
       await fsp.cp(localDir, path.join(backupsDir, 'before-open-' + stamp() + '-' + newId()), { recursive: true });
       await pruneBackups(backupsDir, 'before-open', log);
     }
-    const result = await claim(root, force, known);
+    const result = await claim(root, force, known?.dir && known.dir !== root ? null : known);
     session.other = result.other;
     if (result.state) { Object.assign(session, { state: result.state, reason: 'changes' }); return syncInfo(); }
-    rememberClaim(result.other);
+    rememberClaim(result.other, result.folderId);
     // 구 버전 폴더에 없는 보조 폴더는 잠금을 잡은 뒤에만 만든다.
     if (noFiles) for (const name of ['history', 'files', 'backups', 'trash']) await fsp.mkdir(path.join(root, name), { recursive: true });
     session.held = true;
+    session.forced = force;
     session.state = 'ok';
     session.lastActive = Date.now();
     if (session.myHash && (result.cur !== session.myHash ||
@@ -156,13 +190,31 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   const hasLocalCopy = () => {
     try { return fs.readdirSync(path.join(localDir, 'projects')).some(name => name.endsWith('.json')); } catch { return false; }
   };
-  async function dropLock() {
+  async function dropLock(snapshot) {
     const hash = await fingerprint(currentDir());
-    const { filesHash, filesDigest } = await storage.attachmentHashes(currentDir());
+    const files = await storage.attachmentHashes(currentDir());
     requireOwner(currentDir());
-    writeLock({ held: false, hash, filesHash, filesDigest }, currentDir());
-    if (known) remember({ lock: known.lock, hash, filesDigest });
-    Object.assign(session, { held: false, state: 'idle', myHash: hash, myFiles: filesDigest });
+    if (snapshot && !session.forced) {
+      let backup = null;
+      try {
+        backup = await backupBeforeRename();
+        migrateNames(currentDir(), backupsDir, () => requireOwner(currentDir()), snapshot.marker, () => {
+          // 전환 중 강제 종료하면 사용 중 표시가 남는다. 이때도 재시작 전 마지막 사본과 대조한다.
+          remember({ ...known, pendingRelease: { hash, ...files } }, true);
+        });
+      } catch (e) {
+        if (backup) await fsp.rm(backup, { recursive: true, force: true }).catch(() => {});
+        // 다른 기기의 변경이나 두 표시가 확인되면 어느 쪽도 갱신하지 않는다.
+        if (e.syncConflict) throw e;
+        log('sync: 연동 파일 이름 변경을 다음 사용으로 미룹니다', e.message);
+        requireOwner(currentDir());
+      }
+    }
+    const releasedAt = Date.now();
+    writeLock({ held: false, hash, ...files, at: releasedAt }, currentDir());
+    remember({ ...known, pendingRelease: undefined, hash, ...files, releasedAt,
+      retiredAt: storage.isRetired(currentDir()) ? known?.retiredAt || releasedAt : undefined });
+    Object.assign(session, { held: false, state: 'idle', myHash: hash, myFiles: files.allFilesDigest || files.filesDigest });
   }
 
   let releasing = null;
@@ -170,8 +222,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     if (!session.on || !session.held || switchingData || activeRequests || releasing) return;
     releasing = enqueue(async () => {
       if (!session.held || checkTakenOver()) return;
-      await mirrorLocal();
-      await dropLock();
+      await dropLock(await mirrorLocal());
       log('sync: 내려놓음');
     }).finally(() => { releasing = null; });
     return releasing;
@@ -183,9 +234,11 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     try {
       copyingLocal = true;
       requireOwner(currentDir());
-      await storage.mirror(await storage.inspect(currentDir()), localDir, () => requireOwner(currentDir()));
+      const snapshot = await storage.inspect(currentDir());
+      await storage.mirror(snapshot, localDir, () => requireOwner(currentDir()));
       session.mirrorError = null;
       session.mirrorAt = Date.now();
+      return snapshot;
     } catch (e) {
       session.mirrorError = e.message;
       log('sync: 이 컴퓨터 사본 실패 —', e.message);
@@ -252,7 +305,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
 
   function setConnection(target) {
     commitDir(target);
-    Object.assign(session, { on: !!target, held: !!target, lastActive: Date.now(), myHash: null,
+    Object.assign(session, { on: !!target, held: !!target, forced: false, lastActive: Date.now(), myHash: null,
       fresh: false, other: null, state: target ? 'ok' : 'idle', mirrorError: null, mirrorAt: null });
   }
 
@@ -269,8 +322,9 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     if (fromDrive && !there.summary.hasData) throw httpError(409, '선택한 폴더에 가져올 자소서랍 데이터가 없습니다.');
     if (!fromDrive && there.summary.hasData && body.overwrite !== true) throw httpError(409, '폴더에 기존 자료가 있어 덮어쓰기 확인이 필요합니다.');
     if (there.revision === 'missing') await fsp.mkdir(target);
-    const lock = await claim(target, false, known);
+    const lock = await claim(target, false, known?.dir && known.dir !== target ? null : known);
     requireClaim(lock);
+    let createdMarker;
     const check = () => requireOwner(target);
     const pulse = setInterval(() => {
       try { check(); writeLock({ held: true }, target); }
@@ -287,12 +341,17 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
       };
       await backup(here, 'before-sync');
       check();
-      const commit = () => { setConnection(target); rememberClaim(lock.other); };
+      const commit = () => {
+        const { marker } = storage.metadata(target);
+        if (!marker || (lock.folderId && marker.id !== lock.folderId)) throw storage.conflict();
+        setConnection(target);
+        rememberClaim(lock.other, marker.id);
+      };
       if (fromDrive) {
         // 구 버전의 빈 보조 폴더는 잠금을 확인한 뒤에만 보완한다.
         if (!current.marker) {
           for (const name of ['history', 'files', 'backups', 'trash']) await fsp.mkdir(path.join(target, name), { recursive: true });
-          await storage.mark(target);
+          createdMarker = await storage.mark(target);
         }
         const source = await storage.inspect(target, { destination: true });
         await storage.mirror(source, localDir, check, { switching: true, commit });
@@ -306,8 +365,15 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
       // 실패 시 다른 컴퓨터가 가져간 표시를 덮지 않는다.
       try {
         check();
+        if (createdMarker) {
+          const { markerFile, bytes } = storage.metadata(target);
+          if (markerFile !== path.join(target, storage.MARKER) || !bytes?.equals(createdMarker)) throw storage.conflict();
+          fs.unlinkSync(markerFile);
+          check();
+        }
         if (lock.before) writeLock(lock.before, target);
         else fs.unlinkSync(storage.lockFile(target));
+        if (lock.retired) fs.unlinkSync(path.join(target, storage.OLD_LOCK));
       } catch (e) { log('sync: 이전 잠금 복구 생략', e.message); }
       throw err;
     } finally { clearInterval(pulse); }
@@ -322,6 +388,15 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     catch (e) { if (e.code === 'ENOENT') missing = true; else throw e; }
     // 지원서 폴더가 없으면 쓸 수 없는 폴더다. 그쪽에는 아무것도 쓰지 않고 연결만 끊는다.
     if (!missing && !fs.existsSync(path.join(currentDir(), 'projects'))) missing = true;
+    // 사용 표시가 겹치면 누가 쓰는 중인지 알 수 없다. 이때도 그쪽에는 아무것도 쓰지 않는다.
+    if (!missing) {
+      try { readLock(currentDir()); }
+      catch (e) {
+        if (!e.syncConflict) throw e;
+        if (!useLocal) throw httpError(409, '기기 사용 표시가 겹쳐 있습니다. 화면의 안내에 따라 정리하거나 이 컴퓨터의 사본으로 열어 주세요.');
+        missing = true;
+      }
+    }
     if (!missing && useLocal) throw httpError(409, '동기화 폴더가 다시 연결됐습니다. 연동 상태를 다시 확인해 주세요.');
     if (missing) {
       if (!useLocal) throw httpError(409, '동기화 폴더를 찾지 못했습니다. 마지막 로컬 사본을 사용할지 확인해 주세요.');
@@ -341,8 +416,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
           throw httpError(409, '동기화 폴더를 확인할 수 없습니다.');
         }
       }
-      await mirrorLocal({ required: true });
-      await dropLock();
+      await dropLock(await mirrorLocal({ required: true }));
     }
     setConnection(null);
     log('sync: 연결 끊음');
@@ -370,6 +444,10 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
         throw err;
       }
       return await fn();
+    } catch (e) {
+      if (!e.syncConflict) throw e;
+      Object.assign(session, { held: false, state: 'conflict', other: null });
+      throw Object.assign(httpError(423, e.message), { data: { sync: syncInfo() } });
     } finally { activeRequests--; }
   }
 
@@ -382,6 +460,28 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     if (switchingData) throw httpError(409, '연결 변경이 끝난 후 다시 시도해 주세요.');
     await acquire(true);
     return syncInfo();
+  }
+
+  // 막힌 폴더의 관리 파일을 보여 주고, 사용자가 확인한 목록 그대로일 때만 정리한다. 연결 전에 고른 폴더에도 쓴다.
+  const repairDir = selected => session.on ? currentDir() : storage.resolveTarget(selected, [currentDir(), localDir, backupsDir]);
+  async function conflictFiles(selected) {
+    return describe(await repairDir(selected));
+  }
+  function repairConflict(selected, token) {
+    return enqueue(async () => {
+      const dir = await repairDir(selected);
+      try { readLock(dir); }
+      catch (e) {
+        if (!e.syncConflict) throw e;
+        const { folderId } = await repair(dir, token, { machine, known: known?.dir === dir ? known : null, backups: backupsDir, stale: LOCK_STALE });
+        if (session.on) {
+          if (known?.dir === dir) remember({ ...known, folderId }, true);
+          Object.assign(session, { held: false, state: 'idle', other: null });
+        }
+        log('sync: 겹친 관리 파일을 정리함');
+      }
+      return syncInfo();
+    });
   }
 
   function releaseSoon() {
@@ -397,9 +497,10 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
 
   return {
     get connected() { return session.on; },
+    get folderId() { return expectedFolder(currentDir())?.id || null; },
     get writable() { return !session.on || session.held; },
     info: syncInfo, candidates: () => session.on ? [] : syncCandidates(),
-    write, withData, preview, active, releaseSoon, takeover,
+    write, withData, preview, conflictFiles, repairConflict, active, releaseSoon, takeover,
     connect: body => switchData(() => syncConnect(body)),
     disconnect: (useLocal, empty) => switchData(() => syncDisconnect(useLocal, empty)),
     dispose() { clearInterval(heartbeat); clearTimeout(releaseTimer); },

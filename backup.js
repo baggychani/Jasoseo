@@ -8,6 +8,7 @@ const os = require('node:os');
 const { randomUUID } = require('node:crypto');
 const { crc32 } = require('node:zlib');
 const { pipeline } = require('node:stream/promises');
+const { ignoreDataFile } = require('./data-files');
 
 const ROOTS = new Set(['projects', 'history', 'backups', 'files', 'trash', 'materials.json', 'specs.json', 'settings.json']);
 const RESTORE = Buffer.from([
@@ -15,8 +16,9 @@ const RESTORE = Buffer.from([
   '',
   '1. ZIP을 새 폴더에 풀고 data 안의 지원서, 수정 기록과 첨부파일을 확인합니다.',
   '2. 다른 기기와 작업 중인 창을 모두 닫고, 기기 연동 중이면 앱에서 먼저 연동을 끊습니다.',
-  '3. 앱 창을 닫고 설치 폴더의 stop.bat을 실행합니다. 기존 data 폴더는 다른 이름으로 보관합니다.',
-  '4. 압축을 푼 data 폴더를 설치 폴더 안에 복사합니다. 기존 데이터와 합치지 마세요.',
+  '3. 앱의 데이터 버튼에서 데이터 폴더 위치를 확인한 뒤, 앱 창을 닫고 설치 폴더의 stop.bat을 실행합니다.',
+  '   설치 파일로 설치했다면 데이터 폴더는 %LOCALAPPDATA%\\Jasoseorab\\data, 설치 폴더는 %LOCALAPPDATA%\\Programs\\Jasoseorab입니다.',
+  '4. 기존 data 폴더의 이름을 바꿔 보관하고, 같은 자리에 압축을 푼 data 폴더를 복사합니다. 기존 데이터와 합치지 마세요.',
   '5. start.bat으로 열어 복구 결과를 확인한 뒤 필요할 때만 기기 연동을 다시 설정합니다.',
   '',
   '별도 데이터 경로(JASOSEORAB_DATA)를 사용 중이면 그 위치에 복구하세요.',
@@ -37,7 +39,8 @@ async function inventory(root) {
     const names = new Set();
     for (const name of (await fsp.readdir(dir)).sort()) {
       if (!rel && !ROOTS.has(name)) continue;
-      if (/\.tmp$/i.test(name) || /^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name)) continue;
+      const next = rel ? rel + '/' + name : name;
+      if (ignoreDataFile(next)) continue;
       const key = name.normalize('NFC').toUpperCase();
       if (names.has(key) || /[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(name)
           || /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³]) *(?:\.|$)/.test(key)) {
@@ -49,7 +52,6 @@ async function inventory(root) {
       if (!stat.isDirectory() && (!stat.isFile() || stat.nlink > 1)) {
         throw new Error('백업할 수 없는 링크 또는 특수 파일입니다. ' + name);
       }
-      const next = rel ? rel + '/' + name : name;
       entries.push({ name: 'data/' + next + (stat.isDirectory() ? '/' : ''), file, stat });
       if (entries.length + 2 >= 0xffff) throw tooLarge();
       if (stat.isDirectory()) await walk(next);

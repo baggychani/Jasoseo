@@ -1,4 +1,4 @@
-# 자소서랍 1.4.1 구조 정리
+# 자소서랍 1.4.2 구조 정리
 
 홈 제목은 히조이 600, 24px 인사말로 표시한다. 펼친 메뉴와 접힌 메뉴는 같은 순서로 만든다. 보관함의 만료 일정은 오늘부터 내년 같은 날까지 포함하며 2월 29일이라면 다음 해 2월 말까지다. 홈 알림은 만료 전 90일부터 만료 후 30일까지 유지한다.
 
@@ -22,7 +22,7 @@
 | 배포 자동화 | [release.yml](.github/workflows/release.yml), [설치 시험](packaging/test-setup.ps1), [릴리스 설명](packaging/release-notes.js) |
 | HTTP 요청과 현재 데이터 폴더 선택 | [server.js](server.js) |
 | 지원서와 이력, 소재·스펙, 파일, 휴지통 | [project-store.js](project-store.js), [list-store.js](list-store.js), [attachment-store.js](attachment-store.js), [trash-store.js](trash-store.js) |
-| 저장 순서와 기기 전환, 잠금 검사, 복사 | [device-sync.js](device-sync.js), [sync-lock.js](sync-lock.js), [sync-storage.js](sync-storage.js) |
+| 저장 순서와 기기 전환, 잠금 검사, 복사 | [device-sync.js](device-sync.js), [sync-lock.js](sync-lock.js), [sync-storage.js](sync-storage.js), 이름 전환 [sync-rename.js](sync-rename.js), 막힌 폴더 정리 [sync-repair.js](sync-repair.js) |
 | 공통 파일 쓰기·경로 ID 검증 | [data-files.js](data-files.js) |
 
 서버는 폴더를 전환할 때 저장소와 기록 캐시를 함께 교체한다. [통합 테스트](test/store-integration.test.js)는 임시 폴더를 연결한 뒤 저장·첨부·복구·내보내기를 확인하고 연결을 풀어 사본까지 검사한다. 브라우저는 [index.html](public/index.html)의 순서로 각 스크립트를 실행한다. 오른쪽 도구는 개별 화면이 준비된 뒤 등록한다.

@@ -6,6 +6,53 @@ const path = require('node:path');
 const { startServer } = require('../test-support/server');
 const storage = require('../sync-storage');
 
+test('폴더를 바꾼 다른 창의 오래된 목록 요청은 강제 저장·종료 저장에서도 거부한다', async t => {
+  const { api, dataDir, preview, connect } = await fixture(t);
+  const connection = await connect(await preview());
+  assert.ok(connection.folderId);
+  for (const list of ['/materials', '/specs']) {
+    const state = await api('GET', list + '/state');
+    assert.equal(state.folderId, connection.folderId);
+    assert.equal(state.dataDir, connection.dir);
+    for (const method of ['PUT', 'POST']) {
+      for (const wrong of [{ dataDir }, { dataDir: state.dataDir, folderId: 'other' }]) {
+        await assert.rejects(api(method, list + '?force=1', { ...wrong, list: [{ id: 'wrong' }], base: '' }), { status: 409 });
+      }
+    }
+    assert.deepEqual(await api('GET', list), []);
+  }
+});
+
+test('150자 중복 이름과 옛 버전의 긴 이름은 내려받기·삭제·휴지통 복구가 된다', async t => {
+  const { api, dataDir, url } = await startServer(t);
+  const project = await api('POST', '/projects', { name: '지원서', questions: [] });
+  const route = '/projects/' + project.id + '/files';
+  const name = '가'.repeat(146) + '.txt';
+  const upload = async body => {
+    const res = await fetch(url + '/api' + route + '?name=' + encodeURIComponent(name), { method: 'POST', body });
+    assert.ok(res.ok);
+    return (await res.json()).name;
+  };
+  assert.equal(await upload('원본'), name);
+  const second = await upload('두 번째');
+  assert.equal(second.length, 150);
+  assert.ok(second.endsWith(' (2).txt'));
+  const legacy = '가'.repeat(146) + ' (2).txt';
+  await fs.writeFile(path.join(dataDir, 'files', project.id, legacy), '기존 첨부');
+  for (const [file, text] of [[second, '두 번째'], [legacy, '기존 첨부']]) {
+    const item = route + '/' + encodeURIComponent(file);
+    assert.equal(await (await fetch(url + '/api' + item)).text(), text);
+    await api('DELETE', item);
+    const trash = (await api('GET', '/trash')).files.find(f => f.name === file);
+    assert.ok(trash);
+    assert.equal(await (await fetch(url + '/api/trash/files/' + encodeURIComponent(trash.key))).text(), text);
+    await api('POST', '/trash/restore', { kind: 'file', key: trash.key });
+  }
+  const names = await api('GET', route);
+  assert.equal(names.length, 3);
+  assert.ok(names.every(file => file.name.length <= 150));
+});
+
 async function fixture(t) {
   const { api, dataDir } = await startServer(t);
   const drive = path.join(path.dirname(dataDir), 'Drive');
@@ -36,7 +83,7 @@ test('일반 projects는 보존하고 전용 폴더만 연결한다. 낯선 파�
   await assert.rejects(connect(pv), { status: 409 });
   await connect(await preview());
   assert.equal(await fs.readFile(path.join(ordinary, 'work.txt'), 'utf8'), '외부 작업');
-  assert.equal(JSON.parse(await fs.readFile(path.join(target, storage.MARKER))).app, 'Jasoseol');
+  assert.equal(JSON.parse(await fs.readFile(path.join(target, storage.MARKER))).app, 'Jasoseorab');
   await disconnect();
   const existing = await preview();
   await assert.rejects(connect(existing), { status: 409 });
@@ -123,6 +170,22 @@ test('연결 설정 저장 실패 시 로컬과 전용 폴더 양쪽을 복구�
   await fs.rmdir(obstacle);
   await connect(await preview(), 'here', true);
   assert.equal(await name(target), '수정된 로컬본');
+});
+
+test('구형 폴더에서 가져오다 실패하면 새로 만든 식별자와 잠금을 되돌려 다시 연결할 수 있다', async t => {
+  const { dataDir, target, preview, connect } = await fixture(t);
+  for (const d of ['projects', 'history', 'backups']) await fs.mkdir(path.join(target, d), { recursive: true });
+  const project = JSON.stringify({ id: 'p', questions: [] });
+  const file = path.join(target, 'projects', 'p.json');
+  await fs.writeFile(file, project);
+  const obstacle = path.join(path.dirname(dataDir), 'config.json.tmp');
+  await fs.mkdir(obstacle);
+  await assert.rejects(connect(await preview(), 'there'));
+  for (const name of [storage.MARKER, storage.LOCK]) await assert.rejects(fs.stat(path.join(target, name)), { code: 'ENOENT' });
+  assert.equal(await fs.readFile(file, 'utf8'), project);
+  await fs.rmdir(obstacle);
+  assert.ok((await connect(await preview(), 'there')).folderId);
+  assert.equal(await fs.readFile(path.join(dataDir, 'projects', 'p.json'), 'utf8'), project);
 });
 
 test('목록은 파일과 같은 버전을 반환하고 이전 버전과 잘못된 배열을 거부한다', async t => {

@@ -62,6 +62,7 @@ test('전체 ZIP에 한국어 파일, 이력, 제출본, 휴지통을 보존하�
     'backups/2026-12-01/project-p.json': '{}', 'settings.json': '{"trashDays":30}',
     'files/p/한국어 수업.pdf': Buffer.alloc(230001, 77), 'files/spec_a/자격증.png': Buffer.from([0, 255, 92]),
     'trash/files/p-시간-공고.txt': '', 'trash/materials-deleted.jsonl': '{}\n',
+    'files/p/사진.TMP': '첨부 1', 'files/p/서류.tmp': '첨부 2', 'trash/files/p-시간-서류.tmp': '첨부 3',
   };
   for (const [name, bytes] of Object.entries(sample)) await put(name, bytes);
   for (const name of ['chatgpt.json', 'jasoseorab.lock', 'config.json', 'files/p/.upload-abc.tmp', 'projects/a.json.1234.tmp']) {

@@ -48,8 +48,7 @@ try {
         $text = $text.Replace($guard, "if (!`$Root -or !`$Root.StartsWith('$TestRoot\') -or ")
       }
       if ($file.Name -eq 'server.js') {
-        $text = $text.Replace("path.join(process.env.LOCALAPPDATA, 'Jasoseorab')", "path.join(ROOT, '..', '..', 'Jasoseorab')").
-          Replace("path.join(process.env.LOCALAPPDATA, 'Jasoseol')", "path.join(ROOT, '..', '..', 'Jasoseol')")
+        $text = $text.Replace("path.join(process.env.LOCALAPPDATA, 'Jasoseorab')", "path.join(ROOT, '..', '..', 'Jasoseorab')")
       }
       [IO.File]::WriteAllText($file.FullName, $text, $(if ($file.Extension -eq '.ps1') { $bom } else { $utf8 }))
     }

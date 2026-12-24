@@ -188,7 +188,9 @@ const renderTrash = (() => {
     const purgeBtn = $('[data-act="trash-purge-selected"]');
     purgeBtn.disabled = purgeBtn.hidden = count === 0;
     $('.trash-items').classList.toggle('selecting', count > 0);
-    $('[data-act="trash-empty"]').disabled = total === 0;
+    const empty = $('[data-act="trash-empty"]');
+    empty.dataset.holdDisabled = total ? '0' : '1';
+    empty.disabled = !total || empty.hasAttribute('aria-busy');
   }
 
   async function changeRetention(e) {
@@ -218,7 +220,7 @@ const renderTrash = (() => {
   function readTrash() {
     const read = { data: null, error: null };
     // 보관 기간이 지난 항목을 먼저 정리한다. 실패해도(다른 기기가 사용 중 등) 목록은 보여 준다.
-    read.done = api('POST', '/trash/expire', {}).catch(() => {})
+    read.done = api('POST', '/trash/expire', {}).catch(e => { read.warning = e.message; })
       .then(() => api('GET', '/trash'))
       .then(data => { read.data = data; }, error => { read.error = error; });
     return read;
@@ -246,7 +248,7 @@ const renderTrash = (() => {
       return;
     }
     const t = read.data;
-    const draw = () => { if (request === requestId && el.isConnected) drawTrash(el, t); };
+    const draw = () => { if (request === requestId && el.isConnected) drawTrash(el, t, read.warning); };
     if (!purged) return draw();
     // 실제로 지워진 줄만 빠진다. 지우지 못한 줄은 그대로 남는다.
     const left = trashIds(t);
@@ -262,11 +264,12 @@ const renderTrash = (() => {
   const trashIds = t => new Set(['project', 'material', 'spec', 'file']
     .flatMap(kind => (t[kind + 's'] || []).map(x => itemId(kind, x.key))));
 
-  function drawTrash(el, t) {
+  function drawTrash(el, t, warning) {
     S.trash = t;
     S.trashDays = t.days;
     // 현재 휴지통에 없는 항목은 선택 집합에서 뺀다.
     const valid = trashIds(t);
+    $('[data-act="trash-empty"]').dataset.listVersion = t.version || JSON.stringify([...valid]);
     for (const id of [...selected]) if (!valid.has(id)) selected.delete(id);
     if (previewId && !valid.has(previewId)) {
       previewId = null;
@@ -312,6 +315,13 @@ const renderTrash = (() => {
       + sec('spec', '자격·스펙', (t.specs || []).map((x) => row('spec', x.key, x.name || '이름 없는 항목', typeof specKindLabel === 'function' ? specKindLabel(x.kind) : '', x.deletedAt)))
       + sec('file', '파일', (t.files || []).map((f) => row('file', f.key, f.name, [f.project, fmtSize(f.size)].filter(Boolean).join(' · '), f.deletedAt)))
       || '<div class="trash-none"><img src="/trash-empty-84.png" srcset="/trash-empty-168.png 2x, /trash-empty-252.png 3x" alt="" width="84" height="84"><p>휴지통이 비어 있습니다.</p></div>';
+    const warnings = [];
+    if (warning) warnings.push('휴지통 정리를 중단했습니다. ' + warning);
+    if (t.damaged) warnings.push(`읽을 수 없는 기록 ${t.damaged}개는 원본 그대로 보관하고 있어요.`);
+    if (warnings.length) {
+      if (!valid.size) el.innerHTML = '';
+      el.insertAdjacentHTML('afterbegin', `<p class="trash-error" role="status">${esc(warnings.join(' '))}</p>`);
+    }
     $('.page.trash').classList.toggle('is-empty', valid.size === 0);
     syncSelectionUI();
   }
@@ -341,6 +351,14 @@ const renderTrash = (() => {
           S.matVersion = r.version;
         }
         singleMsg = '소재를 복구했습니다';
+      } else if (kind === 'file' && r.material) {
+        const index = S.materials.findIndex(m => m.id === r.material.id);
+        if (S.matDirty || S.matVersion !== r.previousVersion || index < 0) refresh = true;
+        else {
+          S.materials[index] = r.material;
+          S.matVersion = r.version;
+        }
+        singleMsg = `‘${r.name}’을(를) ‘${materialName(r.material)}’ 글 끝에 다시 넣었습니다`;
       } else if (kind === 'file') {
         if (!String(r.pid).startsWith('spec_')) ProjectFiles.changed(r.pid);
         else specFileReload.add(r.pid.slice(5));
@@ -393,19 +411,29 @@ const renderTrash = (() => {
     await loadTrash();
   }
 
-  async function trashPurgeSelected() {
-    const items = selectedItems();
+  async function trashPurge(empty = false) {
+    const items = empty ? [...trashIds(S.trash)].map(parseId) : selectedItems();
     if (!items.length) return;
-    const { removed = 0, failed = [] } = await requestTrashSelection('purge', items);
+    let result;
+    try {
+      // 구버전 서버의 비우기는 확인한 목록을 검사하지 않으므로 화면에 보인 항목만 요청한다.
+      result = empty && S.trash.version
+        ? await api('POST', '/trash/empty', { version: S.trash.version })
+        : await requestTrashSelection('purge', items);
+    } catch (error) {
+      await loadTrash();
+      throw error;
+    }
+    const { removed = 0, recovered = 0, failed = [] } = result;
     const failedIds = new Set(failed.map((f) => itemId(f.kind, f.key)));
     for (const { kind, key } of items) {
       const id = itemId(kind, key);
       if (!failedIds.has(id)) selected.delete(id);
     }
     await loadTrash(removed > 0);
-    if (removed && !failed.length) toast(`${removed}개를 완전히 지웠습니다`);
-    else if (removed && failed.length) toast(`${removed}개 삭제, ${failed.length}개 실패 (${failed[0].error})`, 'error');
-    else if (failed.length) toast('지우지 못했습니다: ' + failed[0].error, 'error');
+    const message = [removed && `${removed}개 삭제`, recovered && `소재에 쓰는 파일 ${recovered}개 복구`,
+      failed.length && `${failed.length}개 실패 (${failed[0].error})`].filter(Boolean).join(', ');
+    if (message) toast(message, failed.length ? 'error' : undefined);
   }
 
   Object.assign(ACTIONS, {
@@ -414,18 +442,13 @@ const renderTrash = (() => {
     'trash-restore': (el) => trashRestore(el.dataset.kind, el.dataset.key),
     'trash-restore-selected': (el) => trashRestoreSelected(el),
     'trash-purge': async (el) => {
-      await api('POST', '/trash/purge', { kind: el.dataset.kind, key: el.dataset.key });
+      const { recovered } = await api('POST', '/trash/purge', { kind: el.dataset.kind, key: el.dataset.key });
       selected.delete(itemId(el.dataset.kind, el.dataset.key));
       await loadTrash(true);
-      toast('완전히 지웠습니다');
+      toast(recovered ? '소재에 쓰고 있는 파일이라 원래 자리로 돌려놓았습니다' : '완전히 지웠습니다');
     },
-    'trash-purge-selected': () => trashPurgeSelected(),
-    'trash-empty': async () => {
-      const r = await api('POST', '/trash/empty', {});
-      selected.clear();
-      await loadTrash(r.removed > 0);
-      toast(`${r.removed}개를 완전히 지웠습니다`);
-    },
+    'trash-purge-selected': () => trashPurge(),
+    'trash-empty': () => trashPurge(true),
   });
 
   return Object.assign(renderTrash, { prepare });

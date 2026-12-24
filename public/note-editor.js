@@ -26,6 +26,7 @@
   const embedLine = (name, size) => ({ level: 0, soft: false, runs: [['[[' + (PHOTO.test(name) ? '사진' : '파일') + ': ' + name + (size ? '|' + size + '%' : '') + ']]', 0]] });
   const withTail = lines => embedOf(lines[lines.length - 1]) ? lines.concat(blank()) : lines; // 마지막이 사진이어도 이어 쓸 줄을 둔다
   const withoutEmbeds = text => normalize(text).split('\n').filter(row => !EMBED.test(row)).join('\n');
+  const embedNames = text => normalize(text).split('\n').flatMap(row => EMBED.exec(row)?.[2] ?? []);
 
   function runsOf(...runs) {
     const out = [];
@@ -749,6 +750,6 @@
 
   const letters = new Intl.Segmenter('ko', { granularity: 'grapheme' });
   if (typeof module === 'object' && module.exports) {
-    module.exports = { mount, html, append, withoutEmbeds, model: { pack, renumber, autofix, embed, embedLine, read, plain, format, changeList, replace, enter, marker, caret, maskAt } };
-  } else globalThis.NoteEditor = { mount, html, append, withoutEmbeds };
+    module.exports = { mount, html, append, withoutEmbeds, embedNames, model: { pack, renumber, autofix, embed, embedLine, read, plain, format, changeList, replace, enter, marker, caret, maskAt } };
+  } else globalThis.NoteEditor = { mount, html, append, withoutEmbeds, embedNames };
 })();

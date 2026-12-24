@@ -234,7 +234,7 @@ body.nav-hidden #nav { padding: 0; overflow: hidden; scrollbar-gutter: auto; } /
 .foot-btn:hover { background: var(--sunken); color: var(--text); }
 .danger-fill, .btn.danger-fill, .btn.danger-fill:hover { background: var(--bad); border-color: var(--bad); color: #fff; }
 .info-grid { display: grid; gap: 1px; margin: 14px 0 10px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--border); }
-.info-grid div { display: grid; grid-template-columns: 92px 1fr; gap: 10px; padding: 9px 12px; background: var(--surface); font-size: 13px; }
+.info-grid div { display: grid; grid-template-columns: 104px 1fr; gap: 10px; padding: 9px 12px; background: var(--surface); font-size: 13px; }
 .info-grid b { font-family: ui-monospace, Consolas, monospace; font-size: 12px; font-weight: 600; color: var(--text-2); }
 .info-grid span { color: var(--muted); }
 

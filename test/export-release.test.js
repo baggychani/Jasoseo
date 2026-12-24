@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -8,6 +9,26 @@ const { pack, parse, toProject } = require('../public/jasoseo-file');
 const { filename, html, text } = require('../public/transfer-document');
 const { recovery } = require('../update-recovery');
 const { createUpdater } = require('../auto-update');
+const { appVersion } = require('../packaging/release-notes');
+const { signRelease } = require('../packaging/sign-release');
+const { assetName, manifest, sha256 } = require('../setup-update');
+
+test('정식 릴리스에는 버전이 붙은 자소서랍 설치 파일의 서명만 넣는다', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorab-sign-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const tag = 'v' + appVersion(), file = path.join(dir, assetName(tag));
+  fs.writeFileSync(file, '시험용 설치 파일');
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const digest = await sha256(file), size = fs.statSync(file).size;
+  const env = { RELEASE_KEY: privateKey, TESTED_SHA256: digest };
+  const notes = await signRelease(file, env, publicKey);
+  assert.doesNotMatch(notes, /jasoseol/i);
+  const signature = notes.match(/<!-- jasoseorab-ed25519:(\S+) -->/)[1];
+  assert.ok(crypto.verify(null, manifest(tag, size, digest), publicKey, Buffer.from(signature, 'base64')));
+  await assert.rejects(signRelease(file, env, crypto.generateKeyPairSync('ed25519').publicKey), /서명 키/);
+  fs.appendFileSync(file, '변경');
+  await assert.rejects(signRelease(file, env, publicKey), /시험한 설치 파일/);
+});
 
 test('분량을 끈 세 형식은 실제 기준을 제외하고, .jasoseo는 기존 형식으로 다시 읽는다', () => {
   const p = { name: '기관', defaultLimit: { max: 2500 }, questions: [

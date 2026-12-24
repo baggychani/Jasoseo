@@ -13,6 +13,61 @@ const LibraryDrafts = (() => {
     entries.set(item.id, { type, item, link, filled: false });
   }
 
+  // 옮긴 직후 창이 닫혀 원본도 남았다면, 이미 옮겨 둔 대화 앞부분은 다시 붙이지 않는다.
+  function mergeChat(before, current) {
+    let same = 0;
+    while (same < before.length && same < current.length &&
+      JSON.stringify(before[same]) === JSON.stringify(current[same])) same++;
+    return JSON.stringify(before.concat(current.slice(same)));
+  }
+
+  // 1.4.1에서 바뀐 설치본의 자료 폴더만 대상으로 한다. 다른 폴더의 초안과 대화를 섞지 않는다.
+  function adoptOldFolder() {
+    const old = S.dataDir.replace(/([\\/])Jasoseorab([\\/]data)$/, '$1Jasoseol$2');
+    if (old === S.dataDir) return;
+    const from = encodeURIComponent(old), to = encodeURIComponent(S.dataDir);
+    let keys;
+    try { keys = Object.keys(localStorage); }
+    catch { return; }
+    for (const key of keys) {
+      const [kind, folder, id, extra] = key.split(':');
+      if (folder !== from || extra !== undefined || !['jaso-library', 'ai-chat', 'ai-scope'].includes(kind)) continue;
+      try {
+        const source = localStorage.getItem(key), value = JSON.parse(source);
+        let next = key.replace(from, to), current = localStorage.getItem(next), result = source;
+        if (kind === 'jaso-library') {
+          if (!id || !['materials', 'specs'].includes(value?.type) || !value.item?.draft ||
+              value.item.id !== id || !/^[a-z0-9]+$/.test(id)) continue;
+          if (current !== null && current !== source) {
+            // 양쪽에서 같은 초안을 다르게 고쳤으면 둘 다 남긴다. 재시도해도 같은 복구본을 찾는다.
+            const copy = 'recovered' + id;
+            if (copy.length > 64 || S[value.type].some(item => item.id === copy)) continue;
+            next = prefix() + copy;
+            current = localStorage.getItem(next);
+            value.item.id = copy;
+            result = JSON.stringify(value);
+            if (current !== null && current !== result) continue;
+          }
+        } else if (kind === 'ai-chat') {
+          if (!id || !Array.isArray(value) || value.includes(null)) continue;
+          if (current !== null) {
+            const messages = JSON.parse(current);
+            if (!Array.isArray(messages) || messages.includes(null)) continue;
+            result = mergeChat(value, messages);
+          }
+        } else {
+          if (id !== undefined || typeof value !== 'string') continue;
+          if (current !== null) {
+            if (typeof JSON.parse(current) !== 'string') continue;
+            result = current; // 새 폴더에서 직접 고른 전송 범위를 우선한다.
+          }
+        }
+        if (current !== result) localStorage.setItem(next, result);
+        if (localStorage.getItem(next) === result && localStorage.getItem(key) === source) localStorage.removeItem(key);
+      } catch { /* 읽거나 저장하지 못한 기록만 남겨 두고 다음 항목을 옮긴다. */ }
+    }
+  }
+
   function load() {
     entries.clear();
     let keys;
@@ -22,7 +77,18 @@ const LibraryDrafts = (() => {
       try {
         const { type, item, link } = JSON.parse(localStorage.getItem(key));
         if (!['specs', 'materials'].includes(type) || !item?.draft || !/^[a-z0-9]+$/.test(item.id)
-          || key !== prefix() + item.id || S[type].some(x => x.id === item.id)) continue;
+          || key !== prefix() + item.id) continue;
+        const index = S[type].findIndex(x => x.id === item.id);
+        if (index >= 0) {
+          // 저장은 됐는데 창이 닫혀 남은 임시본. 그대로 두면 그 항목을 지운 뒤에 되살아난다. 더 쓴 글이 있을 때만 이어받는다.
+          if (type === 'materials' && item.updatedAt > (S[type][index].updatedAt || 0)) {
+            delete item.draft;
+            S[type][index] = item;
+            markListDirty(type);
+            if (link) attach(item.id, link);
+          } else localStorage.removeItem(key); // 이어받은 글은 저장된 것을 다음에 확인하고 치운다
+          continue;
+        }
         entries.set(item.id, { type, item, link, filled: true });
       } catch { /* 읽지 못한 임시본은 원본 그대로 둔다. */ }
     }
@@ -120,9 +186,10 @@ const LibraryDrafts = (() => {
     const index = S[type].findIndex(x => x.id === id), stored = S[type][index];
     delete item.draft;
     S[type][index] = item;
-    remove(id);
     // 저장 요청이 오가는 사이에 더 쓴 글은 평소의 자동 저장이 이어받는다.
-    if (JSON.stringify(stored) !== JSON.stringify(item)) markListDirty(type);
+    if (JSON.stringify(stored) !== JSON.stringify(item) && markListDirty(type) === false) {
+      entries.delete(id); // 목록 임시본을 쓰지 못하면 원래 글의 브라우저 사본을 남긴다.
+    } else remove(id);
     if (link) attach(id, link);
     renderNav();
     materialSaved(item);
@@ -181,5 +248,5 @@ const LibraryDrafts = (() => {
   window.addEventListener('beforeunload', e => {
     if ([...entries.values()].some(x => x.failed || x.saving)) { e.preventDefault(); e.returnValue = ''; }
   });
-  return { start, load, resume, get, leaveBlank, update, menu, controls, notice, ensure, save };
+  return { start, adoptOldFolder, load, resume, get, leaveBlank, update, menu, controls, notice, ensure, save };
 })();
