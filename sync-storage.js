@@ -7,8 +7,15 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const FOLDER = '자소서데이터';
+// 동기화 폴더는 아직 옛 버전을 쓰는 기기와 함께 쓴다. 옛 버전은 새 이름의 잠금을 보지 못해 동시에 저장하고,
+// 모르는 파일이 있으면 복사를 멈춘다. 그래서 새 이름은 이미 있을 때만 쓰고, 만들 때는 옛 이름을 유지한다.
 const MARKER = 'jasoseol.storage.json';
 const LOCK = 'jasoseol.lock';
+const MARKERS = ['jasoseorap.storage.json', MARKER];
+const LOCKS = ['jasoseorap.lock', LOCK];
+const present = (dir, names) => names.map(name => path.join(dir, name)).find(file => fs.existsSync(file));
+const markerFile = dir => present(dir, MARKERS) || path.join(dir, MARKER);
+const lockFile = dir => present(dir, LOCKS) || path.join(dir, LOCK);
 const DIRS = ['projects', 'history', 'files', 'backups', 'trash'];
 const LISTS = ['materials.json', 'specs.json'];
 const ROOT_FILES = [...LISTS, 'settings.json'];
@@ -26,7 +33,7 @@ const stat = async file => {
 // 일반 폴더의 projects/는 자소서랍과 무관할 수 있다. 이름이 다른 기존 전용 폴더는
 // 앱 식별 파일이나 이 앱의 잠금 파일이 있는 경우에만 직접 선택할 수 있다.
 function targetPath(dir) {
-  return path.basename(dir) === FOLDER || fs.existsSync(path.join(dir, MARKER)) || fs.existsSync(path.join(dir, LOCK))
+  return path.basename(dir) === FOLDER || present(dir, [...MARKERS, ...LOCKS])
     ? dir : path.join(dir, FOLDER);
 }
 
@@ -67,10 +74,10 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
       const s = await fsp.lstat(file);
       if (!s.isDirectory() && !s.isFile()) throw fail(`연결된 경로나 특수 파일이 있어 복사를 중단했습니다. ${key}`);
       if (s.isFile() && (/^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name) || name.endsWith('.tmp'))) continue;
-      if (!rel && name === LOCK && s.isFile()) { hasLock = true; continue; }
-      if (!rel && name === MARKER && s.isFile()) {
+      if (!rel && LOCKS.includes(name) && s.isFile()) { hasLock = true; continue; }
+      if (!rel && MARKERS.includes(name) && s.isFile()) {
         marker = json(await fsp.readFile(file), key);
-        if (marker?.app !== 'Jasoseol' || marker.version !== 1 || !marker.id) throw fail('자소서랍 데이터 폴더 식별 정보가 올바르지 않습니다.');
+        if (!['Jasoseorap', 'Jasoseol'].includes(marker?.app) || marker.version !== 1 || !marker.id) throw fail('자소서랍 데이터 폴더 식별 정보가 올바르지 않습니다.');
         continue;
       }
       if (!rel && !(s.isDirectory() ? DIRS : ROOT_FILES).includes(name)) {
@@ -268,4 +275,4 @@ async function publish(source, target, checkOwner, commit) {
   }
 }
 
-module.exports = { LOCK, MARKER, targetPath, resolveTarget, inspect, attachmentHashes, attachmentHash, mark, copySnapshot, mirror, publish, hash };
+module.exports = { LOCK, MARKER, LOCKS, MARKERS, lockFile, markerFile, targetPath, resolveTarget, inspect, attachmentHashes, attachmentHash, mark, copySnapshot, mirror, publish, hash };

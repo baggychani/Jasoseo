@@ -15,10 +15,10 @@
 
 ## 설치
 
-[최신 설치 파일](https://github.com/baggychani/Jasoseo/releases/latest/download/Jasoseol-Setup.exe)을 받아 실행하세요. Node.js와 Git은 필요 없습니다. 64비트 Windows 10·11용입니다.
+[최신 릴리스](https://github.com/baggychani/Jasoseo/releases/latest)에서 `Jasoseorap-Setup-<버전>.exe`를 받아 실행하세요. Node.js와 Git은 필요 없습니다. 64비트 Windows 10·11용입니다.
 
-- 예전 이름은 자소설입니다. 쓰던 글과 자동 업데이트가 이어지도록 설치 폴더, 설치 파일, 저장소 주소 등 내부 이름은 `Jasoseol`을 그대로 씁니다.
-- 글과 설정은 `%LOCALAPPDATA%\Jasoseol`에 저장하며, 업데이트하거나 프로그램을 제거해도 지우지 않습니다.
+- 예전 이름은 자소설(`Jasoseol`)입니다. 1.4.0 이하에서 올라오면 글과 설정을 새 폴더로 복사하고, 새 버전이 켜진 뒤 옛 폴더를 정리합니다. 옛 자료의 사본은 새 폴더의 `data-backups\before-rename-…`에 남습니다. [남은 옛 이름](#남은-옛-이름)을 참고하세요.
+- 글과 설정은 `%LOCALAPPDATA%\Jasoseorap`에 저장하며, 업데이트하거나 프로그램을 제거해도 지우지 않습니다.
 - 앱을 열 때와 한 시간마다 정식 릴리스를 확인합니다. ‘지금 업데이트’를 누르면 열린 창에서 글을 저장하고 설치한 뒤 다시 엽니다. ‘나중에’를 누르면 마지막 창을 닫은 뒤 설치합니다. 작업 중에는 메뉴의 작은 버튼으로 알립니다.
 - 배포자가 서명한 버전과 SHA-256을 확인하고 설치 직전에 파일을 다시 검사합니다. 설치 중에는 이전 프로그램을 보관하고 새 서버에서 지원서 사본을 읽어 본 뒤 정상일 때만 교체를 마칩니다. 실패 시 이전 프로그램을 복원하고 이유를 알립니다.
 - 릴리스 서명 키는 GitHub Actions의 `JASOSEOL_RELEASE_KEY` 비밀값으로 관리합니다. 공개 키는 `release-key.js`에 있습니다. 기존 설치본이 서명을 검증할 수 있도록 키를 임의로 바꾸지 마세요.
@@ -32,9 +32,9 @@
 2. `public/changes.json` 맨 위에 새 버전과 바뀐 점을 적습니다. 업데이트한 뒤 뜨는 ‘새로워진 점’ 창과 릴리스 설명에 함께 쓰입니다.
 3. 버전을 올린 변경을 `main`에 푸시하면 배포가 시작됩니다.
 
-나머지는 [배포 자동화](.github/workflows/release.yml)가 Windows에서 처리합니다. 자동 시험을 돌리고, 설치 파일을 만들고, 지금 릴리스 위에 설치해 새 버전이 켜지고 글이 남는지 확인한 뒤 `v1.1.0` 형식의 태그와 릴리스를 게시합니다. 하나라도 실패하면 게시하지 않습니다. 버전을 올리지 않은 변경은 시험만 합니다. PR에서도 게시만 빼고 똑같이 시험하며, 만든 설치 파일은 실행 결과의 `Jasoseol-Setup`에서 7일 동안 받을 수 있습니다.
+나머지는 [배포 자동화](.github/workflows/release.yml)가 Windows에서 처리합니다. 자동 시험을 돌리고, 설치 파일을 만들고, 지금 릴리스 위에 설치해 새 버전이 켜지고 글이 남는지 확인한 뒤 `v1.1.0` 형식의 태그와 릴리스를 게시합니다. 하나라도 실패하면 게시하지 않습니다. 버전을 올리지 않은 변경은 시험만 합니다. PR에서도 게시만 빼고 똑같이 시험하며, 만든 설치 파일은 실행 결과의 `Jasoseorap-Setup`에서 7일 동안 받을 수 있습니다.
 
-PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세요(Inno Setup 6 필요). `dist\Jasoseol-Setup.exe`가 만들어집니다.
+PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세요(Inno Setup 6 필요). `dist\Jasoseorap-Setup-<버전>.exe`가 만들어집니다.
 
 ## 개발판
 
@@ -125,7 +125,18 @@ PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세
 | `files/<지원서>/`, `files/spec_<항목>/` | 지원서·자격·스펙별로 넣어 둔 파일 |
 | `trash/` | 삭제한 지원서·소재·자격·스펙·파일 |
 
-환경변수 `JASOSEOL_DATA`가 있으면 그게 `config.json`보다 우선.
+환경변수 `JASOSEORAP_DATA`가 있으면 그게 `config.json`보다 우선.
+
+## 남은 옛 이름
+
+옛 이름 `Jasoseol`은 1.4.0 이하 버전과 함께 쓰는 동안 필요한 곳에만 남아 있습니다. 쓰는 PC가 모두 새 이름의 버전으로 올라온 뒤에 지웁니다. 그 전에 지우면 자동 업데이트가 멈추거나 두 기기가 동시에 저장할 수 있습니다.
+
+| 남은 곳 | 이유 | 지울 때 |
+|---|---|---|
+| 릴리스의 `Jasoseol-Setup.exe`와 서명 (`release.yml`, `packaging/sign-release.js`) | 옛 설치본은 이 이름의 파일만 찾음 | 모든 PC가 올라온 다음 버전 |
+| 동기화 폴더의 `jasoseol.lock`, `jasoseol.storage.json` (`sync-storage.js`) | 옛 버전은 새 이름의 잠금을 보지 못함. 지금 버전은 두 이름을 모두 읽음 | 모든 PC가 올라온 다음 버전에서 새 이름으로 바꿈 |
+| 옛 폴더를 옮기는 코드 (`old-name.js`, `update-recovery.js`, `packaging/prepare.ps1`) | 옛 버전 위에 설치할 때 글과 설정을 이어 씀 | 옛 버전에서 올라올 PC가 없을 때 |
+| GitHub Actions 비밀값 `JASOSEOL_RELEASE_KEY` | 비밀값은 이름만 바꿀 수 없고 키를 다시 넣어야 함 | 키 원본을 새 이름으로 등록할 때 |
 
 ## 전체 백업과 복구
 

@@ -11,7 +11,7 @@ const CHECK_GAP = 3 * 60 * 1000;
 
 async function latestTag(request = fetch) {
   const response = await request('https://api.github.com/repos/' + REPO + '/releases/latest', {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Jasoseol-updater' },
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Jasoseorap-updater' },
     redirect: 'error', signal: AbortSignal.timeout(12000),
   });
   if (response.status === 404) return null; // 아직 정식 릴리스가 없음
@@ -50,7 +50,7 @@ function releaseStore(cwd) {
     const ref = 'refs/tags/' + tag;
     await git('check-ref-format', ref);
     // 사용자가 관리하는 태그, FETCH_HEAD, 작업 폴더를 바꾸지 않고 커밋만 받는다.
-    const target = 'refs/jasoseol/latest';
+    const target = 'refs/jasoseorap/latest';
     await git('fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
       REMOTE, '+' + ref + ':' + target);
     const commit = await git('rev-parse', '--verify', target + '^{commit}');

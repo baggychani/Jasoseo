@@ -6,6 +6,9 @@
   #define Programs "{userprograms}"
   #define RegKey "yes"
 #endif
+; 1.4.0까지의 폴더. 글과 설정은 복사해 이어 쓰고, 새 프로그램이 켜진 뒤 old-name.js가 정리한다.
+#define OldApp LocalRoot + "\Programs\Jasoseol"
+#define OldData LocalRoot + "\Jasoseol"
 
 [Setup]
 AppId={{6B0C2F53-7C0B-4E0B-9B53-0E4B6D0F4321}
@@ -15,7 +18,7 @@ AppVerName=자소서랍 {#Version}
 AppPublisher=배기찬
 AppPublisherURL=https://github.com/baggychani/Jasoseo
 VersionInfoVersion={#Version}
-DefaultDirName={#LocalRoot}\Programs\Jasoseol
+DefaultDirName={#LocalRoot}\Programs\Jasoseorap
 UsePreviousAppDir=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -36,7 +39,7 @@ RestartApplications=no
 Compression={#Pack}
 SolidCompression=yes
 OutputDir={#Output}
-OutputBaseFilename=Jasoseol-Setup
+OutputBaseFilename=Jasoseorap-Setup-{#Version}
 
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
@@ -57,11 +60,11 @@ Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" launch.ps1 -New
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\hidden.vbs"" keep-alive.ps1"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdate
 
 [UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\stop.ps1"""; Flags: runhidden; RunOnceId: "StopJasoseol"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\stop.ps1"""; Flags: runhidden; RunOnceId: "StopJasoseorap"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\logs"
-Type: filesandordirs; Name: "{#LocalRoot}\Jasoseol\updates"
+Type: filesandordirs; Name: "{#LocalRoot}\Jasoseorap\updates"
 
 [Code]
 var
@@ -76,14 +79,17 @@ var
   Code: Integer;
 begin
   Node := ExpandConstant('{app}\runtime\node.exe');
-  if Mode = 'restore' then Node := ExpandConstant('{#LocalRoot}\Jasoseol\rollback\program\runtime\node.exe');
+  if Mode = 'restore' then Node := ExpandConstant('{#LocalRoot}\Jasoseorap\rollback\program\runtime\node.exe');
+  if Mode = 'abandon' then Node := ExpandConstant('{#OldApp}\runtime\node.exe');
   Result := Exec(Node, '"' + ExpandConstant('{tmp}\update-recovery.js') + '" ' + Mode +
-    ' "' + ExpandConstant('{app}') + '" "' + ExpandConstant('{#LocalRoot}\Jasoseol') + '" "v{#Version}"',
+    ' "' + ExpandConstant('{app}') + '" "' + ExpandConstant('{#LocalRoot}\Jasoseorap') + '" "v{#Version}" "' + ExpandConstant('{#OldData}') + '"',
     ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
 procedure VerifyVersion;
 begin
+  if not Recovery('adopt') then
+    RaiseException('쓰던 글과 설정을 새 폴더로 옮기지 못해 설치를 중단했습니다.');
   if not Recovery('verify') then
     RaiseException('새 버전의 실행과 지원서 읽기를 확인하지 못해 설치를 중단했습니다.');
 end;
@@ -106,7 +112,9 @@ begin
   if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
     '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\prepare.ps1') + '"' +
     ' -App "' + ExpandConstant('{app}') + '"' +
-    ' -Data "' + ExpandConstant('{#LocalRoot}\Jasoseol') + '"' +
+    ' -Data "' + ExpandConstant('{#LocalRoot}\Jasoseorap') + '"' +
+    ' -OldApp "' + ExpandConstant('{#OldApp}') + '"' +
+    ' -OldData "' + ExpandConstant('{#OldData}') + '"' +
     ' -Startup "' + ExpandConstant('{#Startup}') + '"' +
     ' -Desktop "' + ExpandConstant('{#Desktop}') + '"' +
     ' -Result "' + ResultFile + '"', ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) then
@@ -159,6 +167,8 @@ begin
       Exit;
     end;
     Previous := ExpandConstant('{app}');
+  end else if (Previous <> '') and (CompareText(Previous, ExpandConstant('{#OldApp}')) = 0) then begin
+    if not Recovery('abandon') then Log('복사하던 자료를 정리하지 못했습니다. 다음 설치에서 다시 복사합니다.');
   end;
   if Previous = '' then Exit;
   if FileExists(Previous + '\hidden.vbs') then
@@ -172,5 +182,5 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
     MsgBox('작성한 글은 지우지 않았습니다. 다시 설치하면 이어서 쓸 수 있습니다.' + #13#10#13#10 +
-      ExpandConstant('{#LocalRoot}\Jasoseol'), mbInformation, MB_OK);
+      ExpandConstant('{#LocalRoot}\Jasoseorap'), mbInformation, MB_OK);
 end;

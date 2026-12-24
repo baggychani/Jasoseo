@@ -14,7 +14,50 @@ const write = (file, value) => {
   fs.renameSync(file + '.tmp', file);
 };
 
-function recovery(app, data, tag) {
+// 이름을 바꾸기 전에 쓰던 폴더(Jasoseol)에서 가져올 것. 받아 둔 설치 파일, 복구본, 미리보기는 다시 만들 수 있다.
+const SKIP = new Set(['updates', 'rollback', 'thumbs', 'update-failure.json']);
+// 옛 폴더에서 복사했지만 새 프로그램이 아직 한 번도 켜지지 않았다는 표시. 새 서버가 켜질 때 지운다(old-name.js).
+const ADOPTING = 'moving-from-old-name';
+
+// fs.cpSync는 Windows에서 한글 파일 이름을 만나면 멈추는 Node.js 버전이 있어 직접 복사하고 크기를 확인한다.
+function copyTree(from, to) {
+  const stat = fs.statSync(from);
+  if (stat.isDirectory()) {
+    fs.mkdirSync(to, { recursive: true });
+    for (const name of fs.readdirSync(from)) copyTree(path.join(from, name), path.join(to, name));
+    return;
+  }
+  fs.copyFileSync(from, to);
+  fs.utimesSync(to, stat.atime, stat.mtime);
+  if (fs.statSync(to).size !== stat.size) throw new Error('자료를 새 폴더로 모두 옮기지 못했어요.');
+}
+
+function recovery(app, data, tag, oldData) {
+  const adopting = path.join(data, ADOPTING);
+  const oldNames = () => oldData && fs.existsSync(oldData) ? fs.readdirSync(oldData).filter(name => !SKIP.has(name)) : [];
+  // 옛 폴더는 그대로 두고 복사한다. 설치가 도중에 실패하면 옛 프로그램이 원래 자료로 계속 켜진다.
+  function adopt() {
+    const names = oldNames();
+    const owned = ['config.json', 'data'].some(name => fs.existsSync(path.join(data, name)));
+    if (!names.length || (owned && !fs.existsSync(adopting))) return;
+    fs.mkdirSync(data, { recursive: true });
+    fs.writeFileSync(adopting, '');
+    for (const name of names) {
+      const to = path.join(data, name);
+      fs.rmSync(to, { recursive: true, force: true, maxRetries: 3 });
+      copyTree(path.join(oldData, name), to);
+    }
+  }
+  // 새 이름의 폴더로 처음 설치하다 실패한 경우. 복사본만 지우고, 다시 켜질 옛 프로그램에 이유를 남긴다.
+  function abandon() {
+    if (fs.existsSync(adopting)) {
+      for (const name of oldNames()) fs.rmSync(path.join(data, name), { recursive: true, force: true, maxRetries: 3 });
+      fs.rmSync(adopting);
+    }
+    if (oldNames().length) {
+      write(path.join(oldData, 'update-failure.json'), { tag, error: '새 버전을 설치하지 못해 쓰던 버전을 그대로 두었어요. 다시 설치할 수 있어요.' });
+    }
+  }
   const backup = path.join(data, 'rollback');
   const program = path.join(backup, 'program');
   const marker = path.join(backup, 'pending.json');
@@ -28,7 +71,7 @@ function recovery(app, data, tag) {
   }
   function removeBackup() {
     if (fs.existsSync(backup) && !fs.lstatSync(backup).isSymbolicLink() &&
-        fs.existsSync(path.join(backup, 'jasoseol-snapshot'))) {
+        fs.existsSync(path.join(backup, 'jasoseorap-snapshot'))) {
       fs.rmSync(backup, { recursive: true, force: true, maxRetries: 3 });
     }
   }
@@ -38,7 +81,7 @@ function recovery(app, data, tag) {
     removeBackup();
     fs.mkdirSync(data, { recursive: true });
     fs.mkdirSync(backup);
-    fs.writeFileSync(path.join(backup, 'jasoseol-snapshot'), '');
+    fs.writeFileSync(path.join(backup, 'jasoseorap-snapshot'), '');
     fs.mkdirSync(program);
     copy(app, program);
     fs.copyFileSync(__filename, path.join(backup, 'recover.js'));
@@ -81,11 +124,11 @@ function recovery(app, data, tag) {
     fs.rmSync(failure, { force: true });
     removeBackup();
   }
-  return { save, verify, restore, finish };
+  return { save, adopt, verify, restore, finish, abandon };
 }
 
 async function probe(app, data, tag) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseol-verify-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorap-verify-'));
   let child;
   try {
     const source = path.join(data, 'data', 'projects');
@@ -102,8 +145,8 @@ async function probe(app, data, tag) {
     await new Promise(resolve => test.close(resolve));
     child = spawn(path.join(app, 'runtime', 'node.exe'), [path.join(app, 'server.js')], {
       cwd: app, windowsHide: true, stdio: 'ignore',
-      env: { ...process.env, PORT: String(port), LOCALAPPDATA: dir, JASOSEOL_DATA: dir,
-        JASOSEOL_LOCAL: dir, JASOSEOL_CONFIG: path.join(dir, 'config.json') },
+      env: { ...process.env, PORT: String(port), LOCALAPPDATA: dir, JASOSEORAP_DATA: dir,
+        JASOSEORAP_LOCAL: dir, JASOSEORAP_CONFIG: path.join(dir, 'config.json') },
     });
     let failed = false;
     child.on('error', () => { failed = true; });
@@ -118,7 +161,7 @@ async function probe(app, data, tag) {
       await sleep(200);
       const ping = await get('/api/ping').catch(() => null);
       if (!ping) continue;
-      if (ping.app !== 'Jasoseol' || 'v' + ping.version !== tag) throw new Error('실행 버전을 확인하지 못했어요.');
+      if (ping.app !== 'Jasoseorap' || 'v' + ping.version !== tag) throw new Error('실행 버전을 확인하지 못했어요.');
       const list = await get('/api/projects');
       if (!Array.isArray(list) || (await get('/api/info')).broken?.length) throw new Error('지원서 사본을 읽지 못했어요.');
       if ((await get('/changes.json'))[0]?.version !== ping.version) throw new Error('업데이트 안내 버전이 다릅니다.');
@@ -135,10 +178,10 @@ async function probe(app, data, tag) {
   }
 }
 
-module.exports = { recovery };
+module.exports = { recovery, ADOPTING };
 if (require.main === module) {
-  const [, , mode, app, data, tag] = process.argv;
-  const store = recovery(app, data, tag);
+  const [, , mode, app, data, tag, oldData] = process.argv;
+  const store = recovery(app, data, tag, oldData);
   Promise.resolve().then(() => mode === 'resume' ? store.restore(true) : store[mode]())
     .catch(e => { console.error(e.message); process.exitCode = 1; });
 }

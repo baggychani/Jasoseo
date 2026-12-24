@@ -4,6 +4,7 @@
 // 앱의 '새로워진 점'과 같은 public/changes.json을 쓴다.
 const fs = require('node:fs');
 const path = require('node:path');
+const { assetName } = require('../setup-update');
 const PUBLIC = path.join(__dirname, '..', 'public');
 
 function appVersion() {
@@ -25,7 +26,7 @@ ${entry.items.map(i => `- ${i.title} · ${i.text}`).join('\n')}
 
 ## 설치와 업데이트
 
-64비트 Windows 10·11용입니다. [최신 설치 파일](https://github.com/baggychani/Jasoseo/releases/latest/download/Jasoseol-Setup.exe)을 받아 실행하세요. 쓰던 버전 위에 설치해도 글과 설정은 그대로 남습니다.
+64비트 Windows 10·11용입니다. [설치 파일](https://github.com/baggychani/Jasoseo/releases/download/v${version}/${assetName(version)})을 받아 실행하세요. 쓰던 버전 위에 설치해도 글과 설정은 그대로 남습니다.
 
 이미 쓰고 있다면 자소서랍을 열고 ‘지금 업데이트’를 눌러도 됩니다. 설치 파일에 Windows 코드 서명 인증서가 없어 첫 실행 시 보안 안내가 표시될 수 있습니다.
 `;

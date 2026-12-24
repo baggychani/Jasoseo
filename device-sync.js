@@ -32,7 +32,7 @@ function syncCandidates() {
   add('dropbox', 'Dropbox', path.join(home, 'Dropbox'));
   return out.map(c => {
     const target = storage.targetPath(c.path);
-    return { ...c, target, has: [storage.MARKER, storage.LOCK].some(name => fs.existsSync(path.join(target, name))) };
+    return { ...c, target, has: [...storage.MARKERS, ...storage.LOCKS].some(name => fs.existsSync(path.join(target, name))) };
   });
 }
 
@@ -63,7 +63,7 @@ async function pruneBackups(dir, label, log = () => {}, now = Date.now()) {
 }
 
 function createDeviceSync({ machineId, connected, currentDir, localDir, backupsDir, commitDir, log }) {
-  const machine = { id: machineId, name: process.env.JASOSEOL_NAME || os.hostname() };
+  const machine = { id: machineId, name: process.env.JASOSEORAP_NAME || os.hostname() };
   const { readLock, writeLock, requireOwner, claim } = createDeviceLock(machine);
   const session = {
     on: connected, held: false, myHash: null, fresh: false, lastActive: 0, other: null, state: 'idle', reason: null,
@@ -144,7 +144,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   // 첨부를 쓴 흔적이 있거나 이 컴퓨터 사본보다 지원서가 적으면 덜 받은 것으로 본다.
   async function expectsFiles(root) {
     const lock = readLock(root);
-    if (fs.existsSync(path.join(root, storage.MARKER)) || fs.existsSync(path.join(root, 'specs.json')) ||
+    if (fs.existsSync(storage.markerFile(root)) || fs.existsSync(path.join(root, 'specs.json')) ||
         lock?.filesHash || lock?.filesDigest) return true;
     const names = async dir => { try { return await fsp.readdir(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
     if ((await names(path.join(localDir, 'files'))).length) return true;
@@ -307,7 +307,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
       try {
         check();
         if (lock.before) writeLock(lock.before, target);
-        else fs.unlinkSync(path.join(target, storage.LOCK));
+        else fs.unlinkSync(storage.lockFile(target));
       } catch (e) { log('sync: 이전 잠금 복구 생략', e.message); }
       throw err;
     } finally { clearInterval(pulse); }

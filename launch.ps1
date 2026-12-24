@@ -11,7 +11,7 @@ function Test-Up {
   try {
     $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 1 -Uri ($url + 'api/ping') -ErrorAction Stop
     $ping = $r.Content | ConvertFrom-Json -ErrorAction Stop
-    return $r.StatusCode -eq 200 -and $ping.ok -eq $true -and $ping.app -eq 'Jasoseol'
+    return $r.StatusCode -eq 200 -and $ping.ok -eq $true -and $ping.app -eq 'Jasoseorap'
   } catch { return $false }
 }
 
@@ -47,28 +47,28 @@ if (-not (Test-Up)) {
 
 . (Join-Path $root 'window-icon.ps1')
 
-function Open-JasoseolWindow($browser) {
+function Open-JasoseorapWindow($browser) {
   # 첫 창에 제목이 나타날 때까지 연속 클릭으로 들어온 실행 요청을 하나로 묶는다.
   $created = $false
-  $gate = [Threading.Mutex]::new($false, "Local\JasoseolLaunch-$port", [ref]$created)
+  $gate = [Threading.Mutex]::new($false, "Local\JasoseorapLaunch-$port", [ref]$created)
   try {
     if (-not $created) { return }
     $old = @()
-    $handle = Find-JasoseolWindow
-    while ($NewWindow -and $handle -ne [IntPtr]::Zero) { $old += $handle; $handle = Find-JasoseolWindow $old }
+    $handle = Find-JasoseorapWindow
+    while ($NewWindow -and $handle -ne [IntPtr]::Zero) { $old += $handle; $handle = Find-JasoseorapWindow $old }
     if ($handle -ne [IntPtr]::Zero) {
       if ([Jaso.AppWindow]::IsIconic($handle)) { [void][Jaso.AppWindow]::ShowWindowAsync($handle, 9) } # SW_RESTORE
       [void][Jaso.AppWindow]::SetForegroundWindow($handle)
-      Set-JasoseolIcon $handle
+      Set-JasoseorapIcon $handle
       return
     }
     Start-Process -FilePath $browser -ArgumentList @("--app=$url", '--window-size=1360,920')
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
       Start-Sleep -Milliseconds 150
-      $handle = Find-JasoseolWindow $old
+      $handle = Find-JasoseorapWindow $old
     } while ($handle -eq [IntPtr]::Zero -and $timer.Elapsed.TotalSeconds -lt 15)
-    if ($handle -ne [IntPtr]::Zero) { Set-JasoseolIcon $handle }
+    if ($handle -ne [IntPtr]::Zero) { Set-JasoseorapIcon $handle }
   } finally {
     $gate.Dispose()
   }
@@ -83,5 +83,5 @@ $browser = @(
   "$x86\Microsoft\Edge\Application\msedge.exe"
   "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
 ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-if ($browser) { Open-JasoseolWindow $browser }
+if ($browser) { Open-JasoseorapWindow $browser }
 else { Start-Process -FilePath $url }

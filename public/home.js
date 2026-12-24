@@ -111,7 +111,7 @@ const { renderHome, renderNav, HomeUndo } = (() => {
     const order = ['sleep', 'pencil', 'plane'];
     previewScene = normal;
     try {
-      const key = 'jasoseol:kongi-preview';
+      const key = 'jasoseorap:kongi-preview';
       if (performance.getEntriesByType('navigation')[0]?.type === 'reload') {
         const previous = sessionStorage.getItem(key) || normal;
         previewScene = order[(order.indexOf(previous) + 1) % order.length];

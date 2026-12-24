@@ -54,7 +54,7 @@ test('같은 요청으로 모든 창이 저장한 뒤에만 즉시 설치하고 
 });
 
 test('업데이트 도중 중단되거나 검사 실패 시 이전 버전과 데이터를 보존한다', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseol-restore-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jasoseorap-restore-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const data = path.join(dir, 'home'), app = path.join(dir, 'app');
   fs.mkdirSync(data); fs.mkdirSync(app);

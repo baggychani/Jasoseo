@@ -537,11 +537,11 @@ function syncHeadH() {
   const y = Math.round(body.getBoundingClientRect().top);
   if (y > 20 && y < 240) {
     document.documentElement.style.setProperty('--head-h', y + 'px');
-    try { localStorage.setItem('jasoseol:headH', y); } catch {}
+    try { localStorage.setItem('jasoseorap:headH', y); } catch {}
   }
 }
 try { // 첫 화면이 지원서가 아니어도 지난번 높이로 시작
-  const y = Number(localStorage.getItem('jasoseol:headH'));
+  const y = Number(localStorage.getItem('jasoseorap:headH'));
   if (y > 20 && y < 240) document.documentElement.style.setProperty('--head-h', y + 'px');
 } catch {}
 function watchHeadH() {

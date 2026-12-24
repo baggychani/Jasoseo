@@ -174,7 +174,7 @@ const SpecFiles = (() => {
 
   // 휴지통과 증빙 파일에 같은 읽기 전용 뷰어를 사용한다.
   function viewerBody(url, name) {
-    return /\.pdf$/i.test(name) ? `<jasoseol-pdf data-src="${esc(url)}" data-name="${esc(name)}"></jasoseol-pdf>`
+    return /\.pdf$/i.test(name) ? `<jasoseorap-pdf data-src="${esc(url)}" data-name="${esc(name)}"></jasoseorap-pdf>`
       : IMG_EXT.test(name) ? `<div class="fm-media"><img src="${url}" alt="${esc(name)}"></div>`
       : /\.(mp3|m4a)$/i.test(name) ? `<div class="fm-media"><audio src="${url}" controls></audio></div>`
       : /\.mp4$/i.test(name) ? `<div class="fm-media"><video src="${url}" controls></video></div>`

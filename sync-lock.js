@@ -46,7 +46,7 @@ const sameLock = (a, b) => !!a && !!b && ['id', 'at', 'held', 'hash'].every(k =>
 
 function createDeviceLock(machine) {
   function readLock(dir) {
-    const file = path.join(dir, storage.LOCK);
+    const file = storage.lockFile(dir);
     try {
       if (!fs.lstatSync(file).isFile()) throw new Error();
       const lk = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -59,7 +59,7 @@ function createDeviceLock(machine) {
   }
 
   function writeLock(o, dir, initial = false) {
-    const file = path.join(dir, storage.LOCK);
+    const file = storage.lockFile(dir);
     const json = JSON.stringify({ id: machine.id, name: machine.name, at: Date.now(), ...o });
     if (initial) return fs.writeFileSync(file, json, { flag: 'wx' });
     const tmp = file + '.' + newId() + '.tmp';

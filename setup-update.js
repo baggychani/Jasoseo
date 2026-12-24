@@ -12,7 +12,7 @@ const { pipeline } = require('node:stream/promises');
 
 const API = 'https://api.github.com/repos/baggychani/Jasoseo/releases/tags/';
 const DOWNLOAD = 'https://github.com/baggychani/Jasoseo/releases/download/';
-const ASSET = 'Jasoseol-Setup.exe';
+const assetName = tag => `Jasoseorap-Setup-${tag.replace(/^v/, '')}.exe`;
 const MAX_BYTES = 300 * 1024 * 1024;
 
 // installed.json은 설치 파일을 만들 때만 넣는다. 저장소에서 바로 실행하면 없다.
@@ -45,12 +45,12 @@ function runSetup(file) {
   // detached: 설치 파일이 이 서버를 끈 뒤에도 끝까지 실행된다.
   return spawn(file, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE=1'], {
     cwd: path.dirname(file), detached: true, stdio: 'ignore', windowsHide: true,
-    env: { ...process.env, JASOSEOL_UPDATE_DELAY: '1' },
+    env: { ...process.env, JASOSEORAP_UPDATE_DELAY: '1' },
   });
 }
 
-function manifest(tag, size, digest) {
-  return Buffer.from(['baggychani/Jasoseo', 'windows-x64', tag, ASSET, size, digest].join('\n'));
+function manifest(tag, size, digest, name = assetName(tag)) {
+  return Buffer.from(['baggychani/Jasoseo', 'windows-x64', tag, name, size, digest].join('\n'));
 }
 
 function setupStore({ version, dir, request = fetch, run = runSetup, publicKey = require('./release-key') }) {
@@ -59,25 +59,26 @@ function setupStore({ version, dir, request = fetch, run = runSetup, publicKey =
       await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
       return null;
     }
+    const name = assetName(tag);
     const response = await request(API + encodeURIComponent(tag), {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Jasoseol-updater' },
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Jasoseorap-updater' },
       redirect: 'error', signal: AbortSignal.timeout(12000),
     });
     if (!response.ok) throw new Error('GitHub HTTP ' + response.status);
     const { assets, body: notes, tag_name, prerelease, draft } = await response.json();
-    const asset = assets?.find(a => a.name === ASSET);
+    const asset = assets?.find(a => a.name === name);
     const digest = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest || '')?.[1];
     if (tag_name !== tag || draft !== false || prerelease !== false || !digest ||
         !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > MAX_BYTES ||
-        asset.browser_download_url !== DOWNLOAD + tag + '/' + ASSET) {
+        asset.browser_download_url !== DOWNLOAD + tag + '/' + name) {
       throw new Error('릴리스에 확인할 수 있는 설치 파일이 없습니다.');
     }
-    const signature = /<!-- jasoseol-ed25519:([A-Za-z0-9+/=]+) -->/.exec(notes)?.[1];
+    const signature = /<!-- jasoseorap-ed25519:([A-Za-z0-9+/=]+) -->/.exec(notes)?.[1];
     if (!signature || !crypto.verify(null, manifest(tag, asset.size, digest), publicKey, Buffer.from(signature, 'base64'))) {
       throw new Error('설치 파일의 배포자 서명을 확인하지 못했어요.');
     }
     const summary = (notes.match(/^- .+$/gm) || []).slice(0, 3).join('\n').replaceAll('**', '').slice(0, 360);
-    const file = path.join(dir, `${tag}-${ASSET}`);
+    const file = path.join(dir, name);
     if (await sha256(file).catch(() => '') === digest) return { tag, file, digest, summary };
 
     await fsp.rm(dir, { recursive: true, force: true });
@@ -110,4 +111,4 @@ function setupStore({ version, dir, request = fetch, run = runSetup, publicKey =
   return { prepare, apply };
 }
 
-module.exports = { readInstall, isNewer, setupStore, manifest, sha256 };
+module.exports = { readInstall, isNewer, setupStore, assetName, manifest, sha256 };
