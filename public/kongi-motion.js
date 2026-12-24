@@ -6,10 +6,12 @@ const pulse = t => ease(t * 3.5) * ease((1 - t) * 4);
 const between = (min, max) => min + Math.random() * (max - min);
 
 // 시간은 밀리초, exitDelay는 해제 동작 중 원래 자세로 돌아가기 전에 기다릴 비율이다.
+// special은 가끔 하는 큰 동작의 간격이다. 없으면 10~25초를 쓴다.
 export const timings = {
   pencil: { duration: 2190, reactionDuration: 900, exitDuration: 1450, exitDelay: 0.51, clickDuration: 1580 },
   sleep: { duration: 2430, reactionDuration: 2650, exitDuration: 500, exitDelay: 0, clickDuration: 1760 },
   plane: { duration: 1890, reactionDuration: 1640, exitDuration: 880, exitDelay: 0.32, clickDuration: 1690 },
+  mirror: { duration: 3500, reactionDuration: 1250, exitDuration: 760, exitDelay: 0.3, clickDuration: 2100, special: [4200, 7600] },
 };
 
 export const still = {
@@ -75,13 +77,17 @@ export class KongiMotion {
     if (phase === 'idle' || phase === 'hold') {
       this.#scheduleBlink(now);
       this.#habitAt = now + between(1800, 3400);
-      this.#specialAt = now + between(10000, 25000);
+      this.#scheduleSpecial(now);
     }
     if (phase === 'hold') {
       this.#checks = 0;
       this.#nextRight = 3;
       this.#scheduleCheck(now);
     }
+  }
+
+  #scheduleSpecial(now) {
+    this.#specialAt = now + between(...(timings[this.#name].special ?? [10000, 25000]));
   }
 
   #scheduleBlink(now) {
@@ -167,7 +173,7 @@ export class KongiMotion {
       const t = (now - this.#specialAt) / 2050;
       pose.special = pulse(t);
       if (t >= 1) {
-        this.#specialAt = now + between(10000, 25000);
+        this.#scheduleSpecial(now);
         this.#habitAt = now + between(2000, 4000);
       }
     } else if (now >= this.#habitAt) {
@@ -236,7 +242,7 @@ export class KongiMotion {
         pose.reaction = 1;
         pose.hoverWeight = mix(from.hoverWeight, 1, blend);
         pose.check += from.check * (1 - blend);
-        const tracking = this.#name === 'plane' && Math.abs(this.#x - pose.dx) + Math.abs(this.#y - pose.dy) > 0.03;
+        const tracking = (this.#name === 'plane' || this.#name === 'mirror') && Math.abs(this.#x - pose.dx) + Math.abs(this.#y - pose.dy) > 0.03;
         this.fast ||= blend < 1 || tracking;
       }
     }

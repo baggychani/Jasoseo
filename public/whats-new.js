@@ -27,7 +27,7 @@ const WhatsNew = (() => {
     const old = list.filter(c => !fresh.includes(c));
     openModal(`
       <div class="wn-top">
-        <button class="wn-kongi" type="button" data-act="play-kongi" aria-label="콩이와 놀기"><jaso-kongi scene="plane" aria-hidden="true"></jaso-kongi></button>
+        <button class="wn-kongi" type="button" data-act="play-kongi" aria-label="콩이와 놀기"><jaso-kongi scene="mirror" aria-hidden="true"></jaso-kongi></button>
         <h3>자소서랍이 새로워졌어요</h3>
       </div>
       ${fresh.map(section).join('')}
