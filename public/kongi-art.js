@@ -760,6 +760,140 @@ function glide(motion) {
   }
 }
 
+// 거울은 오른쪽이 조금 가까운 전신 거울이다. u는 좌우 -1~1, y는 바닥 기준 좌표다.
+const mirrorX = 64;
+function mirrorArch(half, top, bottom, shift = 0) {
+  const P = (x, y) => [mirrorX + shift + x, y * (1 + 0.0011 * x) - 0.055 * x];
+  const spring = top + half * 0.98;
+  return [
+    ...points(12, t => P(-half, mix(bottom, spring, t))),
+    ...points(26, t => P(-half * cos(PI * t), spring - half * 0.98 * sin(PI * t))).slice(1),
+    ...points(12, t => P(half, mix(spring, bottom, t))).slice(1),
+  ];
+}
+const mirrorBack = mirrorArch(43, -87, 67, 6),
+  mirrorFrame = mirrorArch(43, -86, 68),
+  mirrorGlass = mirrorArch(33.5, -76, 58);
+function mirror(gleam, reflect) {
+  shade(mirrorX + 4, 69, 58, 6, 0.3);
+  edge([mirrorX + 34, -20], [mirrorX + 50, 66], 4.6, deep, 7);
+  edge([mirrorX + 34, -20], [mirrorX + 50, 66], 2.4, '#e59b38', 7);
+  brush.fill(ctx, mirrorBack, ramp([20, 0], [114, 0], ['#d98531', '#a9552c']));
+  contour([...mirrorBack, mirrorBack[0]], 2, deep, 211, 0.3);
+  brush.fill(ctx, mirrorFrame, ramp([24, -80], [108, 60], ['#ffe794', '#ffcf4b', '#f0a52f']));
+  brush.tooth(ctx, mirrorFrame, [20, -90], [110, -90], [20, 72], 0.86);
+  hatch(mirrorFrame, [16, -90], [118, -96], [16, 74], 34, 517, '#a34f23', 0.85, 0.36, 1.2);
+
+  brush.fill(ctx, mirrorGlass, ramp([36, -72], [92, 58], ['#f4f8ff', '#d5e2fb', '#b3c6ef']));
+  ctx.save();
+  brush.path(ctx, mirrorGlass, true);
+  ctx.clip();
+  // 비친 바닥과 콩이. 그 위에 유리의 푸른 기와 빛줄기를 얹는다.
+  brush.fill(ctx, [[20, 45], [110, 39], [110, 72], [20, 72]], '#8fa5d8', 0.42);
+  reflect();
+  brush.fill(ctx, mirrorGlass, '#a9c1f5', 0.13);
+  const streak = (x, w, alpha) => brush.fill(ctx, [[x + 34, -90], [x + 34 + w, -90], [x + w - 34, 70], [x - 34, 70]], '#ffffff', alpha);
+  streak(39, 9, 0.3);
+  streak(53, 3.5, 0.26);
+  if (gleam > 0 && gleam < 1) {
+    streak(mix(-26, 134, gleam), 17, 0.6);
+    streak(mix(-26, 134, gleam) + 23, 5, 0.48);
+  }
+  ctx.restore();
+  brush.tooth(ctx, mirrorGlass, [24, -80], [106, -80], [24, 62], 0.2);
+  contour([...mirrorGlass, mirrorGlass[0]], 1.7, '#7b3c22', 233, 0.25, 0.92);
+  contour([...mirrorFrame, mirrorFrame[0]], 2.3, deep, 219, 0.4);
+  brush.gesture(ctx, mirrorArch(38.5, -81, 60).slice(3, 24), 2.1, '#fffbe2', 88, 0.42, 0.9);
+}
+const wrap = a => Math.atan2(sin(a), cos(a));
+const curl = series([-112, 60], [-100, 70], [-86, 58], [-93, 50], [-101, 43], [-107, 59], [-88, 62], [-76, 64], [-66, 58], [-58, 50]);
+function preen({ intro: t, reaction: u, hoverWeight: h, tap: v, dx, dy, breath, blink, idle, habit, special, check, time }) {
+  // 거울 뒤에서 두 번 폴짝여 나오고, 달라진 제 모습에 놀란 뒤 한 바퀴 돌아 윙크한다.
+  const out = 0.46 * fade(t, 0.05, 0.19) + 0.54 * fade(t, 0.21, 0.35);
+  const seen = fade(t, 0.31, 0.43);
+  const lookIn = fade(t, 0.36, 0.44) - fade(t, 0.52, 0.58);
+  const wow = fade(t, 0.4, 0.45) - fade(t, 0.52, 0.58);
+  const squat = wave(t, 0.52, 0.61) + wave(v, 0.02, 0.17);
+  const turn = fade(t, 0.575, 0.76) + fade(v, 0.13, 0.52);
+  const jump = wave(t, 0.58, 0.75) + wave(v, 0.14, 0.5);
+  const land = wave(t, 0.74, 0.84) + wave(v, 0.49, 0.63);
+  // 들킨 순간 흠칫 돌아보고, 그대로 보고 있으면 가끔 거울을 곁눈질한다.
+  const flinch = h * wave(u, 0.02, 0.3);
+  const facing = h * fade(u, 0.05, 0.3) * (1 - fade(check, 0.05, 0.8));
+  const charm = fade(special, 0.25, 0.75);
+  const wink = Math.max(charm, fade(t, 0.8, 0.85) - fade(t, 0.95, 1), fade(v, 0.62, 0.69) - fade(v, 0.88, 0.98));
+  const shine = Math.max(charm, wave(t, 0.76, 1), wave(v, 0.55, 0.98));
+  const sway = idle * sin(time * 1.7);
+  const closer = Math.max(lookIn, 0.7 * special);
+
+  const bodyX = mix(66, -44, out) + 10 * closer - 5 * flinch + 1.6 * sway + 3 * habit;
+  const hops = wave(t, 0.05, 0.19) + wave(t, 0.21, 0.35);
+  const squash =
+    1 + 0.022 * breath + 0.07 * hops - 0.12 * wave(t, 0.17, 0.24) - 0.12 * wave(t, 0.33, 0.41) - 0.15 * squat + 0.08 * jump - 0.13 * land - 0.06 * flinch;
+  const r = mix(39, 47, out);
+  const lift = 13 * hops + 22 * jump + 5 * flinch;
+  const base = 0.56 + 0.05 * sway - 0.3 * habit + 0.06 * special;
+  const look = mix(base, dx * 0.5 - 0.06, facing);
+  const pose = {
+    nod: mix(0.02 + 0.09 * closer - 0.13 * habit - 0.1 * charm, dy * 0.32, facing) - 0.1 * jump,
+    lean: 0.03 + 0.15 * closer + 0.09 * hops - 0.1 * flinch + 0.12 * habit + 0.025 * sway - 0.11 * wink - 0.05 * facing,
+    bend: 0.1 * breath - 0.4 * hops + 0.5 * land - 0.55 * jump + 0.4 * flinch + 0.3 * habit + 0.16 * (idle + h) * sin(2.4 * time - 0.6),
+    squish: squash,
+    blink: Math.max(blink, wink, wave(t, 0.455, 0.5) ** 2, h * wave(u, 0.62, 0.86) ** 0.6, jump ** 3),
+    peek: wink,
+    alarm: Math.max(wow, 0.8 * flinch),
+  };
+  const body = () => {
+    shade(bodyX, 69, 54 - 0.7 * lift, 7, (0.29 - 0.006 * lift) * fade(out, 0.1, 0.8));
+    const grow = fade(t, 0.24, 0.4);
+    if (grow > 0) {
+      const tail = curl.map(([x, y], i) => {
+        const k = i / (curl.length - 1);
+        return [mix(-58, x, grow) + (bodyX + 44) * k, y - lift * k ** 2 + (idle + h) * (1 - k) * 3 * sin(time * 2.4 + i * 0.05)];
+      });
+      brush.gesture(ctx, tail, 2.55, pencilLine(dark), 83, 0.75);
+    }
+    drawKongi(bodyX, 67 - 5 * (1 - out) - r * squash - lift, r, { ...pose, look: wrap(look - TAU * turn) });
+  };
+
+  const behind = t < 0.3;
+  if (behind) body();
+  // 유리에 스치는 빛은 평소 5초에 한 번, 반짝이는 순간에는 바로 지나간다.
+  const passing = t < 1 ? step(t, 0.76, 0.97) : v > 0 ? step(v, 0.56, 0.9) : idle * step((time / 5.2) % 1, 0.62, 0.86);
+  mirror(passing, () => {
+    if (seen <= 0) return;
+    const size = 32;
+    ctx.save();
+    ctx.translate(mirrorX + 1 - 74 * (1 - seen) - 0.75 * (bodyX + 44), 0);
+    ctx.scale(-1, 1);
+    shade(0, 54, 34, 5, 0.32);
+    // 콩이가 이쪽을 보면 거울 속 콩이는 고개를 돌린 것처럼 보인다.
+    brush.drawKongi(ctx, 0, 53 - size * squash - lift * 0.66, size, { ...pose, look: wrap(0.88 - 0.9 * look + TAU * turn) }, false);
+    ctx.restore();
+  });
+  if (!behind) body();
+
+  // 큰 별은 숨 쉬듯, 작은 별은 엇갈려 켜졌다 꺼진다.
+  const on = fade(t, 0.76, 0.9) * (1 - 0.75 * facing);
+  const twinkle = (period, offset) => cap(0.44 + 0.56 * cos(TAU * (time / period + offset)));
+  const blue = dark ? '#a9c0ff' : '#829aff';
+  const pop = 1 + 0.55 * shine;
+  const star = (x, y, size, a, col) => size > 1.2 && spark(x, y, size, a, col); // 점처럼 보일 만큼 작으면 그리지 않는다.
+  star(-83, -48 - 2 * shine, on * pop * (5 + 5 * twinkle(2.6, 0)), 0.12 * sin(time * 1.3) - 0.1);
+  star(-105, 0, on * pop * 5.4 * twinkle(2.1, 0.42), 0.14, blue);
+  star(-6, -72, on * pop * 6.4 * twinkle(3.1, 0.62), 0.1, blue);
+  star(10, -47, on * pop * 4.6 * twinkle(2.3, 0.15), -0.12);
+  star(111, -79, on * pop * (3 + 5 * twinkle(2.9, 0.3)), 0.08);
+  star(87, -45, on * pop * 5.2 * twinkle(2.7, 0.8), -0.08, '#fff7cf');
+  if (shine > 0.05) {
+    for (const [a, l] of [[-2.5, 11], [-1.72, 12], [-1.36, 9]]) {
+      const near = 63 + 5 * shine;
+      const at = d => [bodyX + d * cos(a), 20 + d * sin(a)];
+      edge(at(near), at(near + l * shine), 2.5, dark ? '#ffda7c' : '#e59a22', 61, shine);
+    }
+  }
+}
+
 // 프레임마다 같은 크기의 캔버스 안에서 장면별 여백을 맞춘다.
 export const scenes = {
   pencil: {
@@ -782,6 +916,13 @@ export const scenes = {
     x: 0,
     y: -8,
     width: 266,
+  },
+  mirror: {
+    name: 'mirror',
+    draw: preen,
+    x: 4,
+    y: -10,
+    width: 238,
   },
 };
 

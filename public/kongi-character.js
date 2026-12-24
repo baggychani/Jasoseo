@@ -253,7 +253,8 @@ export function createKongiArt() {
     tooth(ctx, shape, [-63 + 8 * sin(ay), -61], [64, -64 + 9 * sin(ax)], [-63, 65], 0.88);
     gesture(ctx, series([-48, -32], [-42, -43], [-30, -52], [-15, -53]), 1.85, '#d5dcef', 77, 0.83, 0.8);
     gesture(ctx, series([-50, -26], [-48, -33], [-34, -42], [-29, -43]), 1.23, '#d8e2ff', 721, 0.57, 0.76);
-    drawFace(ctx, look, nod, pose);
+    // 한 바퀴 돌 때 뒤통수에는 얼굴이 보이지 않는다.
+    if (cos(look) > 0) drawFace(ctx, look, nod, pose);
     ctx.restore();
     return hitTransform;
   }

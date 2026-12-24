@@ -51,8 +51,20 @@ test('깨어 있을 때 4초 안에 눈을 깜빡이고 시선과 자세도 바�
   }
 });
 
-test('세 장면 모두 포인터가 남으면 클릭 후 호버를 유지하고 나가면 해제한다', async () => {
-  for (const scene of ['sleep', 'pencil', 'plane']) {
+test('거울 앞에서는 8초 안에 윙크하고, 들키면 이쪽을 보다가 거울을 다시 훔쳐본다', async () => {
+  const { m, times, play, point } = await setup('mirror');
+  assert.ok(play(10000).some(p => p.special > 0.95));
+  point(true, 0.5);
+  play(times.reactionDuration);
+  assert.equal(m.phase, 'hold');
+  assert.ok(play(4000).some(p => p.check > 0.95));
+  point(false);
+  play(times.exitDuration);
+  assert.equal(m.phase, 'idle');
+});
+
+test('모든 장면에서 포인터가 남으면 클릭 후 호버를 유지하고 나가면 해제한다', async () => {
+  for (const scene of ['sleep', 'pencil', 'plane', 'mirror']) {
     const { m, times, play, point, click } = await setup(scene);
     point(true);
     assert.equal(m.phase, 'hover');
