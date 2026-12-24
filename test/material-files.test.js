@@ -23,9 +23,78 @@ test('소재에 넣은 파일은 삭제와 복구를 따라가고, 영구 삭제
   assert.equal(await (await fetch(src)).text(), '그림');
   const { version } = await api('GET', '/materials/state');
   await api('PUT', '/materials', { base: version, list: [] });
-  await api('POST', '/trash/empty', {});
+  await api('POST', '/trash/empty', { version: (await api('GET', '/trash')).version });
   assert.equal((await fetch(src)).status, 404);
   assert.equal(fs.existsSync(path.join(dataDir, 'files', 'mat_m1')), false);
+});
+
+test('소재 글보다 휴지통 사진이 늦게 도착해도 만료·비우기·개별 삭제에서 복구한다', async t => {
+  const { api, dataDir } = await startServer(t);
+  const trash = path.join(dataDir, 'trash', 'files');
+  const original = path.join(dataDir, 'files', 'mat_m1');
+  const key = name => 'mat_m1-2000-01-01T00-00-00-000Z-' + name;
+  const names = ['expire.png', 'empty.png', 'purge.png', 'batch.png'];
+  const notes = names.map(name => '[[사진: ' + name + '|60%]]').join('\n');
+  await api('PUT', '/materials', { base: '', list: [{ id: 'm1', notes }] });
+  fs.mkdirSync(trash, { recursive: true });
+  fs.writeFileSync(path.join(trash, key('unused.png')), 'used before');
+  for (const name of names) {
+    const action = name.split('.')[0];
+    const item = { kind: 'file', key: key(name) };
+    const src = path.join(trash, key(name));
+    fs.writeFileSync(src, name);
+    if (action === 'expire') assert.equal((await api('POST', '/trash/expire', {})).removed, 1);
+    if (action === 'empty') {
+      const r = await api('POST', '/trash/empty', { version: (await api('GET', '/trash')).version });
+      assert.equal(r.removed, 0);
+      assert.equal(r.recovered, 1);
+    }
+    if (action === 'purge') assert.equal((await api('POST', '/trash/purge', item)).recovered, true);
+    if (action === 'batch') assert.equal((await api('POST', '/trash/purge-batch', { items: [item] })).recovered, 1);
+    assert.equal(fs.readFileSync(path.join(original, name), 'utf8'), name);
+    assert.equal(fs.existsSync(src), false);
+  }
+  assert.deepEqual(fs.readdirSync(trash), []);
+});
+
+test('소재 파일 복구가 실패하거나 소재 목록이 사라지면 휴지통 원본을 보관한다', async t => {
+  const { api, dataDir } = await startServer(t);
+  const original = path.join(dataDir, 'files', 'mat_m1', 'a.png');
+  const trash = path.join(dataDir, 'trash', 'files');
+  const item = { kind: 'file', key: 'mat_m1-2000-01-01T00-00-00-000Z-a.png' };
+  await api('PUT', '/materials', { base: '', list: [{ id: 'm1', notes: '[[사진: a.png]]' }] });
+  fs.mkdirSync(trash, { recursive: true });
+  fs.mkdirSync(original, { recursive: true });
+  fs.writeFileSync(path.join(trash, item.key), 'original');
+  const { version, list } = await api('GET', '/materials/state');
+  const saved = await api('PUT', '/materials', { base: version, list });
+  assert.equal(saved.materialRecoveryPending, true);
+  assert.equal(saved.version, (await api('GET', '/materials/state')).version);
+  await assert.rejects(api('POST', '/trash/expire', {}), { status: 409 });
+  await assert.rejects(api('POST', '/trash/purge', item), { status: 409 });
+  const out = await api('POST', '/trash/empty', { version: (await api('GET', '/trash')).version });
+  assert.equal(out.failed.length, 1);
+  assert.equal(out.removed, 0);
+  fs.rmdirSync(original);
+  fs.renameSync(path.join(dataDir, 'materials.json'), path.join(dataDir, 'delayed.json'));
+  await assert.rejects(api('POST', '/trash/expire', {}), { status: 409 });
+  assert.equal(fs.readFileSync(path.join(trash, item.key), 'utf8'), 'original');
+  fs.renameSync(path.join(dataDir, 'delayed.json'), path.join(dataDir, 'materials.json'));
+  await api('POST', '/trash/expire', {});
+  assert.equal(fs.readFileSync(original, 'utf8'), 'original');
+});
+
+test('삭제한 소재를 아직 되살릴 수 있으면 늦게 도착한 첨부도 함께 돌아온다', async t => {
+  const { api, dataDir } = await startServer(t);
+  const saved = await api('PUT', '/materials', { base: '', list: [{ id: 'm-2', notes: '[[파일: doc.pdf]]' }] });
+  await api('PUT', '/materials', { base: saved.version, list: [] });
+  const dir = path.join(dataDir, 'trash', 'files');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'mat_m-2-2000-01-01T00-00-00-000Z-doc.pdf'), 'pdf');
+  assert.equal((await api('POST', '/trash/expire', {})).removed, 0);
+  const { materials } = await api('GET', '/trash');
+  await api('POST', '/trash/restore', { kind: 'material', key: materials[0].key });
+  assert.equal(fs.readFileSync(path.join(dataDir, 'files', 'mat_m-2', 'doc.pdf'), 'utf8'), 'pdf');
 });
 
 test('글 사이의 사진은 평문 한 줄로 남고 문장 가운데에 넣으면 앞뒤를 나눈다', () => {

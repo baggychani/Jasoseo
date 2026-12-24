@@ -60,6 +60,69 @@ test('설치에 실패하면 복사본만 지우고 옛 프로그램에 이유�
   assert.equal(JSON.parse(read(path.join(oldData, 'update-failure.json'))).tag, 'v1.5.0');
 });
 
+test('1.4.1의 빈 설치 중단 표시가 있으면 복사 중이던 자료를 따로 보관하고 최신 글을 가져온다', t => {
+  const { data, oldData, store } = fixture(t);
+  put(path.join(data, ADOPTING));
+  put(path.join(data, 'data', 'projects', 'a.json'), '중단 당시 복사본');
+  put(path.join(oldData, 'data', 'projects', 'a.json'), '중단 후 고친 글');
+  put(path.join(data, 'data-backups', '기존.json'), '직접 만든 백업');
+  store.adopt();
+  const backups = path.join(data, 'data-backups');
+  const kept = fs.readdirSync(backups).find(name => name.startsWith('before-retry-'));
+  assert.equal(read(path.join(backups, kept, 'data', 'projects', 'a.json')), '중단 당시 복사본');
+  assert.equal(read(path.join(backups, '기존.json')), '직접 만든 백업');
+  assert.equal(read(path.join(data, 'data', 'projects', 'a.json')), '중단 후 고친 글');
+});
+
+test('백업을 합칠 때 기존 파일을 보존하고 설치를 취소하면 이번에 복사한 파일만 뺀다', t => {
+  const { app, data, oldData, store } = fixture(t);
+  const backup = name => path.join(data, 'data-backups', name);
+  put(backup('내 백업.json'), '원래 있던 백업');
+  put(backup('날짜/기록.json'), '새 폴더 기록');
+  put(path.join(data, 'chatgpt.json'), '{}');
+  put(path.join(oldData, 'data-backups', '날짜', '기록.json'), '옛 폴더 기록');
+  put(path.join(oldData, 'data-backups', '날짜', '복사.json'), '옮길 백업');
+  store.adopt();
+  assert.equal(read(backup('내 백업.json')), '원래 있던 백업');
+  assert.equal(read(backup('날짜/기록.json')), '새 폴더 기록');
+  assert.equal(read(backup('날짜/복사.json')), '옮길 백업');
+  assert.equal(read(path.join(oldData, 'data-backups', '날짜', '기록.json')), '옛 폴더 기록');
+  put(backup('날짜/외부 추가.json'), '설치 중 추가');
+  put(path.join(oldData, '내 파일.txt'), '나중에 생긴 옛 파일');
+  put(path.join(data, '내 파일.txt'), '설치가 만들지 않은 폴더의 파일');
+  // 실제 설치기에서 abandon은 별도 프로세스에서 실행된다.
+  recovery(app, data, 'v1.5.0', oldData).abandon();
+  assert.equal(read(backup('내 백업.json')), '원래 있던 백업');
+  assert.equal(read(backup('날짜/기록.json')), '새 폴더 기록');
+  assert.equal(read(backup('날짜/외부 추가.json')), '설치 중 추가');
+  assert.equal(read(path.join(data, '내 파일.txt')), '설치가 만들지 않은 폴더의 파일');
+  assert.equal(read(path.join(data, 'chatgpt.json')), '{}');
+  assert.equal(fs.existsSync(backup('날짜/복사.json')), false);
+  assert.equal(fs.existsSync(path.join(data, ADOPTING)), false);
+});
+
+test('자료 이전 도중 실패해도 새 폴더의 로그인과 백업을 보존하고 다시 설치할 수 있다', t => {
+  const { data, oldData, store } = fixture(t);
+  put(path.join(data, 'chatgpt.json'), '{"token":"기존"}');
+  put(path.join(data, 'data-backups', '중요.json'), '내 백업');
+  put(path.join(oldData, 'data-backups', '복사.json'), '추가 백업');
+  const rename = fs.renameSync;
+  const fault = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === path.join(data, 'data-backups', '복사.json')) throw new Error('복사 실패');
+    rename(from, to);
+  });
+  assert.throws(() => store.adopt(), /복사 실패/);
+  fault.mock.restore();
+  assert.deepEqual(fs.readdirSync(data).sort(), ['chatgpt.json', 'data-backups']);
+  assert.equal(read(path.join(data, 'data-backups', '중요.json')), '내 백업');
+  store.adopt();
+  assert.equal(read(path.join(data, 'chatgpt.json')), '{"token":"기존"}');
+  assert.equal(read(path.join(data, 'data-backups', '복사.json')), '추가 백업');
+  put(path.join(data, 'data-backups', '복사.json'), '설치 도중 별도로 고친 백업');
+  store.abandon();
+  assert.equal(read(path.join(data, 'data-backups', '복사.json')), '설치 도중 별도로 고친 백업');
+});
+
 test('새 프로그램이 켜지면 옛 폴더를 없애고 옛 자료는 백업으로 남긴다', async t => {
   const { app, data, oldApp, oldData, store } = fixture(t);
   store.adopt();

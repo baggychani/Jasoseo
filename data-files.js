@@ -97,4 +97,12 @@ function httpError(status, message) {
   return e;
 }
 
-module.exports = { createDailyBackup, readJSON, writeJSONAtomic, replaceFile, HELD, today, logTime, stamp, ID_RE, safeId, newId, httpError };
+// 첨부는 사용자가 정한 확장자를 그대로 보존한다. 앱의 업로드 임시본은 점으로 시작한다.
+function ignoreDataFile(key) {
+  const name = path.posix.basename(key);
+  if (/^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name)) return true;
+  if (/^(?:trash\/)?files\//.test(key)) return /^\.upload-.*\.tmp$/i.test(name);
+  return /\.tmp$/i.test(name);
+}
+
+module.exports = { createDailyBackup, readJSON, writeJSONAtomic, replaceFile, HELD, today, logTime, stamp, ID_RE, safeId, newId, httpError, ignoreDataFile };

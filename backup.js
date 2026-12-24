@@ -8,6 +8,7 @@ const os = require('node:os');
 const { randomUUID } = require('node:crypto');
 const { crc32 } = require('node:zlib');
 const { pipeline } = require('node:stream/promises');
+const { ignoreDataFile } = require('./data-files');
 
 const ROOTS = new Set(['projects', 'history', 'backups', 'files', 'trash', 'materials.json', 'specs.json', 'settings.json']);
 const RESTORE = Buffer.from([
@@ -38,7 +39,8 @@ async function inventory(root) {
     const names = new Set();
     for (const name of (await fsp.readdir(dir)).sort()) {
       if (!rel && !ROOTS.has(name)) continue;
-      if (/\.tmp$/i.test(name) || /^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name)) continue;
+      const next = rel ? rel + '/' + name : name;
+      if (ignoreDataFile(next)) continue;
       const key = name.normalize('NFC').toUpperCase();
       if (names.has(key) || /[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(name)
           || /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³]) *(?:\.|$)/.test(key)) {
@@ -50,7 +52,6 @@ async function inventory(root) {
       if (!stat.isDirectory() && (!stat.isFile() || stat.nlink > 1)) {
         throw new Error('백업할 수 없는 링크 또는 특수 파일입니다. ' + name);
       }
-      const next = rel ? rel + '/' + name : name;
       entries.push({ name: 'data/' + next + (stat.isDirectory() ? '/' : ''), file, stat });
       if (entries.length + 2 >= 0xffff) throw tooLarge();
       if (stat.isDirectory()) await walk(next);

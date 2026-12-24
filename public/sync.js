@@ -283,7 +283,8 @@ function renderWall(info) {
   } else if (info.state === 'waiting') {
     body = `<h2>데이터를 받는 중이에요</h2>
       <p>${info.reason === 'files' ? '첨부 파일 폴더가 아직 내려오지 않았어요.'
-        : `${info.other?.name ? `<b>${esc(info.other.name)}</b>에서` : '다른 컴퓨터에서'} 고친 내용이 아직 다 내려오지 않았어요.`}</p>
+        : info.other?.name ? `<b>${esc(info.other.name)}</b>에서 고친 내용이 아직 다 내려오지 않았어요.`
+        : '지난번에 저장한 글이나 첨부파일이 아직 다 내려오지 않았어요. 이 컴퓨터의 사본은 그대로 보관하고 있어요.'}</p>
       <div class="sy-live"><i></i>동기화 기다리는 중</div>
       ${waitedLong ? '<div class="sy-acts"><button class="btn ghost" data-take>기다리지 않고 열기</button></div>' : ''}`;
   } else if (info.state === 'missing') {

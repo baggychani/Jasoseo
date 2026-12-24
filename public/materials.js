@@ -104,6 +104,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
           <h1>소재 창고</h1>
           <button class="btn primary small add-btn" data-act="new-material">${PLUS_I}추가</button>
         </div>
+        ${listRecoveryButton('materials')}
         <input id="mat-search" type="search" placeholder="제목, 내용, 태그 검색" value="${esc(S.matFilter.q)}">
         <div class="chips tag-row"></div>
         <div id="mat-cards"></div>
@@ -443,7 +444,10 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
       markMatDirty();
       await saveList('materials');
       if (S.matDirty || S.conflict) {
-        if (!S.materials.some(x => x.id === m.id)) S.materials.splice(index, 0, m);
+        if (!S.materials.some(x => x.id === m.id)) {
+          S.materials.splice(index, 0, m);
+          markMatDirty();
+        }
         throw new Error('소재 삭제를 저장하지 못했습니다.');
       }
       if (S.route.mid === m.id) location.hash = '#/materials';

@@ -94,6 +94,9 @@ async function api(method, url, body) {
     if (pending) toast('원본은 저장됐지만 일일 백업을 다시 시도하고 있습니다.', 'error');
   }
   const data = await r.json();
+  if (url.startsWith('/materials') && data?.materialRecoveryPending) {
+    toast('소재는 저장됐지만 파일을 복구하지 못했습니다. 휴지통에서 다시 확인해 주세요.', 'error');
+  }
   if (url.startsWith('/trash') && data?.dataDir === S.dataDir && data.purgedProjects?.length) {
     aiPurgeChats(data.purgedProjects);
   }
@@ -175,6 +178,7 @@ const S = {
   searchQuery: '',
   fileCount: {}, // 지원서 id → 넣어 둔 파일 수 (파일 탭 숫자)
   dataDir: '',
+  listFolderId: '',
   prefs: Object.assign({ font: 'sans', size: 17, lastQ: {}, tab: 'memo', theme: 'light', layout: {}, navHidden: true, sideHidden: true }, store.get('prefs', {})),
 };
 
@@ -971,6 +975,16 @@ window.addEventListener('hashchange', e => {
   route();
 });
 
+// 한 창에서 자료 폴더를 전환하는 사이 다른 창의 동시 조회에 서로 다른 폴더가 섞이지 않게 한다.
+function sameListFolder(state) {
+  return (state.dataDir === undefined || state.dataDir === S.dataDir) &&
+    (state.folderId === undefined || (state.folderId || '') === S.listFolderId);
+}
+
+function listRecoveryButton(kind) {
+  return typeof EditorSave === 'undefined' ? '' : EditorSave.listRecoveryButton?.(kind) || '';
+}
+
 // ---------- 시작 ----------
 async function init() {
   watchUpdates();
@@ -982,6 +996,13 @@ async function init() {
       return;
     }
     S.serverRevision = info.revision;
+    // 다른 창에서 연동 상태를 갱신해도 이 창의 저장·복구 대상은 다시 열 때까지 유지한다.
+    S.dataDir = info.dataDir;
+    S.listFolderId = info.sync?.folderId || '';
+    if (![mats, specs].every(sameListFolder)) {
+      $('#main').innerHTML = '<div class="page"><h1>자료 폴더가 바뀌었습니다</h1><p>새로고침하면 변경된 폴더에서 다시 엽니다.</p></div>';
+      return;
+    }
     S.specs = specs.list;
     S.specVersion = specs.version;
     SpecFiles.setCounts(specs.files, specs.fileVersions);
@@ -990,7 +1011,6 @@ async function init() {
     S.materials = mats.list;
     S.matVersion = mats.version;
     await EditorSave.recoverListDrafts();
-    S.dataDir = info.dataDir;
     LibraryDrafts.adoptOldFolder();
     aiPurgeChats(info.purgedProjects || []);
     LibraryDrafts.load();

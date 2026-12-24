@@ -222,6 +222,8 @@ const { renderHome, renderNav, HomeUndo } = (() => {
           <button class="btn primary" data-act="new-project">+ 새 지원서</button>
         </div>
       </header>
+      ${listRecoveryButton('materials')}
+      ${listRecoveryButton('specs')}
       ${S.broken?.length ? `
       <div class="banner warn">
         <span>읽을 수 없는 지원서 파일이 있어 목록에서 뺐습니다: <code>${S.broken.map(esc).join(', ')}</code><br>

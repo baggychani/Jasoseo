@@ -44,9 +44,15 @@ const matchesOldHash = async (dir, hash) =>
 // 잠금은 쓸 때마다 시각이 바뀌므로, 모두 같으면 새 표시가 아니라 이미 본 표시다.
 const sameLock = (a, b) => !!a && !!b && ['id', 'at', 'held', 'hash'].every(k => a[k] === b[k]);
 
-function createDeviceLock(machine) {
+function createDeviceLock(machine, expectedFolder = () => null) {
+  function readMetadata(dir) {
+    const current = storage.metadata(dir);
+    const expected = expectedFolder(dir);
+    if (expected && (!current.lockFile || (expected.id && current.marker?.id !== expected.id))) throw storage.conflict();
+    return current;
+  }
   function readLock(dir) {
-    const { lockFile: file } = storage.metadata(dir);
+    const { lockFile: file } = readMetadata(dir);
     if (!file) return null;
     try {
       const lk = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -58,7 +64,7 @@ function createDeviceLock(machine) {
   }
 
   function writeLock(o, dir, initial = false) {
-    const start = storage.metadata(dir);
+    const start = readMetadata(dir);
     const file = start.lockFile || path.join(dir, storage.LOCK);
     const json = JSON.stringify({ id: machine.id, name: machine.name, at: Date.now(), ...o });
     if (initial || !start.lockFile) return storage.createMetadata(file, json);
@@ -68,7 +74,7 @@ function createDeviceLock(machine) {
       fs.writeFileSync(tmp, json, { flag: 'wx' });
       // 드라이브가 사용 표시를 올리는 중이면 잠깐 바꿀 수 없다. 이 함수는 도중에 다른 요청이 끼어들면 안 돼 멈춰서 기다린다.
       for (let i = 0; ; i++) {
-        const now = storage.metadata(dir);
+        const now = readMetadata(dir);
         if (now.lockFile !== file || now.marker?.id !== start.marker?.id ||
             !fs.readFileSync(file).equals(previous)) throw storage.conflict();
         try { fs.renameSync(tmp, file); break; }
@@ -89,30 +95,35 @@ function createDeviceLock(machine) {
   // force는 사용자가 가림막에서 직접 인수한 경우에만 허용한다.
   // known은 이 컴퓨터가 마지막으로 넘겨받은 다른 기기의 표시와, 그 뒤 직접 내려놓을 때의 지문이다.
   async function claim(dir, force = false, known = null) {
-    const start = storage.metadata(dir);
+    const start = readMetadata(dir);
     const before = readLock(dir);
+    if (start.marker && !before) throw storage.conflict();
     const other = before && before.id !== machine.id ? before : null;
     if (!force && other?.held && Date.now() - other.at < LOCK_STALE) return { state: 'busy', other };
     const cur = await fingerprint(dir);
     let filesDigest;
-    if (!force && other && !other.held) {
+    // 같은 컴퓨터를 다시 켜도 Drive가 첨부와 글을 일부만 내려받았을 수 있다.
+    const interrupted = !other && before?.held && known?.pendingRelease;
+    if (!force && before && (!before.held || interrupted)) {
       // 이미 넘겨받은 옛 표시를 드라이브가 되돌려 놓을 수 있다. 데이터가 이 컴퓨터가 마지막에 남긴 그대로일 때만 받아들인다.
-      const replayed = sameLock(other, known?.lock) && !!known.hash && cur === known.hash;
-      if (!replayed && other.hash && cur !== other.hash && !await matchesOldHash(dir, other.hash)) return { state: 'waiting', other };
+      const replayed = known?.hash && (sameLock(other, known.lock) || (!other && before.at < known.releasedAt));
+      const expected = interrupted || (replayed ? known : before);
+      if (expected.hash && cur !== expected.hash && !await matchesOldHash(dir, expected.hash)) return { state: 'waiting', other };
       // 첨부 기능이 없던 버전의 폴더에는 files가 없다. 첨부 지문이 남아 있으면 아직 덜 받은 것이다.
       const actual = fs.existsSync(path.join(dir, 'files')) ? await storage.attachmentHashes(dir) : {};
-      filesDigest = actual.filesDigest;
-      if (replayed ? known.filesDigest !== filesDigest : (other.filesHash && other.filesHash !== actual.filesHash) ||
-          (other.filesDigest && other.filesDigest !== filesDigest)) return { state: 'waiting', other };
+      filesDigest = actual.allFilesDigest || actual.filesDigest;
+      if ((expected.filesHash && expected.filesHash !== actual.filesHash) ||
+          (expected.filesDigest && expected.filesDigest !== actual.filesDigest) ||
+          (expected.allFilesDigest && expected.allFilesDigest !== actual.allFilesDigest)) return { state: 'waiting', other };
     }
-    const end = storage.metadata(dir);
+    const end = readMetadata(dir);
     if (start.lockFile !== end.lockFile || start.markerFile !== end.markerFile ||
         start.marker?.id !== end.marker?.id) throw storage.conflict();
     const latest = readLock(dir);
     if (JSON.stringify(before) !== JSON.stringify(latest)) return { state: 'busy', other: latest };
     writeLock({ held: true }, dir, !before);
     requireOwner(dir);
-    return { cur, other, before, filesDigest };
+    return { cur, other, before, filesDigest, folderId: start.marker?.id };
   }
 
   return { readLock, writeLock, requireOwner, claim };

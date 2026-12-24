@@ -186,9 +186,10 @@ const LibraryDrafts = (() => {
     const index = S[type].findIndex(x => x.id === id), stored = S[type][index];
     delete item.draft;
     S[type][index] = item;
-    remove(id);
     // 저장 요청이 오가는 사이에 더 쓴 글은 평소의 자동 저장이 이어받는다.
-    if (JSON.stringify(stored) !== JSON.stringify(item)) markListDirty(type);
+    if (JSON.stringify(stored) !== JSON.stringify(item) && markListDirty(type) === false) {
+      entries.delete(id); // 목록 임시본을 쓰지 못하면 원래 글의 브라우저 사본을 남긴다.
+    } else remove(id);
     if (link) attach(id, link);
     renderNav();
     materialSaved(item);

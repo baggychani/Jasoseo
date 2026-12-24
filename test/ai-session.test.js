@@ -4,9 +4,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절은 문항별로 유지한다', async () => {
-  const storage = new Map(), pending = [], events = {};
-  storage.del = key => storage.delete(key);
+async function chatWindow(storage = new Map(), locks) {
+  const pending = [], events = {};
+  const store = {
+    get: key => structuredClone(storage.get(key)),
+    set: (key, value) => storage.set(key, structuredClone(value)),
+    del: key => storage.delete(key),
+  };
   const ta = { style: {}, classList: { contains: () => true } };
   const send = { dataset: { ai: 'send' }, setAttribute() {}, closest: () => send };
   const selection = { querySelector: () => ({}) };
@@ -21,9 +25,10 @@ test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절�
   let p, q;
   const page = vm.createContext({
     ACTIONS: {}, deleteButton: () => '',
-    Event, window: { addEventListener() {}, dispatchEvent() {} }, document: { addEventListener(k, fn) { events[k] = fn; } },
+    Event, window: { addEventListener(k, fn) { events[k] = fn; }, dispatchEvent() {} }, document: { addEventListener(k, fn) { events[k] = fn; } },
     $: s => nodes[s.replace(/^#tab-body /, '')], esc: String, curProject: () => p, curQuestion: () => q,
-    S: { prefs: {}, dataDir: 'demo' }, store: storage, fetch: async () => ({ ok: false }), AbortController,
+    S: { prefs: {}, dataDir: 'demo' }, store, fetch: async () => ({ ok: false }), AbortController,
+    crypto: require('node:crypto'), navigator: { locks },
     requestAnimationFrame: () => 1, cancelAnimationFrame() {},
   });
   vm.runInContext(fs.readFileSync(require.resolve('../public/ai.js'), 'utf8'), page);
@@ -37,7 +42,11 @@ test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절�
     page.renderAiTab(body);
   }
   function type(value) { ta.value = value; events.input({ target: ta }); }
+  return { open, type, storage, page, a, b, ta, ed, selection, events, send, log, pending, instructions };
+}
 
+test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절은 문항별로 유지한다', async () => {
+  const { open, type, storage, page, a, b, ta, ed, selection, events, send, log, pending, instructions } = await chatWindow();
   open(a);
   type('첫 질문');
   page.aiReadSel(Object.assign(ed, { selectionStart: 0, selectionEnd: 2 }));
@@ -93,9 +102,18 @@ test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절�
   assert.doesNotMatch(payload, /비공개|다른 답변|다른 질문/);
   pending[2].done();
   await narrow;
-  session.scope = 'prompt';
+  page.aiReadSel(Object.assign(ed, { selectionStart: 0, selectionEnd: 2 }));
+  assert.equal(selection.hidden, false);
+  await events.change({ target: { dataset: { aiChange: 'scope' }, value: 'prompt' } });
+  assert.equal(selection.hidden, true);
+  page.aiReadSel(ed);
+  assert.equal(selection.hidden, true);
+  assert.equal(session.selections.size, 0);
+  // 오래된 선택이 남아 있어도 실제 요청과 저장한 대화에서 제외한다.
+  session.selections.set('1', { start: 0, end: 2, text: 'B1' });
   const only = page.aiSend('그냥 질문');
   assert.doesNotMatch(JSON.stringify(pending[3].request), /B1|지금 문항|보던 문항|비공개/);
+  assert.equal(storage.get('ai-chat:demo:B').at(-1).sel, undefined);
   page.S.dataDir = 'copy';
   assert.equal(page.aiSession(b).msgs.length, 0);
   storage.set('ai-chat:copy:B', [{ role: 'user', text: '별도 폴더' }]);
@@ -107,6 +125,47 @@ test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절�
   assert.equal(storage.has('ai-chat:demo:B'), false);
   assert.ok(storage.has('ai-chat:demo:A'));
   assert.ok(storage.has('ai-chat:copy:B'));
+});
+
+test('두 창의 답이 거꾸로 도착해도 각 질문 뒤에 남고 삭제 뒤 늦은 응답은 대화를 되살리지 않는다', async () => {
+  const key = 'ai-chat:demo:A';
+  const storage = new Map([[key, [{ role: 'user', text: '이전 질문' }]]]);
+  let queue = Promise.resolve();
+  const settled = () => new Promise(resolve => setImmediate(resolve));
+  const locks = { request(name, run) { assert.equal(name, key); return queue = queue.then(run); } };
+  const a = await chatWindow(storage, locks), b = await chatWindow(storage, locks);
+  a.open(a.a);
+  b.open(b.a);
+  const first = a.page.aiSend('첫 질문'), second = b.page.aiSend('둘째 질문');
+  await settled();
+  b.pending[0].write('둘째 답');
+  b.pending[0].done();
+  await second;
+  a.pending[0].write('첫 답');
+  a.pending[0].done();
+  await first;
+  assert.deepEqual(storage.get(key).map(m => m.text), ['이전 질문', '첫 질문', '첫 답', '둘째 질문', '둘째 답']);
+  b.type('쓰는 중');
+  b.events.storage({ key, newValue: JSON.stringify(storage.get(key)) });
+  assert.match(b.log.innerHTML, /첫 답/);
+  assert.equal(b.ta.value, '쓰는 중');
+
+  // storage 이벤트가 늦어지는 경우도 저장소의 최신 상태를 다시 확인해야 한다.
+  const late = a.page.aiSend('지울 질문');
+  await settled();
+  await b.page.ACTIONS['delete-chat']();
+  assert.equal(storage.has(key), false);
+  const fresh = b.page.aiSend('새 질문');
+  await settled();
+  assert.doesNotMatch(JSON.stringify(b.pending[1].request), /지울 질문|첫 질문/);
+  a.pending[1].write('늦은 답');
+  a.pending[1].done();
+  await late;
+  b.pending[1].write('새 답');
+  b.pending[1].done();
+  await fresh;
+  assert.deepEqual(storage.get(key).map(m => m.text), ['새 질문', '새 답']);
+  assert.doesNotMatch(a.log.innerHTML, /늦은 답|지울 질문/);
 });
 
 test('제목 없는 소재는 첫 줄로 부르고, 사진과 파일 표시는 ChatGPT에 보내지 않는다', () => {

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { ignoreDataFile } = require('./data-files');
 
 const FOLDER = '자소서데이터';
 const MARKER = 'jasoseorab.storage.json';
@@ -17,6 +18,20 @@ const LISTS = ['materials.json', 'specs.json'];
 const ROOT_FILES = [...LISTS, 'settings.json'];
 const fail = message => Object.assign(new Error(message), { status: 409 });
 const conflict = () => Object.assign(fail('기기 사용 표시나 폴더 식별 정보가 겹치거나 올바르지 않습니다. 동기화가 끝난 후 다시 확인해 주세요.'), { syncConflict: true });
+const metadataNames = [...MARKERS, ...LOCKS];
+
+// Drive의 " (1)"이나 동기화 서비스가 붙인 기기 이름도 별개의 사용 표시일 수 있다.
+function checkCopies(dir) {
+  let names;
+  try { names = fs.readdirSync(dir); }
+  catch (e) { if (e.code === 'ENOENT') return; throw e; }
+  for (const name of names) {
+    if (metadataNames.includes(name)) continue;
+    const lower = name.toLowerCase();
+    if (LOCKS.some(lock => lower.startsWith(lock.slice(0, -5))) &&
+        (lower.endsWith('.lock') || lower.endsWith('.json') && lower.includes('storage'))) throw conflict();
+  }
+}
 
 // 동기화가 덜 끝났을 때 두 이름이 함께 보일 수 있다. 어느 쪽에도 임의로 우선권을 주지 않는다.
 function singleFile(dir, names) {
@@ -40,6 +55,7 @@ function parseMarker(bytes) {
 }
 
 function metadata(dir) {
+  checkCopies(dir);
   const markerFile = singleFile(dir, MARKERS);
   const lockFile = singleFile(dir, LOCKS);
   const bytes = markerFile && fs.readFileSync(markerFile);
@@ -109,6 +125,7 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
   const info = await stat(root);
   if (!info && allowMissing) return { root, summary, entries: [], revision: 'missing' };
   if (!info?.isDirectory()) throw fail('데이터 폴더를 확인할 수 없습니다.');
+  checkCopies(root);
   let marker, hasLock = false;
   const entries = [];
   async function walk(rel) {
@@ -119,7 +136,7 @@ async function inspect(root, { allowMissing = false, destination = false } = {})
       const file = path.join(dir, name);
       const s = await fsp.lstat(file);
       if (!s.isDirectory() && !s.isFile()) throw fail(`연결된 경로나 특수 파일이 있어 복사를 중단했습니다. ${key}`);
-      if (s.isFile() && (/^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name) || name.endsWith('.tmp'))) continue;
+      if (s.isFile() && ignoreDataFile(key)) continue;
       if (!rel && LOCKS.includes(name)) {
         if (hasLock || !s.isFile()) throw conflict();
         hasLock = true;
@@ -203,27 +220,31 @@ async function attachmentHashes(root) {
       const s = await fsp.lstat(path.join(root, key));
       if (s.isDirectory()) await walk(key);
       else if (!s.isFile()) throw fail('첨부 폴더에 특수 파일이 있습니다.');
-      else if (!name.endsWith('.tmp') && !/^(desktop\.ini|thumbs\.db|\.DS_Store)$/i.test(name)) {
+      else if (!ignoreDataFile(key)) {
         entries.push([key, s.size, await digestFile(path.join(root, key), s)]);
       }
     }
   }
   await walk('files');
+  // 1.4.1은 소문자 .tmp를 무시한다. 기존 두 필드는 그 형식을 유지한다.
+  const legacy = entries.filter(([key]) => !key.endsWith('.tmp'));
   return {
-    filesHash: hash(JSON.stringify(entries.map(([name, size]) => [name, size]))),
-    filesDigest: hash(JSON.stringify(entries)),
+    filesHash: hash(JSON.stringify(legacy.map(([name, size]) => [name, size]))),
+    filesDigest: hash(JSON.stringify(legacy)),
+    ...(legacy.length === entries.length ? {} : { allFilesDigest: hash(JSON.stringify(entries)) }),
   };
 }
 
 async function attachmentHash(root) {
-  return (await attachmentHashes(root)).filesDigest;
+  const files = await attachmentHashes(root);
+  return files.allFilesDigest || files.filesDigest;
 }
 
 async function mark(root) {
   if (singleFile(root, MARKERS)) throw conflict();
-  createMetadata(path.join(root, MARKER), JSON.stringify({
-    app: 'Jasoseorab', version: 1, id: crypto.randomUUID(),
-  }));
+  const bytes = Buffer.from(JSON.stringify({ app: 'Jasoseorab', version: 1, id: crypto.randomUUID() }));
+  createMetadata(path.join(root, MARKER), bytes);
+  return bytes;
 }
 
 async function verify(source) {
@@ -327,6 +348,6 @@ async function publish(source, target, checkOwner, commit) {
 }
 
 module.exports = {
-  LOCK, MARKER, LOCKS, MARKERS, lockFile, markerFile, metadata, createMetadata, conflict,
+  LOCK, MARKER, LOCKS, MARKERS, lockFile, markerFile, metadata, checkCopies, createMetadata, conflict,
   targetPath, resolveTarget, inspect, attachmentHashes, attachmentHash, mark, copySnapshot, mirror, publish, hash,
 };

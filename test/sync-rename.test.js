@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { createDeviceSync } = require('../device-sync');
 const { createDeviceLock, fingerprint } = require('../sync-lock');
 const storage = require('../sync-storage');
@@ -47,6 +48,154 @@ function fixture(t) {
   const open = () => sync.withData(true, async () => 'ok');
   return { sync, open, drive, localDir, backupsDir, file, put, get, checkData };
 }
+
+function restart(t, s) {
+  s.sync.dispose();
+  const sync = createDeviceSync({ machineId: 'me', connected: true, currentDir: () => s.drive,
+    localDir: s.localDir, backupsDir: s.backupsDir, commitDir() {}, log() {} });
+  t.after(() => sync.dispose());
+  return { sync, open: () => sync.withData(true, async () => 'ok') };
+}
+
+test('같은 기기에서 글이나 첨부가 일부만 내려오면 마지막 정상 사본과 사용 표시를 보존한다', async t => {
+  const s = fixture(t);
+  s.put('projects/second.json', { id: 'second', questions: [] });
+  await s.open();
+  await s.sync.drain();
+  const lock = s.get(newLock);
+  const next = restart(t, s);
+  for (const name of ['projects/second.json', 'files/p/증빙 자료.pdf']) {
+    const bytes = fs.readFileSync(s.file(name));
+    fs.unlinkSync(s.file(name));
+    await assert.rejects(next.open(), e => e.data.sync.state === 'waiting' && e.data.sync.reason === 'changes');
+    await next.sync.drain();
+    s.checkData(s.localDir);
+    assert.deepEqual(fs.readFileSync(path.join(s.localDir, name)), bytes);
+    assert.deepEqual(s.get(newLock), lock);
+    fs.writeFileSync(s.file(name), bytes);
+  }
+  assert.equal(await next.open(), 'ok');
+  await next.sync.write(() => fs.unlinkSync(s.file('projects/second.json')));
+  await next.sync.drain();
+  assert.equal(await next.open(), 'ok');
+  assert.ok(!fs.existsSync(path.join(s.localDir, 'projects/second.json')));
+});
+
+test('연결했던 폴더의 잠금이나 고유 번호가 사라지면 강제로도 새로 만들지 않는다', async t => {
+  const s = fixture(t);
+  await s.open();
+  await s.sync.drain();
+  const next = restart(t, s);
+  for (const name of [newLock, newMarker]) {
+    const saved = s.get(name);
+    fs.unlinkSync(s.file(name));
+    await assert.rejects(next.open(), e => e.data.sync.state === 'conflict');
+    await assert.rejects(next.sync.takeover(), { status: 409 });
+    assert.ok(!fs.existsSync(s.file(name)));
+    s.put(name, saved);
+  }
+  assert.equal(await next.open(), 'ok');
+  assert.equal(next.sync.info().folderId, oldId.id);
+  s.put(newMarker, { ...newId, id: 'folder-b' });
+  await assert.rejects(next.sync.write(() => assert.fail()), { status: 409 });
+  await assert.rejects(next.open(), e => e.data.sync.state === 'conflict');
+  s.put(newMarker, newId);
+  assert.equal(await next.open(), 'ok');
+  s.checkData(s.localDir);
+});
+
+test('관리 파일의 충돌 사본이 있으면 저장·인수·연결을 모두 막고 사본은 건드리지 않는다', async t => {
+  const s = fixture(t);
+  await s.open();
+  for (const copy of ['jasoseorab (1).lock', 'jasoseorab.storage (1).json', 'jasoseol-PC.lock']) {
+    s.put(copy, { id: 'other' });
+    await assert.rejects(s.sync.write(() => assert.fail()), { status: 409 });
+    await assert.rejects(s.open(), e => e.data.sync.state === 'conflict');
+    await assert.rejects(s.sync.takeover(), { status: 409 });
+    await assert.rejects(storage.inspect(s.drive), { status: 409 });
+    assert.equal(s.get(copy).id, 'other');
+    fs.unlinkSync(s.file(copy));
+    assert.equal(await s.open(), 'ok');
+  }
+});
+
+// 예외 처리와 finally를 거치지 않고 실제로 프로세스를 끝낸다.
+function interrupt(s, oldName) {
+  const code = `
+    const fs = require('node:fs'), { createDeviceSync } = require('./device-sync');
+    const [dir, localDir, backupsDir, stopAt] = process.argv.slice(1);
+    const sync = createDeviceSync({ machineId: 'me', connected: true, currentDir: () => dir,
+      localDir, backupsDir, commitDir() {}, log() {} });
+    const unlink = fs.unlinkSync;
+    fs.unlinkSync = file => { if (file === stopAt) process.exit(73); unlink(file); };
+    sync.withData(true, async () => {}).then(() => sync.drain());
+  `;
+  const result = spawnSync(process.execPath, ['-e', code, s.drive, s.localDir, s.backupsDir, s.file(oldName)],
+    { cwd: path.resolve(__dirname, '..'), windowsHide: true });
+  assert.equal(result.status, 73, result.stderr?.toString());
+}
+
+test('각 전환 단계의 강제 종료 뒤 이 기기가 만든 중복만 자동 복구한다', async t => {
+  for (const oldName of [oldMarker, oldLock]) {
+    const s = fixture(t);
+    interrupt(s, oldName);
+    assert.ok(fs.existsSync(s.file(oldName)) && fs.existsSync(s.file(oldName === oldLock ? newLock : newMarker)));
+    const next = restart(t, s);
+    assert.equal(await next.open(), 'ok');
+    await next.sync.drain();
+    assert.deepEqual(s.get(newMarker), newId);
+    assert.equal(s.get(newLock).held, false);
+    assert.ok(!fs.existsSync(s.file(oldLock)) && !fs.existsSync(s.file(oldMarker)));
+    s.checkData();
+    s.checkData(s.localDir);
+  }
+});
+
+test('전환 중단 뒤 다른 기기가 쓴 파일은 덮어쓰거나 지우지 않는다', async t => {
+  for (const oldName of [oldMarker, oldLock]) {
+    const s = fixture(t);
+    interrupt(s, oldName);
+    const other = { id: 'other', held: true, at: Date.now() };
+    s.put(oldLock, other);
+    const next = restart(t, s);
+    await assert.rejects(next.open(), e => e.data.sync.state === 'conflict');
+    assert.deepEqual(s.get(oldLock), other);
+    assert.ok(fs.existsSync(s.file(oldName === oldLock ? newLock : newMarker)));
+    s.checkData();
+  }
+});
+
+test('강제 종료 직후 Drive가 덜 내려왔으면 전환 복구 후에도 정상 사본을 유지한다', async t => {
+  const s = fixture(t);
+  interrupt(s, oldLock);
+  const pdf = s.file('files/p/증빙 자료.pdf');
+  fs.unlinkSync(pdf);
+  const next = restart(t, s);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(next.open(), e => e.data.sync.state === 'waiting');
+    await next.sync.drain();
+    s.checkData(s.localDir);
+  }
+  fs.copyFileSync(path.join(s.localDir, 'files/p/증빙 자료.pdf'), pdf);
+  assert.equal(await next.open(), 'ok');
+  await next.sync.drain();
+  s.checkData();
+});
+
+test('구버전의 첨부 지문과 호환하면서 사용자 .tmp 첨부까지 검증·복사한다', async t => {
+  const s = fixture(t);
+  const legacy = await storage.attachmentHashes(s.drive);
+  s.put(oldLock, { id: 'other', at: 1, held: false, ...legacy });
+  const tmp = s.file('files/p/서류.tmp');
+  fs.writeFileSync(tmp, '원본');
+  await s.open();
+  await s.sync.drain();
+  assert.equal(s.get(newLock).filesDigest, legacy.filesDigest);
+  assert.ok(s.get(newLock).allFilesDigest);
+  fs.writeFileSync(tmp, '변경');
+  await assert.rejects(s.open(), e => e.data.sync.state === 'waiting');
+  assert.equal(fs.readFileSync(path.join(s.localDir, 'files/p/서류.tmp'), 'utf8'), '원본');
+});
 
 test('로컬 사본 확인 후 관리 파일만 바꾸고 다음 기기가 자료와 잠금을 그대로 이어받는다', async t => {
   const s = fixture(t);

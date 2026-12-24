@@ -299,8 +299,15 @@ async function api(req, res, pathname, query) {
     if (m === 'PUT' || m === 'POST') {
       const body = await readBody(req);
       return send(res, 200, await serial(async () => {
+        if ((body?.dataDir !== undefined && body.dataDir !== root) ||
+            (body?.folderId !== undefined && body.folderId !== sync.folderId)) {
+          throw httpError(409, '자료 폴더가 바뀌어 저장을 멈췄습니다. 원래 폴더에서 변경을 복구해 주세요.');
+        }
         const saved = await lists.saveList(parts[0], body, { force });
-        if (parts[0] === 'materials') await trash.returnUsedFiles().catch(e => log('휴지통에서 파일을 돌려놓지 못함', e.message));
+        if (parts[0] === 'materials') await trash.returnUsedFiles().catch(e => {
+          saved.materialRecoveryPending = true;
+          log('휴지통에서 파일을 돌려놓지 못함', e.message);
+        });
         return saved;
       }));
     }
@@ -313,6 +320,8 @@ async function api(req, res, pathname, query) {
   }
   if ((parts[0] === 'materials' || parts[0] === 'specs') && parts[1] === 'state' && parts.length === 2 && m === 'GET') {
     const out = await lists.readListState(parts[0]);
+    out.dataDir = root;
+    out.folderId = sync.folderId;
     if (parts[0] === 'specs') {
       out.fileVersions = {};
       out.files = await attachments.specFileCounts(out.fileVersions);
@@ -342,9 +351,13 @@ async function api(req, res, pathname, query) {
       if (r === 'restore') return send(res, 200, await serial(() => trash.restoreItem(body.kind, body.key)));
       if (r === 'restore-batch') return send(res, 200, await serial(() => trash.restoreItems(body.items)));
       if (r === 'expire') { const removed = await serial(() => trash.purgeTrash()); if (removed) await cleanThumbs(); return result({ removed }); }
-      if (r === 'purge') { await serial(() => trash.purgeItem(body.kind, body.key)); await cleanThumbs(); return result({ ok: true }); }
+      if (r === 'purge') {
+        const action = await serial(() => trash.purgeItem(body.kind, body.key));
+        if (action === 'removed') await cleanThumbs();
+        return result({ ok: true, recovered: action === 'recovered' });
+      }
       if (r === 'purge-batch') { const out = await serial(() => trash.purgeItems(body.items)); if (out.removed) await cleanThumbs(); return result(out); }
-      if (r === 'empty') { const removed = await serial(() => trash.purgeTrash(true)); if (removed) await cleanThumbs(); return result({ removed }); }
+      if (r === 'empty') { const out = await serial(() => trash.emptyTrash(body.version)); if (out.removed) await cleanThumbs(); return result(out); }
       if (r === 'settings') {
         const days = Number(body.days);
         if (!Number.isInteger(days) || days < 0 || days > 3650) throw httpError(400, '보관 기간을 확인해 주세요.');

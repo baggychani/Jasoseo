@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { spawn, execFile } = require('node:child_process');
 const { openFolder } = require('./folder-window');
-const { safeId, httpError, stamp, newId } = require('./data-files');
+const { safeId, httpError, stamp, newId, ignoreDataFile } = require('./data-files');
 
 // 자격·스펙마다 넣어 둔 파일(자격증 사본 등)은 지원서 파일과 같은 곳에: files/spec_<id>/
 const SPEC_OWNER = 'spec_';
@@ -27,19 +27,31 @@ const VIEW_MIME = {
 // 그 밖의 형식(실행 파일, 매크로가 든 오피스 파일, 도움말·디스크 이미지 등)은 폴더에서 보여 주기만 한다.
 const OPEN_EXT = /\.(pdf|hwp|hwpx|doc|docx|xls|xlsx|ppt|pptx|odt|ods|odp|rtf|txt|md|csv|png|jpe?g|gif|webp|bmp|heic|tiff?|mp3|m4a|wav|aac|mp4|mov|avi|mkv|zip)$/i;
 
-function safeFileName(name) {
+function cleanName(name) {
   let n = String(name || '').normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^[\s.]+|[\s.]+$/g, '');
   if (!n) n = '파일';
-  if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(n)) n = '_' + n;
-  if (n.length > 150) { const ext = path.extname(n).slice(0, 20); n = n.slice(0, 150 - ext.length) + ext; }
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(n) || /^(desktop\.ini|thumbs\.db)$/i.test(n)) n = '_' + n;
   return n;
+}
+
+// 길이 제한은 새 이름을 정할 때만 적용한다. 구버전이 중복 번호를 뒤에 붙인 파일도 열 수 있다.
+function validStoredName(name) {
+  return !!name && name.length <= 255 && name === cleanName(name);
+}
+const cut = (s, length) => s.slice(0, length).replace(/[\uD800-\uDBFF]$/, '').replace(/[\s.]+$/, '');
+function safeFileName(name, suffix = '') {
+  const n = cleanName(name);
+  if (!suffix && n.length <= 150) return n;
+  const ext = path.extname(n);
+  const ending = n.length + suffix.length <= 150 ? ext : cut(ext, 20);
+  const base = cut(n.slice(0, n.length - ext.length), 150 - suffix.length - ending.length);
+  return cleanName((base || '파일') + suffix + ending);
 }
 
 // 같은 이름이 있으면 '이름 (2).pdf'
 function freeName(dir, name) {
-  const ext = path.extname(name), base = name.slice(0, name.length - ext.length);
-  let n = name;
-  for (let i = 2; fs.existsSync(path.join(dir, n)); i++) n = `${base} (${i})${ext}`;
+  let n = safeFileName(name);
+  for (let i = 2; fs.existsSync(path.join(dir, n)); i++) n = safeFileName(name, ' (' + i + ')');
   return n;
 }
 
@@ -80,7 +92,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, readMaterials,
 
   function fileOf(pid, name) {
     const n = String(name || '');
-    if (!n || n !== safeFileName(n)) throw httpError(400, '잘못된 파일 이름');
+    if (!validStoredName(n)) throw httpError(400, '잘못된 파일 이름');
     return path.join(filesDir(pid), n);
   }
 
@@ -93,7 +105,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, readMaterials,
     }
     const out = [];
     for (const e of ents) {
-      if (!e.isFile() || e.name.startsWith('.') || e.name.endsWith('.tmp') || /^desktop\.ini$/i.test(e.name)) continue;
+      if (!e.isFile() || e.name.startsWith('.') || ignoreDataFile('files/' + e.name)) continue;
       try {
         const st = await fsp.stat(path.join(dir, e.name));
         out.push({ name: e.name, size: st.size, t: st.mtimeMs, changed: st.ctimeMs });
@@ -129,7 +141,7 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, readMaterials,
       return await serial(async () => {
         checkDir();
         if (!(await ownerExists(pid))) throw httpError(409, '올리는 동안 원래 항목이 삭제되었습니다.');
-        const name = freeName(dir, safeFileName(rawName));
+        const name = freeName(dir, rawName);
         await fsp.rename(tmp, path.join(dir, name));
         const st = await fsp.stat(path.join(dir, name));
         log(`파일 추가: ${pid}/${name} (${st.size}B)`);
@@ -358,4 +370,4 @@ function createAttachmentStore({ getDirs, projectFile, readSpecs, readMaterials,
   };
 }
 
-module.exports = { OPEN_EXT, createAttachmentStore, SPEC_OWNER, MATERIAL_OWNER, safeFileName, freeName };
+module.exports = { OPEN_EXT, createAttachmentStore, SPEC_OWNER, MATERIAL_OWNER, safeFileName, validStoredName, freeName };

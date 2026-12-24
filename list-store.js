@@ -3,6 +3,7 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { isUtf8 } = require('node:buffer');
 const { writeJSONAtomic, replaceFile, newId, stamp, createDailyBackup, httpError } = require('./data-files');
 
 const listHash = bytes => crypto.createHash('sha1').update(bytes).digest('hex').slice(0, 16);
@@ -62,33 +63,56 @@ function createListStore({ root, dirs, daily = createDailyBackup(dirs, console.w
     if (removed.length) {
       const line = removed.map((m) => JSON.stringify({ t: Date.now(), [def.item]: m })).join('\n') + '\n';
       await fsp.mkdir(dirs.trash, { recursive: true });
-      await fsp.appendFile(TRASH_LIST(k), line, 'utf8');
+      // 이전 쓰기가 줄 중간에 끊겼어도 다음 기록이 깨진 줄에 붙지 않게 한다.
+      const prevBytes = await trashBytes(k);
+      await fsp.appendFile(TRASH_LIST(k), (prevBytes.length && prevBytes.at(-1) !== 10 ? '\n' : '') + line, 'utf8');
     }
     const written = await writeJSONAtomic(def.file, list);
     await daily.save(def.file, `${k}.json`, list);
     return { ok: true, version: listHash(written) };
   }
 
-  async function readTrashList(k) {
-    const item = listDef(k).item;
-    let raw = '';
-    try { raw = await fsp.readFile(TRASH_LIST(k), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    const out = [];
-    for (const line of raw.split('\n')) {
-      if (!line.trim()) continue;
-      try { const x = JSON.parse(line); if (x?.[item]?.id) out.push(x); } catch { /* 깨진 줄은 건너뜀 */ }
-    }
-    return out;
+  async function trashBytes(k) {
+    try { return await fsp.readFile(TRASH_LIST(k)); }
+    catch (e) { if (e.code === 'ENOENT') return Buffer.alloc(0); throw e; }
   }
 
-  async function writeTrashList(k, list) {
+  async function readTrashState(k) {
+    const item = listDef(k).item;
+    const raw = await trashBytes(k);
+    const list = [], damaged = [];
+    for (let start = 0; start < raw.length;) {
+      const end = raw.indexOf(10, start);
+      const bytes = raw.subarray(start, end < 0 ? raw.length : end + 1);
+      start += bytes.length;
+      const line = bytes.toString('utf8').trim();
+      if (!line) continue;
+      try {
+        const x = JSON.parse(line);
+        if (isUtf8(bytes) && Number.isFinite(x?.t) && typeof x?.[item]?.id === 'string' && x[item].id) {
+          list.push(x);
+          continue;
+        }
+      } catch { /* 아래에서 원본 바이트 그대로 보관한다. */ }
+      damaged.push(bytes);
+    }
+    return { list, damaged, raw };
+  }
+  const readTrashList = async k => (await readTrashState(k)).list;
+
+  async function writeTrashList(k, list, original) {
+    const { raw, damaged } = original || await readTrashState(k);
     const tmp = `${TRASH_LIST(k)}.${newId()}.tmp`;
-    await fsp.writeFile(tmp, list.map((x) => JSON.stringify(x)).join('\n') + (list.length ? '\n' : ''), 'utf8');
-    try { await replaceFile(tmp, TRASH_LIST(k)); }
+    const rows = list.map(x => JSON.stringify(x) + '\n').join('');
+    try {
+      await fsp.writeFile(tmp, Buffer.concat([Buffer.from(rows), ...damaged]));
+      if (!(await trashBytes(k)).equals(raw)) throw httpError(409, '휴지통 목록이 바뀌었습니다. 다시 확인해 주세요.');
+      await replaceFile(tmp, TRASH_LIST(k));
+    }
     catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
   }
 
-  return { readList, readListState, saveList, readTrashList, writeTrashList, trashKey };
+  return { readList, readListState, saveList, readTrashList, readTrashState, writeTrashList, trashKey };
 }
 
 module.exports = { createListStore };

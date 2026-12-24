@@ -14,47 +14,113 @@ const write = (file, value) => {
   fs.renameSync(file + '.tmp', file);
 };
 
-// 이전 설치본에서 받아 둔 설치 파일, 복구본, 미리보기는 다시 만들 수 있다.
-const SKIP = new Set(['updates', 'rollback', 'thumbs', 'update-failure.json']);
 // 옛 폴더에서 복사했지만 새 프로그램이 아직 한 번도 켜지지 않았다는 표시. 새 서버가 켜질 때 지운다(old-name.js).
 const ADOPTING = 'moving-from-old-name';
+// 이전 설치본에서 받아 둔 설치 파일, 복구본, 미리보기는 다시 만들 수 있다.
+const SKIP = new Set(['updates', 'rollback', 'thumbs', 'update-failure.json', ADOPTING, ADOPTING + '.tmp']);
+const infoOf = file => fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+// 같은 볼륨 안에서 이름만 바꿔도 유지되는 식별자. 나중에 수정하거나 교체한 파일은 되돌리지 않는다.
+const identity = s => [s.dev, s.ino, ...(s.isFile() ? [s.size, s.mtimeNs] : [])].join(':');
 
 // fs.cpSync는 Windows에서 한글 파일 이름을 만나면 멈추는 Node.js 버전이 있어 직접 복사하고 크기를 확인한다.
-function copyTree(from, to) {
-  const stat = fs.statSync(from);
+function copyTree(source, stage, name) {
+  const from = path.join(source, name), to = path.join(stage, name);
+  const stat = fs.lstatSync(from);
   if (stat.isDirectory()) {
-    fs.mkdirSync(to, { recursive: true });
-    for (const name of fs.readdirSync(from)) copyTree(path.join(from, name), path.join(to, name));
-    return;
+    fs.mkdirSync(to);
+    const children = fs.readdirSync(from).map(item => copyTree(from, to, item));
+    return { name, id: identity(infoOf(to)), children };
   }
-  fs.copyFileSync(from, to);
+  if (!stat.isFile()) throw new Error('자료 폴더에 직접 복사할 수 없는 항목이 있어요.');
+  fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
   fs.utimesSync(to, stat.atime, stat.mtime);
   if (fs.statSync(to).size !== stat.size) throw new Error('자료를 새 폴더로 모두 옮기지 못했어요.');
+  return { name, id: identity(infoOf(to)) };
+}
+
+// 이미 있는 백업 폴더에는 없는 항목만 더한다. 동명 파일은 새 폴더의 것을 유지한다.
+function placeCopies(stage, data, entries) {
+  for (const item of entries) {
+    const from = path.join(stage, item.name), to = path.join(data, item.name);
+    const current = infoOf(to);
+    if (!current || (item.emptyLogin && current.isFile() && fs.readFileSync(to, 'utf8') === '{}')) {
+      fs.renameSync(from, to);
+    } else if (current.isDirectory() && item.children) {
+      placeCopies(from, to, item.children);
+    }
+  }
+}
+
+function undoCopies(data, entries) {
+  const names = new Set(fs.readdirSync(data));
+  for (const item of entries) {
+    if (!names.has(item.name)) continue;
+    const to = path.join(data, item.name), current = infoOf(to);
+    if (current?.isDirectory() && item.children) {
+      undoCopies(to, item.children);
+      if (identity(current) === item.id && !fs.readdirSync(to).length) fs.rmdirSync(to);
+    } else if (current?.isFile() && identity(current) === item.id) {
+      if (item.emptyLogin && item.name === 'chatgpt.json') fs.writeFileSync(to, '{}');
+      else fs.unlinkSync(to);
+    }
+  }
 }
 
 // staged: 설치하기 전에 확인할 새 프로그램을 풀어 둔 폴더
 function recovery(app, data, tag, oldData, staged = app) {
   const adopting = path.join(data, ADOPTING);
   const oldNames = () => oldData && fs.existsSync(oldData) ? fs.readdirSync(oldData).filter(name => !SKIP.has(name)) : [];
+  const activeFiles = () => ['config.json', 'data'].filter(name => infoOf(path.join(data, name)));
+  function undoAdoption(retry = false) {
+    const pending = infoOf(adopting);
+    if (!pending) return;
+    if (!pending.isFile()) throw new Error('설치 중이던 복사본을 확인하지 못했어요.');
+    if (pending.size) {
+      const plan = read(adopting);
+      if (!Array.isArray(plan.entries) || !/^\.adopt-[a-zA-Z0-9]{6}$/.test(plan.stage)) throw new Error('설치 중이던 복사본을 확인하지 못했어요.');
+      undoCopies(data, plan.entries);
+      const stage = path.join(data, plan.stage), current = infoOf(stage);
+      if (current?.isDirectory() && identity(current) === plan.id) fs.rmSync(stage, { recursive: true, force: true, maxRetries: 3 });
+    } else if (!retry) return; // 1.4.1은 빈 표시만 남겨서 어떤 항목을 복사했는지 모른다.
+    // 설치가 끊긴 뒤 따로 고친 자료나 1.4.1에서 복사 중이던 자료는 재시도 전에 따로 보관한다.
+    const remaining = activeFiles();
+    if (retry && remaining.length) {
+      const backups = path.join(data, 'data-backups');
+      if (!infoOf(backups)) fs.mkdirSync(backups);
+      if (!infoOf(backups).isDirectory()) throw new Error('기존 자료를 따로 보관할 폴더를 확인해 주세요.');
+      const kept = fs.mkdtempSync(path.join(backups, 'before-retry-'));
+      for (const name of remaining) fs.renameSync(path.join(data, name), path.join(kept, name));
+    }
+    fs.unlinkSync(adopting);
+  }
   // 옛 폴더는 그대로 두고 복사한다. 설치가 도중에 실패하면 옛 프로그램이 원래 자료로 계속 켜진다.
   function adopt() {
     const names = oldNames();
-    const owned = ['config.json', 'data'].some(name => fs.existsSync(path.join(data, name)));
-    if (!names.length || (owned && !fs.existsSync(adopting))) return;
+    if (!names.length) return;
+    undoAdoption(true);
+    if (activeFiles().length) return;
     fs.mkdirSync(data, { recursive: true });
-    fs.writeFileSync(adopting, '');
-    for (const name of names) {
-      const to = path.join(data, name);
-      fs.rmSync(to, { recursive: true, force: true, maxRetries: 3 });
-      copyTree(path.join(oldData, name), to);
+    const stage = fs.mkdtempSync(path.join(data, '.adopt-'));
+    const plan = { stage: path.basename(stage), id: identity(infoOf(stage)), entries: [] };
+    try {
+      write(adopting, plan);
+      plan.entries = names.map(name => copyTree(oldData, stage, name));
+      // 개발판을 먼저 켰을 때 생긴 빈 로그인 설정만 이어받고, 실패하면 이전 값으로 돌린다.
+      const login = plan.entries.find(item => item.name === 'chatgpt.json' && !item.children);
+      const file = path.join(data, 'chatgpt.json');
+      if (login && infoOf(file)?.isFile() && fs.readFileSync(file, 'utf8') === '{}') login.emptyLogin = true;
+      write(adopting, plan);
+      placeCopies(stage, data, plan.entries);
+    } catch (e) {
+      undoAdoption();
+      throw e;
+    } finally {
+      fs.rmSync(stage, { recursive: true, force: true, maxRetries: 3 });
     }
   }
   // 새 이름의 폴더로 처음 설치하다 실패한 경우. 복사본만 지우고, 다시 켜질 옛 프로그램에 이유를 남긴다.
   function abandon() {
-    if (fs.existsSync(adopting)) {
-      for (const name of oldNames()) fs.rmSync(path.join(data, name), { recursive: true, force: true, maxRetries: 3 });
-      fs.rmSync(adopting);
-    }
+    undoAdoption();
     if (oldNames().length) {
       write(path.join(oldData, 'update-failure.json'), { tag, error: '새 버전을 설치하지 못해 쓰던 버전을 그대로 두었어요. 다시 설치할 수 있어요.' });
     }

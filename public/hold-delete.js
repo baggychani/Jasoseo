@@ -63,14 +63,14 @@ const deleteButton = (() => {
     }
   }
 
-  function stillValid({ el, route }) {
+  function stillValid({ el, route, listVersion }) {
     return el.isConnected && !el.disabled && !el.closest('[inert]') &&
-      el.getClientRects().length && !document.hidden && location.hash === route;
+      el.getClientRects().length && !document.hidden && location.hash === route && el.dataset.listVersion === listVersion;
   }
 
   function start(el, pointer, key) {
     if (!el || el.disabled || el.closest('[inert]') || active) return;
-    const hold = { el, pointer, key, start: performance.now(), route: location.hash };
+    const hold = { el, pointer, key, start: performance.now(), route: location.hash, listVersion: el.dataset.listVersion };
     active = hold;
     el.classList.add('holding');
     if (pointer != null) el.setPointerCapture(pointer);

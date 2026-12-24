@@ -29,6 +29,9 @@ test('삭제는 1.5초 연속 누를 때 한 번만 실행하고 이탈·창 전
   listeners.pointermove({ ...pointer, buttons: 1, clientX: 24, clientY: 9 }); tick(2000);
   listeners.pointerdown(pointer); listeners.blur(); tick(2000);
   listeners.keydown(key(' ')); tick(100); listeners.keydown(key('Escape')); tick(2000);
+  // 휴지통 비우기를 누르는 도중 다른 창에서 추가한 항목이 화면에 나타나도 실행하지 않는다.
+  el.dataset.listVersion = 'before';
+  listeners.pointerdown(pointer); tick(1450); el.dataset.listVersion = 'changed'; tick(100); listeners.pointerup(pointer);
   assert.equal(calls, 0);
   listeners.keydown(key('Enter')); tick(1499);
   assert.equal(calls, 0);

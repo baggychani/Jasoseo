@@ -218,14 +218,22 @@ function aiPurgeChats(ids) {
   for (const id of ids) {
     const key = aiKey(id);
     aiForget(key);
-    store.del(key);
-    store.del('ai-chat:' + id);
+    aiChangeChat(key, () => {
+      store.del(key);
+      store.del('ai-chat:' + id);
+    });
   }
 }
 window.addEventListener('storage', e => {
-  if (e.newValue === null && aiSessions.has(e.key)) {
+  const session = aiSessions.get(e.key);
+  if (!session) return;
+  const current = aiLoadChat(e.key);
+  if (!current.length) {
     aiForget(e.key);
     aiRedraw();
+  } else if (!session.busy) {
+    session.msgs = current;
+    aiDrawLog(session);
   }
 });
 
@@ -256,10 +264,16 @@ function aiUpdateBusy(session) {
   button.title = session.busy ? '멈추기' : '보내기';
   button.setAttribute('aria-label', button.title);
 }
+// 같은 지원서의 변경만 직렬화한다. 응답을 기다리는 동안에는 다른 창도 질문할 수 있다.
+function aiChangeChat(key, change) {
+  const run = () => change(aiLoadChat(key));
+  return globalThis.navigator?.locks ? navigator.locks.request(key, run) : run();
+}
 function aiSaveChat(key, msgs) {
-  const keep = msgs.filter((m) => m.role === 'user' || (m.role === 'assistant' && m.text));
-  if (keep.length) store.set(key, keep.slice(-AI_MAX_KEEP));
-  else store.del(key);
+  store.set(key, msgs);
+  if (JSON.stringify(aiLoadChat(key)) === JSON.stringify(msgs)) return true;
+  toast('이 브라우저에 대화를 저장하지 못했어요. 필요한 내용은 복사해 두세요.', 'error');
+  return false;
 }
 const aiInput = (m) => ({ role: m.role, text: m.text + (m.sel ? `\n\n(선택한 부분: ${m.sel})` : '') + (m.q ? `\n\n(보던 문항: ${m.q})` : '') });
 
@@ -381,6 +395,7 @@ function aiDrawLog(session) {
   log.scrollTop = log.scrollHeight;
 }
 function aiSelected(session, q) {
+  if (session.scope === 'prompt') return '';
   const sel = q && session.selections.get(q.id);
   if (!sel) return '';
   if (q.content.slice(sel.start, sel.end).trim().slice(0, 4000) === sel.text) return sel.text;
@@ -403,7 +418,7 @@ function aiReadSel(ed) {
   const text = ed.value.slice(start, end).trim().slice(0, 4000);
   if (!text && !aiSessions.has(aiKey(curProject().id))) return;
   const session = aiSession();
-  if (text) session.selections.set(q.id, { start, end, text });
+  if (text && session.scope !== 'prompt') session.selections.set(q.id, { start, end, text });
   else session.selections.delete(q.id);
   aiDrawSel(session);
 }
@@ -459,25 +474,32 @@ async function aiSend(raw) {
   session.draft = '';
   const ta = $('#tab-body .ai-ta');
   if (ta) { ta.value = ''; aiGrow(ta); }
-  const { key, msgs, scope } = session;
+  const { key, scope } = session;
   const sel = aiSelected(session, q);
-  msgs.push({ role: 'user', text, scope, ...(q && scope !== 'prompt' ? { qid: q.id, q: `${p.questions.indexOf(q) + 1}번 ${q.title || ''}`.trim() } : {}), ...(sel ? { sel } : {}) });
+  const user = { role: 'user', id: crypto.randomUUID?.() || uid(), text, scope,
+    ...(q && scope !== 'prompt' ? { qid: q.id, q: `${p.questions.indexOf(q) + 1}번 ${q.title || ''}`.trim() } : {}), ...(sel ? { sel } : {}) };
   if (q) session.selections.delete(q.id);
   aiDrawSel(session);
-  // 범위를 좁혔을 때 앞서 받은 답변에 들어 있는 다른 문항이나 개인정보가 섞이지 않게 한다.
-  const history = scope === 'full'
-    ? msgs.filter(m => (m.scope || 'full') === 'full' && ['user', 'assistant'].includes(m.role)).slice(-AI_MAX_SEND)
-    : [msgs.at(-1)];
-  if (history[0]?.role === 'assistant') history.shift();
   const bot = { role: 'assistant', text: '', scope, qid: q?.id };
-  msgs.push(bot);
-  aiSaveChat(key, msgs);
   const ac = new AbortController();
   session.busy = ac;
   aiUpdateBusy(session);
-  aiDrawLog(session);
-  let frame = 0;
+  let frame = 0, saved = false, error;
   try {
+    const begin = aiChangeChat(key, current => {
+      if (session.busy !== ac) return;
+      const next = [...current, user].slice(-AI_MAX_KEEP);
+      saved = aiSaveChat(key, next);
+      session.msgs = [...next, bot];
+      aiDrawLog(session);
+    });
+    if (begin) await begin;
+    if (session.busy !== ac || ac.signal.aborted) return;
+    // 범위를 좁혔을 때 이전 대화의 다른 문항이나 개인정보가 섞이지 않게 한다.
+    const history = scope === 'full'
+      ? session.msgs.filter(m => m !== bot && (m.scope || 'full') === 'full' && ['user', 'assistant'].includes(m.role)).slice(-AI_MAX_SEND)
+      : [user];
+    if (history[0]?.role === 'assistant') history.shift();
     await aiStream({ instructions: aiInstructions(p, q, scope), input: history.map(aiInput) }, (t) => {
       if (ac.signal.aborted || session.busy !== ac) return;
       bot.text = t;
@@ -493,15 +515,30 @@ async function aiSend(raw) {
       });
     }, ac.signal);
   } catch (e) {
-    if (!ac.signal.aborted && e.code !== 'abort') msgs.push({ role: 'error', code: e.code, text: e.message });
+    if (!ac.signal.aborted && e.code !== 'abort') error = { role: 'error', code: e.code, text: e.message };
   } finally {
     cancelAnimationFrame(frame);
     if (session.busy === ac) {
-      if (!bot.text) msgs.splice(msgs.indexOf(bot), 1);
-      session.busy = null;
-      aiSaveChat(key, msgs);
-      aiUpdateBusy(session);
-      aiDrawLog(session);
+      // 다른 창이 보낸 질문은 그대로 두고 내 질문 바로 뒤에만 답을 넣는다.
+      // 도중에 대화를 지웠으면 이전 창의 답이나 오류로 되살리지 않는다.
+      if (saved) await aiChangeChat(key, current => {
+        if (session.busy !== ac) return;
+        const at = current.findIndex(m => m.id === user.id);
+        if (at < 0) { session.msgs = current; error = null; return; }
+        if (bot.text) {
+          current.splice(at + 1, 0, bot);
+          current = current.slice(-AI_MAX_KEEP);
+          aiSaveChat(key, current);
+        }
+        session.msgs = current;
+      });
+      if (session.busy === ac) {
+        if (!bot.text) session.msgs = session.msgs.filter(m => m !== bot);
+        if (error) session.msgs.push(error);
+        session.busy = null;
+        aiUpdateBusy(session);
+        aiDrawLog(session);
+      }
     }
   }
 }
@@ -514,9 +551,11 @@ ACTIONS['delete-chat'] = () => {
   const session = aiSession();
   if (!aiVisible(session) || !session.msgs.length) return;
   if (session.busy) return toast('답변을 중지한 뒤 삭제할 수 있어요.');
-  session.msgs = [];
-  store.del(session.key);
-  aiDrawLog(session);
+  return aiChangeChat(session.key, () => {
+    session.msgs = [];
+    store.del(session.key);
+    aiDrawLog(session);
+  });
 };
 
 document.addEventListener('click', (e) => {
@@ -530,13 +569,13 @@ document.addEventListener('click', (e) => {
   if (act === 'legacy') {
     if (session.busy || !confirm('이전 대화는 보관 폴더 정보가 없습니다. 이 지원서로 가져올까요?')) return;
     const old = 'ai-chat:' + curProject().id;
-    const combined = [...aiLoadChat(old), ...session.msgs];
-    store.set(session.key, combined);
-    if (aiLoadChat(session.key).length !== combined.length) return toast('대화를 옮기지 못했습니다.', 'error');
-    store.del(old);
-    session.msgs = combined;
-    aiRedraw();
-    return;
+    return aiChangeChat(session.key, current => {
+      const combined = [...aiLoadChat(old), ...current];
+      if (!aiSaveChat(session.key, combined)) return;
+      store.del(old);
+      session.msgs = combined;
+      aiRedraw();
+    });
   }
   if (act === 'send') return session.busy ? session.busy.abort() : aiSend($('#tab-body .ai-ta')?.value);
   if (act === 'ask') return aiSend(b.textContent);
@@ -565,7 +604,11 @@ document.addEventListener('change', async (e) => {
     const session = aiSession(), scope = e.target.value;
     if (!aiVisible(session) || !Object.hasOwn(AI_SCOPES, scope)) return;
     store.set(aiScopeKey(), scope);
-    for (const s of aiSessions.values()) s.scope = scope;
+    for (const s of aiSessions.values()) {
+      s.scope = scope;
+      if (scope === 'prompt') s.selections.clear();
+    }
+    aiDrawSel(session);
     if (!session.msgs.length) aiDrawLog(session);
     return;
   }

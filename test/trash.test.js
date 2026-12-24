@@ -35,9 +35,64 @@ test('휴지통에서 복구 없이 지원서와 첨부를 읽고, 영구 삭제
   assert.equal((await fetch(src('.txt').replace('/files/', '/thumb/') + '?page=1')).status, 415);
   assert.deepEqual(await api('GET', '/projects'), []);
   assert.deepEqual(await api('GET', '/trash'), trash);
-  await api('POST', '/trash/empty', {});
+  await api('POST', '/trash/empty', { version: trash.version });
   await assert.rejects(api('GET', snapshot), { status: 404 });
   assert.equal((await fetch(src('.txt'))).status, 404);
+});
+
+test('휴지통 비우기는 마지막으로 본 목록이 바뀌었거나 확인 정보가 없으면 거절한다', async t => {
+  const { api } = await startServer(t);
+  const save = async list => api('PUT', '/materials', { base: (await api('GET', '/materials/state')).version, list });
+  const a = { id: 'a' }, b = { id: 'b' };
+  await save([a, b]);
+  await save([b]);
+  const before = await api('GET', '/trash');
+  await save([]);
+  const after = await api('GET', '/trash');
+  assert.notEqual(after.version, before.version);
+  await assert.rejects(api('POST', '/trash/empty', {}), { status: 409 });
+  await assert.rejects(api('POST', '/trash/empty', { version: before.version }), { status: 409 });
+  assert.deepEqual(await api('GET', '/trash'), after);
+  assert.equal((await api('POST', '/trash/empty', { version: after.version })).removed, 2);
+  assert.equal((await api('GET', '/trash')).materials.length, 0);
+});
+
+test('휴지통 목록의 손상된 줄은 다른 항목 복구·추가·비우기 후에도 원본 바이트가 남는다', async t => {
+  const { api, dataDir } = await startServer(t);
+  for (const kind of ['spec', 'material']) {
+    const key = kind + 's', file = path.join(dataDir, 'trash', key + '-deleted.jsonl');
+    const row = { t: Date.now(), [kind]: { id: 'good' } };
+    const invalid = Buffer.concat([Buffer.from('손상\r\n{"t":1,"' + kind + '":{"id":"'), Buffer.from([0xff]), Buffer.from('"}}\n{"partial"')]);
+    await fsp.writeFile(file, Buffer.concat([Buffer.from(JSON.stringify(row) + '\n'), invalid]));
+    const current = await api('GET', '/trash');
+    assert.equal(current[key].length, 1);
+    assert.ok(current.damaged >= 3);
+    const restored = await api('POST', '/trash/restore', { kind, key: current[key][0].key });
+    assert.deepEqual(await fsp.readFile(file), invalid);
+    await api('PUT', '/' + key, { base: restored.version, list: [] });
+    const again = await api('GET', '/trash');
+    assert.equal(again[key].length, 1);
+    assert.equal((await api('POST', '/trash/empty', { version: again.version })).removed, 1);
+    assert.deepEqual(await fsp.readFile(file), Buffer.concat([invalid, Buffer.from('\n')]));
+  }
+});
+
+test('지원서 삭제 요청이 늦게 도착해도 다시 휴지통에 넣은 지원서의 첨부를 지우지 않는다', async t => {
+  const { api, dataDir } = await startServer(t);
+  const p = await api('POST', '/projects', { name: '첨부 확인', questions: [] });
+  const dir = path.join(dataDir, 'files', p.id);
+  await fsp.mkdir(dir, { recursive: true });
+  await fsp.writeFile(path.join(dir, 'attached.txt'), 'kept');
+  await api('DELETE', '/projects/' + p.id);
+  const [{ key }] = (await api('GET', '/trash')).projects;
+  const old = 'project-' + p.id + '-2000-01-01T00-00-00-000Z.json';
+  await fsp.copyFile(path.join(dataDir, 'trash', key), path.join(dataDir, 'trash', old));
+  const purge = () => api('POST', '/trash/purge', { kind: 'project', key: old });
+  assert.deepEqual((await purge()).purgedProjects, []);
+  await assert.rejects(purge(), { status: 404 });
+  assert.equal(await fsp.readFile(path.join(dir, 'attached.txt'), 'utf8'), 'kept');
+  await api('POST', '/trash/purge', { kind: 'project', key });
+  assert.equal(fs.existsSync(dir), false);
 });
 
 test('이전 서버는 선택한 항목만 개별 처리하고, 새 서버의 일괄 삭제 실패는 중복 실행하지 않는다', async () => {

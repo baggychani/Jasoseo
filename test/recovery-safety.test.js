@@ -81,12 +81,16 @@ test('보관 기간 단축은 삭제 예상 개수와 이전 설정을 확인해
   const file = path.join(dataDir, 'trash', 'specs-deleted.jsonl');
   await fs.writeFile(file, JSON.stringify({ t: Date.now() - 10 * 86400000, spec: { id: 's' } }) + '\n');
   const change = confirmation => api('PUT', '/trash/settings', { days: 7, confirmation });
-  const expected = { previous: 30, days: 7, count: 1 };
+  const expected = { previous: 30, days: 7, count: 1, version: (await api('GET', '/trash')).version };
   await assert.rejects(change(), e => {
     assert.deepEqual(e.data.retention, expected);
     return e.status === 409;
   });
   await assert.rejects(change({ ...expected, count: 0 }), { status: 409 });
+  // 개수는 같아도 확인하지 않은 다른 항목이 들어오면 다시 동의를 받는다.
+  await fs.writeFile(file, JSON.stringify({ t: Date.now() - 10 * 86400000, spec: { id: 'other' } }) + '\n');
+  await assert.rejects(change(expected), { status: 409 });
+  expected.version = (await api('GET', '/trash')).version;
   assert.equal((await api('GET', '/trash')).specs.length, 1);
   await change(expected);
   // 목록 보기(GET)는 지우지 않고, 화면이 따로 요청하는 정리에서만 지운다.
