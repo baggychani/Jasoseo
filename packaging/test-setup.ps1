@@ -19,9 +19,11 @@ $app = "$env:LOCALAPPDATA\Programs\Jasoseorap"
 $data = "$env:LOCALAPPDATA\Jasoseorap"
 $oldApp = "$env:LOCALAPPDATA\Programs\Jasoseol"
 $oldData = "$env:LOCALAPPDATA\Jasoseol"
+$setupLog = Join-Path $env:RUNNER_TEMP 'setup.log'
+trap { Get-Content -LiteralPath $setupLog -Tail 60 -ErrorAction SilentlyContinue | Out-Host; break }
 function Invoke-Setup($File, $Mode) {
   # -Wait는 설치 뒤 계속 켜져 있는 서버까지 기다리므로 쓰지 않는다.
-  $process = Start-Process (Resolve-Path $File).Path -WindowStyle Hidden -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $Mode -PassThru
+  $process = Start-Process (Resolve-Path $File).Path -WindowStyle Hidden -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', $Mode, "/LOG=`"$setupLog`"" -PassThru
   $null = $process.Handle
   if (!$process.WaitForExit(180000)) { throw "설치가 3분 안에 끝나지 않았습니다: $File" }
   $process.ExitCode
