@@ -1,15 +1,15 @@
 'use strict';
 
 // 파쇄가 끝났을 때만 실행한다. 일반 클릭 라우터에서는 건너뛴다.
-function shredButton(action, label, { data = {}, hint, disabled = false, deferred = false } = {}) {
+function shredButton(action, label, { data = {}, hint, disabled = false } = {}) {
   const attrs = Object.entries(data).map(([key, value]) => `data-${key}="${esc(value)}"`).join(' ');
   return `<gc-delete-button variant="shred" duration="1500" strips="14" cancel="smooth"
     data-act="${action}" data-hold-delete label="${esc(label)}" ${attrs}
-    title="1.5초 동안 누르세요 · ${esc(hint)}" ${disabled ? 'disabled' : ''} ${deferred ? 'defer-art' : ''}></gc-delete-button>`;
+    title="1.5초 동안 누르세요 · ${esc(hint)}" ${disabled ? 'disabled' : ''}></gc-delete-button>`;
 }
 
 document.addEventListener('gc-confirm', async ({ target }) => {
-  const panel = target.closest('.trash, .specs');
+  const panel = target.closest('.specs');
   if (!panel || panel.inert || target.disabled || !target.isConnected) return;
   panel.inert = true;
   try {
