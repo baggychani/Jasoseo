@@ -1,7 +1,11 @@
 // 홈 문구나 앱 상태에 의존하지 않는 콩이 작화. 좌표는 각 장면의 중심 기준이다.
+import { createKongiArt } from './kongi-character.js';
+
+const brush = createKongiArt();
+const { rng, seq, points, cross, cubic, series, grain, deep, gold } = brush;
 const PI = Math.PI,
   TAU = 2 * PI,
-  { sin, cos, abs, pow, sqrt } = Math;
+  { sin, cos, abs, pow } = Math;
 const mix = (a, b, t) => a + (b - a) * t;
 const cap = t => Math.max(0, Math.min(1, t));
 const step = (t, a, b) => cap((t - a) / (b - a));
@@ -11,75 +15,13 @@ const fade = (t, a, b) => {
 };
 const wave = (t, a, b) => sin(PI * step(t, a, b));
 const lerp = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t)];
-const norm = a => {
-  let l = Math.hypot(...a) || 1;
-  return a.map(k => k / l);
-};
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const seq = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
-const points = (n, fn) => seq(n + 1, i => fn(i / n, i));
 const eachEdge = (ps, fn) => ps.forEach((p, i) => fn(p, ps[(i + 1) % ps.length], i));
-function rng(s) {
-  return () => {
-    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-const KONGI_EYE = '#FFFDEA';
-const deep = '#151925',
-  ink = '#202433',
-  cobalt = '#344cc9',
-  cream = '#fff8de',
-  gold = '#ffbc39';
+const ink = '#202433', cobalt = '#344cc9';
 let accent, dark, cel, bodyTransform;
-const grain = 0.9;
 let wobble;
-function path(ps, close = false) {
-  ctx.beginPath();
-  ctx.moveTo(ps[0][0], ps[0][1]);
-  for (let i = 1; i < ps.length; i++) ctx.lineTo(ps[i][0], ps[i][1]);
-  if (close) ctx.closePath();
-}
-function stroke(ps, col, w = 1, alpha = 1, close = false) {
-  if (ps.length < 2 || alpha <= 0) return;
-  ctx.save();
-  ctx.globalAlpha *= alpha;
-  path(ps, close);
-  ctx.strokeStyle = col;
-  ctx.lineWidth = w;
-  ctx.stroke();
-  ctx.restore();
-}
-function fill(ps, col, alpha = 1) {
-  ctx.save();
-  ctx.globalAlpha *= alpha;
-  path(ps, true);
-  ctx.fillStyle = col;
-  ctx.fill();
-  ctx.restore();
-}
-function oval(x, y, rx, ry, rot, col, alpha = 1) {
-  if (rx <= 0 || ry <= 0) return;
-  ctx.save();
-  ctx.globalAlpha *= alpha;
-  ctx.beginPath();
-  ctx.ellipse(x, y, rx, ry, rot, 0, TAU);
-  ctx.fillStyle = col;
-  ctx.fill();
-  ctx.restore();
-}
-function gesture(ps, w, col, seed = 72, rough = 0.65, alpha = 1) {
-  if (ps.length < 2) return;
-  let r = rng(seed),
-    k = grain * rough;
-  const jitter = f =>
-    ps.map(([x, y], i) => [x + k * f * ((r() - 0.5) * 1.1 + sin(i * 0.74 + f)), y + k * f * ((r() - 0.5) * 1.1 + cos(i * 0.46 - f))]);
-  stroke(jitter(0.62), col, w, alpha);
-  stroke(jitter(1.75), col, Math.max(0.46, w * 0.38), alpha * grain * 0.57);
-}
 function edge(a, b, w, col = ink, s = 0, alpha = 1) {
   const n = Math.max(4, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4));
-  gesture(
+  brush.gesture(ctx,
     points(n, t => lerp(a, b, t)),
     w,
     col,
@@ -99,7 +41,7 @@ function contour(ps, w, col, id, amount = 1, alpha = 1) {
   if (l < 0.1) return;
   const strength = wobble * amount * Math.min(1, l / 32);
   if (!strength) {
-    gesture(ps, w, col, id, 0.63, alpha);
+    brush.gesture(ctx, ps, w, col, id, 0.63, alpha);
     return;
   }
   const r = rng(Math.imul(id + 447, 89453177) ^ Math.imul(cel + 111, 196314165));
@@ -128,8 +70,8 @@ function contour(ps, w, col, id, amount = 1, alpha = 1) {
     line.push([x - (dy * z) / len, y + (dx * z) / len]);
     extra.push([x - (dy * trace) / len, y + (dx * trace) / len]);
   });
-  stroke(line, col, w * (1 + 0.12 * strength * (r() - 0.5)), alpha);
-  stroke(extra, col, Math.max(0.55, w * 0.41), alpha * 0.62 * grain);
+  brush.stroke(ctx, line, col, w * (1 + 0.12 * strength * (r() - 0.5)), alpha);
+  brush.stroke(ctx, extra, col, Math.max(0.55, w * 0.41), alpha * 0.62 * grain);
 }
 function outline(a, b, w, col, id, amount = 1, alpha = 1) {
   const n = Math.max(5, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2.9));
@@ -142,14 +84,6 @@ function outline(a, b, w, col, id, amount = 1, alpha = 1) {
     alpha,
   );
 }
-function cubic(a, b, c, d, n = 22) {
-  return points(n, t => a.map((v, i) => v * (1 - t) ** 3 + 3 * b[i] * t * (1 - t) ** 2 + 3 * c[i] * t * t * (1 - t) + d[i] * t ** 3));
-}
-function series(...ps) {
-  let all = [];
-  for (let i = 0; i < ps.length - 1; i += 3) all.push(...cubic(...ps.slice(i, i + 4), 24).slice(i ? 1 : 0));
-  return all;
-}
 function shade(x, y, w, h, strength) {
   ctx.save();
   ctx.translate(x, y);
@@ -158,7 +92,7 @@ function shade(x, y, w, h, strength) {
   grd.addColorStop(0, '#37325f');
   grd.addColorStop(0.5, '#3c41657a');
   grd.addColorStop(1, '#34345300');
-  oval(0, 0, 1, 1, 0, grd, strength);
+  brush.oval(ctx, 0, 0, 1, 1, 0, grd, strength);
   ctx.restore();
 }
 function spark(x, y, size, a = 0, col = gold) {
@@ -182,53 +116,14 @@ function spark(x, y, size, a = 0, col = gold) {
     [-1.4, -4],
     [0, -13],
   );
-  fill(ps, col);
-  gesture(
+  brush.fill(ctx, ps, col);
+  brush.gesture(ctx,
     ps.filter((_, i) => i % 4 === 0),
     1.25,
     accent,
     12,
     0.44,
   );
-  ctx.restore();
-}
-// 표면의 색연필 결은 한 번만 만들고, 각 면의 기울기에 맞춰 입힌다.
-function makeGrain() {
-  const tex = document.createElement('canvas');
-  tex.width = tex.height = 256;
-  const g = tex.getContext('2d'),
-    r = rng(556);
-  g.lineCap = 'round';
-  g.scale(0.5, 0.5);
-  for (let i = 0; i < 7100; i++) {
-    let x = r() * 532 - 10,
-      y = r() * 532 - 10,
-      k = r(),
-      d = 1 + r() ** 3 * 28;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x + d * 0.67, y - d * (0.7 + r() * 0.4));
-    g.lineWidth = 0.28 + r() ** 3 * 2.55;
-    g.strokeStyle = k < 0.61 ? '#fff9e6' : '#16204a';
-    g.globalAlpha = 0.09 + r() ** 2 * 0.38;
-    g.stroke();
-  }
-  for (let i = 0; i < 13500; i++) {
-    g.fillStyle = i % 3 ? '#fffbed' : '#111637';
-    g.globalAlpha = r() ** 3 * 0.82;
-    g.fillRect(r() * 512, r() * 512, 0.5 + r() * 2.35, 0.5 + r() * 2.4);
-  }
-  return tex;
-}
-let paper;
-function tooth(ps, origin, u, v, alpha = 0.8) {
-  if (!grain) return;
-  ctx.save();
-  path(ps, true);
-  ctx.clip();
-  ctx.transform(u[0] - origin[0], u[1] - origin[1], v[0] - origin[0], v[1] - origin[1], origin[0], origin[1]);
-  ctx.globalAlpha *= alpha * grain;
-  ctx.drawImage((paper ??= makeGrain()), -0.28, -0.28, 1.56, 1.56);
   ctx.restore();
 }
 function ramp(a, b, colors) {
@@ -239,7 +134,7 @@ function ramp(a, b, colors) {
 function hatch(ps, o, u, v, n, seed, col, width = 0.8, alpha = 0.5, skew = 1) {
   if (!grain) return;
   ctx.save();
-  path(ps, true);
+  brush.path(ctx, ps, true);
   ctx.clip();
   const r = rng(seed),
     P = (x, y) => [o[0] + (u[0] - o[0]) * x + (v[0] - o[0]) * y, o[1] + (u[1] - o[1]) * x + (v[1] - o[1]) * y];
@@ -247,7 +142,7 @@ function hatch(ps, o, u, v, n, seed, col, width = 0.8, alpha = 0.5, skew = 1) {
     let x = (i + r() * 0.7) / n,
       y = r() * 0.45 - 0.26,
       d = 0.5 + r() * 0.84;
-    stroke(
+    brush.stroke(ctx,
       [P(x, y), P(x - 0.03 * skew, y + d * 0.42), P(x - 0.08 * skew, y + d)],
       col,
       width * (0.6 + r()),
@@ -277,8 +172,8 @@ function pencil(x, y, angle, elev, roll, size = 1) {
     const a = top[0],
       b = top.at(-1),
       d = base[0];
-    fill(ps, ramp(a, b, colors));
-    tooth(ps, a, b, d, 0.86);
+    brush.fill(ctx, ps, ramp(a, b, colors));
+    brush.tooth(ctx, ps, a, b, d, 0.86);
     if (withOutline) {
       outline(d, a, 1.95, deep, 25 + l0);
       outline(base.at(-1), b, 2.1, deep, 14 + l0);
@@ -292,7 +187,7 @@ function pencil(x, y, angle, elev, roll, size = 1) {
   for (let i = 0; i < 28; i++) {
     let t = sr() * 3 - 1.5,
       s = 8 + sr() * 26;
-    stroke(
+    brush.stroke(ctx,
       [P(s, s * 0.48 + 1, t), P(s + 4 + sr() * 4, (s + 6) * 0.48 + 1, t + 0.045)],
       i % 3 ? '#984c32' : '#fffae4',
       sr() * 0.92 + 0.35,
@@ -327,8 +222,8 @@ function pencil(x, y, angle, elev, roll, size = 1) {
   }
   sides.sort((a, b) => abs(b.th) - abs(a.th));
   sides.forEach(({ panel, grove, lt, rt, lb, rb, tone, Q, th }) => {
-    fill(panel, ramp(lt, rb, faceColors[tone]));
-    tooth(panel, Q(0, 112), Q(1, 112), Q(0, 36), 0.9);
+    brush.fill(ctx, panel, ramp(lt, rb, faceColors[tone]));
+    brush.tooth(ctx, panel, Q(0, 112), Q(1, 112), Q(0, 36), 0.9);
     hatch(
       panel,
       Q(-0.14, 37),
@@ -368,12 +263,12 @@ function pencil(x, y, angle, elev, roll, size = 1) {
   const lid = ring(148, 15.6, -PI / 2, -1.5 * PI);
   const capLine = [...sideA, ...lid, ...sideB.slice().reverse()];
   const capPs = [...capLine, ...ring(142.6, 20.5).reverse()];
-  fill(capPs, ramp(sideA[0], sideB[0], ['#ffac94', '#ffbb9e', '#ff8b7e', '#d65f71']));
-  tooth(capPs, sideA[0], sideB[0], P(160, 21, -PI / 2), 0.8);
+  brush.fill(ctx, capPs, ramp(sideA[0], sideB[0], ['#ffac94', '#ffbb9e', '#ff8b7e', '#d65f71']));
+  brush.tooth(ctx, capPs, sideA[0], sideB[0], P(160, 21, -PI / 2), 0.8);
   const top = ring(148, 15.6, 0, TAU, 38);
-  fill(top, '#ffcfac', 0.9);
+  brush.fill(ctx, top, '#ffcfac', 0.9);
   contour(capLine, 2.1, deep, 99, 0.92);
-  gesture(ring(146.9, 17, -1.39, -0.28, 8), 1.64, '#fff6d3', 99, 0.22, 0.85);
+  brush.gesture(ctx, ring(146.9, 17, -1.39, -0.28, 8), 1.64, '#fff6d3', 99, 0.22, 0.85);
   edge(P(132, 20.4, -0.69), P(139, 20.4, -0.7), 2.15, '#ffe0c8', 137, 0.9);
   ctx.restore();
 }
@@ -408,203 +303,8 @@ function restingPencil(x, y, tilt) {
   ctx.restore();
 }
 
-// 구의 표면을 감싸는 낙서 선. 고개를 돌리면 뒷면의 선은 가려진다.
-const threads = (() => {
-  const r = rng(2187);
-  return seq(54, i => {
-    const normal = norm([r() - 0.5, r() - 0.5, r() - 0.5]);
-    const u = norm(cross(normal, [1, 0, 0])),
-      v = cross(normal, u);
-    const h = i < 12 ? 0 : r() * 1.76 - 0.88;
-    const radius = (i < 10 ? 1.035 + r() * 0.078 : 1.006 + r() * 0.026) * sqrt(1 - h * h);
-    const off = r() * TAU;
-    const ps = points(82, t => {
-      const theta = TAU * t + off,
-        a = cos(theta),
-        b = sin(theta);
-      const size = radius * (1 + 0.022 * cos(theta * 4 + off) + 0.014 * sin(theta * 7 - off) + r() * 0.015);
-      return normal.map((n, j) => n * h + size * (u[j] * a + v[j] * b));
-    });
-    return { ps, w: i < 10 ? 0.94 + r() * 1.12 : 1 + r() * 2.5, tone: i % 6 };
-  });
-})();
-const tuft = series([-2, 3], [-3, -21], [17, -36], [21, -24], [24, -12], [1, -18], [-6, -27], [-13, -35], [-19, -34], [-23, -31]);
-const bodyShape = spin =>
-  points(94, t => {
-    let a = t * TAU,
-      f = 58.85 + 0.7 * sin(a * 8 + spin) + 1.4 * cos(a * 5 + spin) + 0.5 * sin(a * 13);
-    return [f * cos(a), f * sin(a)];
-  });
-const restingShape = bodyShape(0);
-
-// 눈을 깜빡이거나 숨만 쉴 때는 고개 방향이 같으므로 직전의 낙서 경로를 다시 쓴다.
-let lastYaw, lastPitch;
-function projectThreads(yaw, pitch) {
-  if (yaw === lastYaw && pitch === lastPitch) return;
-  const cy = cos(yaw),
-    sy = sin(yaw),
-    cx = cos(pitch),
-    sx = sin(pitch);
-  for (const thread of threads) {
-    const line = new Path2D();
-    let visible = false;
-    for (const [a, b, c] of thread.ps) {
-      const d = c * cy - a * sy;
-      const z = d * cx - b * sx;
-      if (z < -0.04) {
-        visible = false;
-        continue;
-      }
-      const k = 60 * (1 + 0.023 * z);
-      const x = (a * cy + c * sy) * k,
-        y = (b * cx + d * sx) * k;
-      if (visible) line.lineTo(x, y);
-      else line.moveTo(x, y);
-      visible = true;
-    }
-    thread.line = line;
-  }
-  lastYaw = yaw;
-  lastPitch = pitch;
-}
-
-// 콩이의 기본 형태는 반지름 60인 구다. 소품을 그리는 장면과 표정을 분리한다.
-function drawKongi(x, y, r, pose = {}) {
-  const { look = 0.24, nod = 0.03, lean = 0, squish = 1, spin = 0, feet = true, bend = 0 } = pose;
-  if (r < 0.1) return;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(lean);
-  ctx.scale(r / 60 / sqrt(squish), (r / 60) * squish);
-  bodyTransform = ctx.getTransform().inverse();
-  if (feet) {
-    oval(-24, 54, 15, 7, -0.16, deep);
-    oval(25, 54, 14, 7, 0.14, deep);
-    gesture(
-      [
-        [-34, 53],
-        [-28, 51],
-        [-24, 51],
-      ],
-      1.45,
-      '#9fa8be',
-    );
-    gesture(
-      [
-        [19, 52],
-        [23, 51],
-        [27, 52],
-      ],
-      1.22,
-      '#9fa8be',
-    );
-  }
-  ctx.save();
-  ctx.translate(-6, -48);
-  ctx.rotate(bend + lean * 0.12);
-  gesture(tuft, 3.1, dark ? '#c2cadc' : '#292c38', 33, 0.83);
-  gesture(
-    tuft.slice(13, 54).map(([a, b]) => [a + 1, b + 0.78]),
-    1.08,
-    '#67728a',
-    34,
-    0.9,
-  );
-  ctx.restore();
-  // 흑연색을 바탕으로 빛이 닿는 부분에만 푸른 기를 남긴다.
-  const material = ctx.createRadialGradient(-24, -34, 1, -12, -18, 82);
-  ['#707b96', '#444e67', '#303646', '#232736', '#181b24'].forEach((col, i) => material.addColorStop(i / 4, col));
-  const shape = spin ? bodyShape(spin) : restingShape;
-  fill(shape, material);
-  const ay = look + spin,
-    ax = nod + spin * 0.24;
-  projectThreads(ay, ax);
-  const tones = ['#151823', '#22242e', '#6d7791', '#353b4b', '#121620', '#939bb2'];
-  const back = dark ? '#a3adc1' : '#242736';
-  ctx.save();
-  threads.forEach(({ line, w, tone }, i) => {
-    ctx.strokeStyle = i < 10 ? back : tones[tone];
-    ctx.lineWidth = w;
-    ctx.globalAlpha = i < 10 ? 0.96 : 0.2 + 0.59 * grain;
-    ctx.stroke(line);
-  });
-  ctx.restore();
-  ctx.save();
-  path(shape, true);
-  ctx.clip();
-  const sh = ctx.createLinearGradient(-32, -58, 25, 52);
-  sh.addColorStop(0, '#cfddff68');
-  sh.addColorStop(0.27, '#8497c326');
-  sh.addColorStop(0.58, '#141a2716');
-  sh.addColorStop(1, '#0d10189e');
-  ctx.fillStyle = sh;
-  ctx.fillRect(-65, -65, 130, 130);
-  const center = ctx.createRadialGradient(36 * look, 6 + 30 * nod, 4, 36 * look, 6 + 30 * nod, 48);
-  center.addColorStop(0, '#252933de');
-  center.addColorStop(0.55, '#23263173');
-  center.addColorStop(1, '#26293500');
-  ctx.fillStyle = center;
-  ctx.fillRect(-66, -66, 132, 132);
-  ctx.restore();
-  tooth(shape, [-63 + 8 * sin(ay), -61], [64, -64 + 9 * sin(ax)], [-63, 65], 0.88);
-  gesture(series([-48, -32], [-42, -43], [-30, -52], [-15, -53]), 1.85, '#d5dcef', 77, 0.83, 0.8);
-  gesture(series([-50, -26], [-48, -33], [-34, -42], [-29, -43]), 1.23, '#d8e2ff', 721, 0.57, 0.76);
-  drawFace(look, nod, pose);
-  ctx.restore();
-}
-
-function drawFace(look, nod, { blink = 0, nap = 0, peek = 0, smile = true, laugh = 0, alarm = 0 }) {
-  const faceX = 48 * sin(look) * cos(nod),
-    faceY = 50 * sin(nod) + 3;
-  ctx.save();
-  ctx.translate(faceX, faceY);
-  ctx.rotate(-look * nod * 0.68);
-  ctx.scale(cos(look * 0.85), cos(nod * 0.85));
-  for (const sign of [-1, 1]) {
-    const open = Math.max(1 - blink, sign * peek);
-    const dx = sign * 19.6,
-      dy = sign * 1.1;
-    if (laugh > 0.18) {
-      // 웃느라 두 눈을 꼭 감는다.
-      gesture(
-        [
-          [dx + sign * 7, dy - 7 * laugh],
-          [dx - sign * 6, dy],
-          [dx + sign * 7, dy + 5 * laugh],
-        ],
-        4,
-        KONGI_EYE,
-        21,
-        0.3,
-      );
-    } else if (open > 0.15) {
-      oval(dx, dy, 5.55 + 2.6 * alarm, (11.45 + 2 * alarm) * open, sign * 0.035, KONGI_EYE);
-      oval(dx - 0.36, dy - 0.6, 4.9, 11.1 * open, -sign * 0.06, KONGI_EYE, 0.91);
-    } else {
-      const h = nap ? 6 : -5.7;
-      gesture(cubic([dx - 7.6, dy], [dx - 3.4, dy + h], [dx + 4, dy + h], [dx + 8.2, dy - 0.5], 11), 3.8, KONGI_EYE, 77, 0.3);
-    }
-    for (let j = 0; j < 3; j++) {
-      const px = sign * 32 + (j - 1) * 4.5;
-      stroke(
-        [
-          [px + 1.5, 10],
-          [px - 1.5, 14],
-        ],
-        '#ffc460',
-        2.4,
-        0.9,
-      );
-    }
-  }
-  if (laugh > 0.18) {
-    const r = 6 + 5 * laugh;
-    fill(cubic([-r, 10], [-r, 11 + 17 * laugh], [r, 11 + 17 * laugh], [r, 10]), cream);
-    oval(0, 11 + 10 * laugh, 4 * laugh, 2.7 * laugh, 0, gold);
-  } else if (alarm > 0.1) oval(0, 16, 3.4 + 2.1 * alarm, 3 + 3.8 * alarm, 0, cream);
-  else if (nap > 0.4) oval(0, 15, 2.7, 3.8, 0, cream);
-  else if (smile) gesture(cubic([-5.3, 10], [-3.5, 16.2], [3.4, 16.8], [5.7, 9.4], 12), 2.7, cream, 29, 0.22);
-  ctx.restore();
+function drawKongi(x, y, r, pose) {
+  bodyTransform = brush.drawKongi(ctx, x, y, r, pose, dark);
 }
 
 function bounceMarks(x, y, amount, side) {
@@ -635,8 +335,8 @@ function paperPlane(x, y, tilt, bank, scale, time, motion, forward, rock, panic)
   function fold(p, q, colors, weight) {
     const ps = [p, q, tip],
       mid = lerp(q, tip, 0.18);
-    fill(ps, ramp(p, mid, colors));
-    tooth(ps, p, q, tip, 0.64);
+    brush.fill(ctx, ps, ramp(p, mid, colors));
+    brush.tooth(ctx, ps, p, q, tip, 0.64);
     hatch(ps, q, tip, p, 35, 873, '#4b60b7', 0.87, weight, 1.5);
     const side = p === far ? 0 : p === a ? 1 : p === keel ? 2 : 3;
     eachEdge(ps, (start, end, i) => {
@@ -667,7 +367,7 @@ function paperPlane(x, y, tilt, bank, scale, time, motion, forward, rock, panic)
   const pt = (f, d) => lerp(lerp(near, b, d), tip, f);
   for (let i = 1; i <= 4; i++) {
     let v = i / 5;
-    gesture(
+    brush.gesture(ctx,
       points(14, t => pt(t * 0.76 + 0.012, v)),
       1,
       '#728ada',
@@ -676,7 +376,7 @@ function paperPlane(x, y, tilt, bank, scale, time, motion, forward, rock, panic)
       0.65,
     );
   }
-  gesture(
+  brush.gesture(ctx,
     points(14, t => pt(0.1, 0.03 + 0.91 * t)),
     1.36,
     '#ec9466',
@@ -699,7 +399,7 @@ function paperPlane(x, y, tilt, bank, scale, time, motion, forward, rock, panic)
     [0.44, 0.78],
     [0.5, 0.53],
   );
-  gesture(
+  brush.gesture(ctx,
     scrib.map(([u, v]) => pt(u, v)),
     1.63,
     cobalt,
@@ -805,8 +505,8 @@ function birth({
         px + (bodyX + 31) * (i / 72) ** 2,
         py - 26 * leap * (i / 72) ** 2 + (idle + hide) * (1 - i / 72) * sin(time * 2.65 + i * 0.044) * (4 + 6 * special),
       ]);
-    gesture(tail, 2.55, pencilLine(dark), 83, 0.75);
-    if (j > 72 && t < 0.73) gesture(scratch.slice(71, j + 1), 3.65, pencilLine(dark), 78, 0.8, 1 - fade(t, 0.53, 0.73));
+    brush.gesture(ctx, tail, 2.55, pencilLine(dark), 83, 0.75);
+    if (j > 72 && t < 0.73) brush.gesture(ctx, scratch.slice(71, j + 1), 3.65, pencilLine(dark), 78, 0.8, 1 - fade(t, 0.53, 0.73));
   }
   if (rise > 0) {
     drawKongi(bodyX, bodyY, radius, {
@@ -894,7 +594,7 @@ function zed(x, y, r, rot, alpha) {
   ctx.translate(x, y);
   ctx.rotate(rot);
   ctx.globalAlpha *= alpha;
-  gesture(ps, 0.195 * r, dark ? '#b9ceff' : '#354bb8', 102, 0.36);
+  brush.gesture(ctx, ps, 0.195 * r, dark ? '#b9ceff' : '#354bb8', 102, 0.36);
   ctx.restore();
 }
 const looseEnd = series(
@@ -951,7 +651,7 @@ function snooze({ intro: t, reaction: u, hoverWeight: h, tap: v, dx, dy, breath:
   const air = pow(wave(t, 0.15, 0.4), 1.4) * 8;
   const y = 68 - 60 * sy - air;
   shade(-3, 70, 85 - air, 11, 0.32 - air * 0.007);
-  gesture(
+  brush.gesture(ctx,
     looseEnd.map(([x, y], i) => [
       x + sin(t * TAU + i * 0.08) * 2,
       y - air * (i / 72) ** 3 - 2.4 * laugh * sin(i * 0.08 + v * TAU * 4) + 2 * breath * cos(i * 0.055),
@@ -1037,7 +737,7 @@ function glide(motion) {
   ctx.save();
   ctx.setLineDash([5.3, 6.2]);
   ctx.lineDashOffset = 40 * (1 - arrive);
-  stroke(trail.slice(0, Math.max(1, Math.floor(trail.length * fade(t, 0.05, 0.76)))), dark ? '#94b2ff' : cobalt, 2.1, 0.93);
+  brush.stroke(ctx, trail.slice(0, Math.max(1, Math.floor(trail.length * fade(t, 0.05, 0.76)))), dark ? '#94b2ff' : cobalt, 2.1, 0.93);
   ctx.restore();
   paperPlane(
     px,
