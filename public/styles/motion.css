@@ -135,7 +135,6 @@ input, textarea, [contenteditable="true"], .review-text, .read-answer, .note-cop
   }
   .spec-group[open]::details-content { height: auto; opacity: 1; }
   .scard { transition: border-color .18s, box-shadow .18s, background-color .18s; }
-  #spec-detail > :is(.spec-overview,.fb,.spec-form:not(.new-record)),
   .tr-document, .tr-media > :is(.fm-media, jasoseol-pdf, iframe) {
     animation: detail-open .29s cubic-bezier(.2,.75,.3,1) backwards;
   }
@@ -202,7 +201,6 @@ input, textarea, [contenteditable="true"], .review-text, .read-answer, .note-cop
   }
   .new-record > :is(.mat-notes, .spec-files-sec) { animation-delay: 55ms; }
   .new-record > .mat-struct { animation-delay: 105ms; }
-  .spec-form .fc-add { animation: field-open .35s ease-out; }
   .modal:has(form[data-form]), .modal:has(.fmodal), .modal:has(.extract-panel) {
     animation: record-open .23s cubic-bezier(.2,1.09,.32,1);
   }

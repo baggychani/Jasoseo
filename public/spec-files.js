@@ -69,16 +69,12 @@ const SpecFiles = (() => {
     const sig = id + '|' + (list ? list.map((f) => `${f.name}:${fileVersion(f)}`).join('/') : 'loading');
     if (el.dataset.sig === sig) return; // 똑같으면 손대지 않음 (PDF 미리보기를 다시 띄우지 않게)
     el.dataset.sig = sig;
+    const count = list?.length ?? S.specFiles[id] ?? 0;
     const n = $('#spec-fcount');
-    if (n) n.textContent = list?.length || '';
+    if (n) n.textContent = count || '';
     const extract = $('[data-act="spec-extract"]');
     if (extract) extract.hidden = !list?.some(SpecExtract.supported);
-    if (!list) { // 처음 여는 항목: 개수만큼 빈 카드 (자리가 튀지 않게)
-      const c = S.specFiles[id] || 0;
-      el.innerHTML = `<div class="fgrid">${'<div class="fcard fc-skel late"><div class="fc-prev"></div><div class="fc-foot"><i class="sk"></i></div></div>'.repeat(c)}</div>`;
-      return;
-    }
-    if (!list.length) {
+    if (!count) {
       el.innerHTML = `<button class="drop big" data-act="spec-file-pick">
         <span class="drop-ic">${UPLOAD_I}</span>
         <b>${curSpec().draft ? '저장 후 파일 올리기' : '원본 파일 올리기'}</b>
@@ -86,7 +82,20 @@ const SpecFiles = (() => {
       </button>`;
       return;
     }
-    el.innerHTML = `<div class="fgrid">${list.map((f) => {
+    // 파일 추가는 처음부터 제자리에 둔다. 목록이 도착해도 버튼과 키보드 포커스는 유지한다.
+    let cards = $('.fc-items', el);
+    if (!cards) {
+      el.innerHTML = `<div class="fgrid">
+        <div class="fc-items"></div>
+        <button class="fcard fc-add" data-act="spec-file-pick"><span class="drop-ic">${UPLOAD_I}</span><b>파일 추가</b></button>
+      </div>`;
+      cards = $('.fc-items', el);
+    }
+    if (!list) {
+      cards.innerHTML = '<div class="fcard fc-skel late" aria-hidden="true"><div class="fc-prev"></div><div class="fc-foot"><i class="sk"></i></div></div>'.repeat(count);
+      return;
+    }
+    cards.innerHTML = list.map((f) => {
       const src = specFileSrc(id, f), view = VIEW_EXT.test(f.name);
       const prev = IMG_EXT.test(f.name) ? `<img src="${src}" alt="" decoding="async">`
         : /\.pdf$/i.test(f.name) ? `<img class="fc-pdf" src="${specThumbSrc(id, f)}" alt="" decoding="async" data-ext="PDF">`
@@ -102,9 +111,7 @@ const SpecFiles = (() => {
           ${AttachmentControls.remove('spec-file-delete', f.name)}
         </div>
       </div>`;
-    }).join('')}
-      <button class="fcard fc-add" data-act="spec-file-pick"><span class="drop-ic">${UPLOAD_I}</span><b>파일 추가</b></button>
-    </div>`;
+    }).join('');
     for (const im of $$('.fc-prev img', el)) if (im.complete) im.classList.add('ready');
     setTimeout(() => { for (const n of $$('.fc-prev iframe, .fc-prev img', el)) n.classList.add('ready'); }, 2000); // load를 못 받아도 결국 보이게
   }

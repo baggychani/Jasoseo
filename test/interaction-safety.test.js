@@ -125,6 +125,43 @@ test('스펙 입력의 Tab 순서와 자동 만료일 갱신, 직접 입력한 �
   assert.equal(manual.expires, '2030-01-01');
 });
 
+test('스펙 파일을 읽는 동안 개수와 추가 버튼을 먼저 표시하고 빈 카드만 교체한다', async () => {
+  const { run, ctx, nodes, S } = page();
+  run(script('specs'));
+  run(script('project-files'));
+  run(script('spec-files'));
+  S.route = { view: 'specs', sid: 'x' };
+  S.specs = [{ id: 'x' }];
+  ctx.UPLOAD_I = '';
+  ctx.AttachmentControls = { remove: () => '' };
+  const count = nodes['#spec-fcount'] = {};
+  let cards, renders = 0;
+  const files = nodes['#spec-files'] = {
+    dataset: {}, querySelectorAll: () => [],
+    querySelector: selector => selector === '.fc-items' ? cards : null,
+    set innerHTML(html) {
+      renders++;
+      this.html = html;
+      cards = html.includes('class="fc-items"') ? {} : null;
+    },
+  };
+  const specFiles = run('SpecFiles');
+  specFiles.setCounts({ x: 4 });
+  ctx.api = async () => Array.from({ length: 4 }, (_, i) => ({ name: i + '.txt', size: 12 }));
+  const loading = specFiles.load('x');
+  assert.equal(count.textContent, 4);
+  assert.match(files.html, /파일 추가/);
+  assert.equal(cards.innerHTML.match(/fc-skel/g).length, 4);
+  await loading;
+  assert.equal(renders, 1);
+  assert.equal(cards.innerHTML.match(/spec-file-view/g).length, 4);
+  assert.doesNotMatch(cards.innerHTML, /fc-skel/);
+  ctx.api = async () => [];
+  await specFiles.load('x', true);
+  assert.equal(count.textContent, '');
+  assert.match(files.html, /원본 파일 올리기/);
+});
+
 test('파일 개수가 같아도 버전이 바뀌면 목록 캐시를 비운다', async () => {
   const { run, ctx } = page();
   run(script('spec-files'));
