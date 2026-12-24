@@ -77,7 +77,7 @@ function watchUpdates() {
       $('#app').inert = true;
     }
     box.innerHTML = `<div class="sywall-card" role="dialog" aria-modal="true" aria-labelledby="upd-title" tabindex="-1">
-      <img class="upd-icon" src="/logo.png" alt="">${body}${acts ? `<div class="sy-acts">${acts}</div>` : ''}</div>`;
+      <span class="upd-icon" aria-hidden="true"><i></i><i></i><i></i></span>${body}${acts ? `<div class="sy-acts">${acts}</div>` : ''}</div>`;
     ($('.btn.primary', box) || $('.sywall-card', box)).focus({ preventScroll: true });
   }
   function hide() {
@@ -92,7 +92,12 @@ function watchUpdates() {
       <p>나중에를 선택하면 자소서랍 창을 모두 닫을 때 설치해요.</p>`,
       '<button class="btn ghost" data-upd="later">나중에</button><button class="btn primary" data-upd="now">지금 업데이트</button>');
   }
-  const progress = text => show(`<h2 id="upd-title">업데이트하고 있어요</h2><div class="sy-live" role="status"><i></i>${text}</div>`);
+  function progress(text) {
+    // 저장에서 설치로 넘어갈 때 로고의 움직임과 대화상자 포커스를 유지한다.
+    const status = box && $('.sy-live span', box);
+    if (status) status.textContent = text;
+    else show(`<h2 id="upd-title">업데이트하고 있어요</h2><div class="sy-live" role="status"><i></i><span>${esc(text)}</span></div>`);
+  }
   function showFailure() {
     show('<h2 id="upd-title">업데이트를 마치지 못했어요</h2><p>' + esc(failure) + '</p>',
       '<button class="btn ghost" data-upd="later">닫기</button>' +
