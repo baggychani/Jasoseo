@@ -3,7 +3,7 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { writeJSONAtomic, newId, stamp, createDailyBackup, httpError } = require('./data-files');
+const { writeJSONAtomic, replaceFile, newId, stamp, createDailyBackup, httpError } = require('./data-files');
 
 const listHash = bytes => crypto.createHash('sha1').update(bytes).digest('hex').slice(0, 16);
 const validList = list => Array.isArray(list) && list.every(x => x && typeof x.id === 'string');
@@ -84,7 +84,8 @@ function createListStore({ root, dirs, daily = createDailyBackup(dirs, console.w
   async function writeTrashList(k, list) {
     const tmp = `${TRASH_LIST(k)}.${newId()}.tmp`;
     await fsp.writeFile(tmp, list.map((x) => JSON.stringify(x)).join('\n') + (list.length ? '\n' : ''), 'utf8');
-    await fsp.rename(tmp, TRASH_LIST(k));
+    try { await replaceFile(tmp, TRASH_LIST(k)); }
+    catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
   }
 
   return { readList, readListState, saveList, readTrashList, writeTrashList, trashKey };

@@ -376,12 +376,13 @@ async function route({ placeSheet = false } = {}) {
   LibraryDrafts.leaveBlank();
   document.body.classList.remove('focus');
   // 자격·스펙 안에서 항목만 바꿀 때는 목록·검색칸은 두고 오른쪽만 바꿈 (깜빡임 없이)
-  if (prevView === 'specs' && S.route.view === 'specs' && $('#spec-detail')) { softSpecs(); renderNav(); return; }
+  if (prevView === 'specs' && S.route.view === 'specs' && $('#spec-detail')) { softSpecs(); renderNav(); showPicked(); return; }
   const next = S.route;
   const show = () => {
     if (S.route !== next) return AppMotion.skipTransition(); // 첫 프레임 전에 다른 주소로 이동
     render();
     $('#main').scrollTop = 0;
+    showPicked();
   };
   // 전체 화면 안에서 내보내기 → 양식 재사용처럼 이동할 때는 종이를 다시 놓지 않는다.
   const wasSheet = prevView === 'new' || prevView === 'transfer';
@@ -393,6 +394,13 @@ async function route({ placeSheet = false } = {}) {
     return AppMotion.liftSheet(show);
   }
   show();
+}
+
+// 좁은 창에서는 내용이 목록 아래에 놓인다. 목록에서 고른 항목이 화면 밖에 열리지 않게 그 자리로 내려간다.
+function showPicked() {
+  const list = $('.mats-list'), detail = $('.mats-detail');
+  if (!list || !(S.route.mid || S.route.sid)) return;
+  if (detail.getBoundingClientRect().top >= list.getBoundingClientRect().bottom) detail.scrollIntoView({ block: 'start' });
 }
 
 function render() {
@@ -745,8 +753,9 @@ const ACTIONS = {
       <div><b>projects/</b><span>지원서별 현재 내용</span></div>
       <div><b>history/</b><span>문항별 수정 기록</span></div>
       <div><b>backups/</b><span>날마다 그날 마지막 상태</span></div>
-      <div><b>files/</b><span>지원서·자격·스펙별로 넣어 둔 파일</span></div>
+      <div><b>files/</b><span>지원서·자격·스펙·소재에 넣어 둔 파일</span></div>
       <div><b>specs.json</b><span>자격·스펙 목록</span></div>
+      <div><b>materials.json</b><span>소재 목록</span></div>
       <div><b>trash/</b><span>삭제한 지원서·소재·파일</span></div>
     </div>
     <div class="modal-foot">
@@ -980,6 +989,7 @@ async function init() {
     S.matVersion = mats.version;
     await EditorSave.recoverListDrafts();
     S.dataDir = info.dataDir;
+    LibraryDrafts.adoptOldFolder();
     aiPurgeChats(info.purgedProjects || []);
     LibraryDrafts.load();
     S.sync = info.sync;

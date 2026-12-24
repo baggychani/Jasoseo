@@ -148,7 +148,7 @@ async function openSyncModal() {
     box.innerHTML = `${head(`${esc(provider)}에 연결`, `<code class="sy-path">${esc(pv.target)}</code>`, c.kind === 'gdrive' || provider === 'Google Drive')}
       ${sumRow('폴더', pv.there)}
       ${sumRow('이 컴퓨터', pv.here)}
-      <p class="sy-note">${there ? '나중에 연결하는 컴퓨터라면 <b>폴더 데이터 쓰기</b>를 고르세요. ' : ''}바뀌는 쪽 데이터는 프로그램 폴더의 <code>data-backups</code>에 보관해요.</p>
+      <p class="sy-note">${there ? '나중에 연결하는 컴퓨터라면 <b>폴더 데이터 쓰기</b>를 고르세요. ' : ''}바뀌는 쪽 데이터는 이 컴퓨터의 데이터 폴더 옆 <code>data-backups</code>에 보관해요.</p>
       <p class="sy-err" hidden></p>
       <div class="sy-foot">
         <button class="btn ghost" data-back>뒤로</button><span class="sp"></span>

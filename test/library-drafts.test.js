@@ -8,7 +8,7 @@ function editor(view) {
   const S = { dataDir: 'folder', materials: [], specs: [], route: { view, [view === 'specs' ? 'sid' : 'mid']: 'a' } };
   const project = { id: 'p', questions: [{ id: 'q', materialIds: [] }] };
   const localStorage = Object.create({
-    setItem(k, v) { this[k] = v; }, getItem(k) { return this[k]; }, removeItem(k) { delete this[k]; },
+    setItem(k, v) { this[k] = v; }, getItem(k) { return Object.hasOwn(this, k) ? this[k] : null; }, removeItem(k) { delete this[k]; },
   });
   const ctx = {
     S, localStorage, project, ACTIONS: {}, window: { addEventListener() {} },
@@ -85,4 +85,55 @@ test('소재를 저장하는 사이에 더 쓴 글도 목록에 남고, 쓰던 �
   assert.equal(S.materials[0].notes, '첫 줄 그리고 더');
   assert.deepEqual(ctx.dirtyLists, ['materials']);
   assert.equal(Object.keys(ctx.localStorage).length, 0);
+});
+
+test('저장이 끝났는데 남은 소재 임시본은 치우고, 더 쓴 글이 있을 때만 이어받는다', () => {
+  const ctx = editor('materials'), { S, drafts, localStorage } = ctx;
+  const key = 'jaso-library:folder:a';
+  const leave = item => localStorage.setItem(key, JSON.stringify({ type: 'materials', item: { id: 'a', draft: true, ...item } }));
+  S.materials = [{ id: 'a', notes: '저장된 글', updatedAt: 5 }];
+  leave({ notes: '저장된 글', updatedAt: 5 });
+  drafts.load();
+  assert.equal(localStorage.getItem(key), null);
+  assert.deepEqual(ctx.dirtyLists, []);
+
+  // 치우지 않으면 소재를 지운 뒤 다시 켰을 때 되살아난다.
+  S.materials = [];
+  drafts.load();
+  assert.equal(drafts.get('a'), undefined);
+
+  S.materials = [{ id: 'a', notes: '저장된 글', updatedAt: 5 }];
+  leave({ notes: '저장된 글에 더 쓴 글', updatedAt: 9 });
+  drafts.load();
+  assert.equal(S.materials[0].notes, '저장된 글에 더 쓴 글');
+  assert.equal(S.materials[0].draft, undefined);
+  assert.deepEqual(ctx.dirtyLists, ['materials']);
+  assert.ok(localStorage.getItem(key));
+  drafts.load();
+  assert.equal(localStorage.getItem(key), null);
+  assert.deepEqual(ctx.dirtyLists, ['materials']);
+});
+
+test('옛 이름의 자료 폴더에 적어 둔 브라우저 기록을 새 폴더로 한 번만 옮긴다', () => {
+  const { S, drafts, localStorage } = editor('specs');
+  const dir = name => encodeURIComponent('C:\\Users\\me\\AppData\\Local\\' + name + '\\data');
+  const old = dir('Jasoseol'), now = dir('Jasoseorab');
+  const get = key => localStorage.getItem(key);
+  localStorage.setItem(`jaso-library:${old}:a`, JSON.stringify({ type: 'specs', item: { id: 'a', name: 'TEPS', draft: true } }));
+  localStorage.setItem(`ai-chat:${old}:p`, '[1]');
+  localStorage.setItem(`ai-chat:${now}:p`, '[2]');
+  localStorage.setItem(`ai-scope:${old}`, '"current"');
+  localStorage.setItem('ai-chat:elsewhere:p', '[3]');
+  S.dataDir = 'folder';
+  drafts.adoptOldFolder();
+  assert.equal(get(`ai-chat:${old}:p`), '[1]');
+  S.dataDir = decodeURIComponent(now);
+  drafts.adoptOldFolder();
+  drafts.adoptOldFolder();
+  assert.equal(get(`ai-chat:${now}:p`), '[1,2]');
+  assert.equal(get(`ai-scope:${now}`), '"current"');
+  assert.equal(get(`ai-chat:${old}:p`), null);
+  assert.equal(get('ai-chat:elsewhere:p'), '[3]');
+  drafts.load();
+  assert.equal(drafts.get('a').name, 'TEPS');
 });

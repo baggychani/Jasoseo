@@ -18,16 +18,24 @@ async function writeJSONAtomic(file, data) {
   const json = JSON.stringify(data, null, 2);
   const tmp = `${file}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   await fsp.writeFile(tmp, json, 'utf8');
-  // Windows에서 백신·구글 드라이브가 파일을 잠깐 잡고 있으면 rename이 실패함 → 조금 기다렸다 다시
+  try {
+    await replaceFile(tmp, file);
+    return json;
+  } catch (e) {
+    // 원본에 직접 덮어쓰다 중단되면 최신 정상본까지 잃는다. 브라우저 임시본으로 재시도.
+    await fsp.unlink(tmp).catch(() => {});
+    throw e;
+  }
+}
+
+// Windows에서 백신·구글 드라이브가 파일을 잠깐 잡고 있으면 rename이 실패함 → 조금 기다렸다 다시
+const HELD = ['EPERM', 'EBUSY', 'EACCES'];
+async function replaceFile(from, to) {
   for (let i = 0; ; i++) {
-    try {
-      await fsp.rename(tmp, file);
-      return json;
-    } catch (e) {
-      if (i < 6 && ['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) { await new Promise((r) => setTimeout(r, 60 * (i + 1))); continue; }
-      // 원본에 직접 덮어쓰다 중단되면 최신 정상본까지 잃는다. 브라우저 임시본으로 재시도.
-      await fsp.unlink(tmp).catch(() => {});
-      throw e;
+    try { return await fsp.rename(from, to); }
+    catch (e) {
+      if (i >= 6 || !HELD.includes(e.code)) throw e;
+      await new Promise((r) => setTimeout(r, 60 * (i + 1)));
     }
   }
 }
@@ -89,4 +97,4 @@ function httpError(status, message) {
   return e;
 }
 
-module.exports = { createDailyBackup, readJSON, writeJSONAtomic, today, logTime, stamp, ID_RE, safeId, newId, httpError };
+module.exports = { createDailyBackup, readJSON, writeJSONAtomic, replaceFile, HELD, today, logTime, stamp, ID_RE, safeId, newId, httpError };

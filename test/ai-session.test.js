@@ -108,3 +108,18 @@ test('ChatGPT 초안과 진행 중인 요청은 지원서별로, 선택 구절�
   assert.ok(storage.has('ai-chat:demo:A'));
   assert.ok(storage.has('ai-chat:copy:B'));
 });
+
+test('제목 없는 소재는 첫 줄로 부르고, 사진과 파일 표시는 ChatGPT에 보내지 않는다', () => {
+  const material = { id: 'm', title: '', tags: [], notes: '야학에서 가르쳤다\n[[사진: 교실.png|60%]]\n출석률이 올랐다' };
+  const page = vm.createContext({
+    ACTIONS: {}, Event, window: { addEventListener() {}, dispatchEvent() {} }, document: { addEventListener() {} }, fetch: async () => ({ ok: false }),
+    $: () => null, S: { prefs: {}, materials: [material], specs: [] }, NoteEditor: require('../public/note-editor'), MAT_FIELDS: [['action', '내가 한 일']],
+    materialName: m => m.title || m.notes.split('\n')[0], UNIT_LABEL: {}, P_STATUS: {}, fmt: String, measure: () => 0,
+  });
+  vm.runInContext(fs.readFileSync(require.resolve('../public/ai.js'), 'utf8'), page);
+  const q = { id: 'q', title: '협업', prompt: '', content: '', status: 'draft', limit: { unit: 'none' }, materialIds: ['m'] };
+  const text = page.aiInstructions({ name: '기관', questions: [q] }, q);
+  assert.match(text, /- 연결한 소재: 야학에서 가르쳤다\n/);
+  assert.match(text, /### 야학에서 가르쳤다\n- 메모: 야학에서 가르쳤다\n출석률이 올랐다\n/);
+  assert.doesNotMatch(text, /\[\[사진/);
+});

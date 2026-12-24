@@ -5,7 +5,7 @@ const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
 const storage = require('./sync-storage');
-const { newId, httpError } = require('./data-files');
+const { newId, httpError, HELD } = require('./data-files');
 
 const LOCK_STALE = 150 * 1000;
 
@@ -65,7 +65,14 @@ function createDeviceLock(machine) {
     const tmp = file + '.' + newId() + '.tmp';
     try {
       fs.writeFileSync(tmp, json, { flag: 'wx' });
-      fs.renameSync(tmp, file);
+      // 드라이브가 사용 표시를 올리는 중이면 잠깐 바꿀 수 없다. 이 함수는 도중에 다른 요청이 끼어들면 안 돼 멈춰서 기다린다.
+      for (let i = 0; ; i++) {
+        try { fs.renameSync(tmp, file); break; }
+        catch (e) {
+          if (i >= 5 || !HELD.includes(e.code)) throw e;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * (i + 1));
+        }
+      }
     } finally { fs.rmSync(tmp, { force: true }); }
   }
 

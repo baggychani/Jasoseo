@@ -13,6 +13,23 @@ const LibraryDrafts = (() => {
     entries.set(item.id, { type, item, link, filled: false });
   }
 
+  // 1.4.1에서 자료 폴더 이름이 바뀌어, 폴더별로 적어 둔 AI 대화와 쓰다 만 스펙이 보이지 않게 됐다. 새 이름으로 옮긴다.
+  function adoptOldFolder() {
+    const old = S.dataDir.replace(/([\\/])Jasoseorab([\\/]data)$/, '$1Jasoseol$2');
+    if (old === S.dataDir) return;
+    const from = encodeURIComponent(old), to = encodeURIComponent(S.dataDir);
+    try {
+      for (const key of Object.keys(localStorage)) {
+        const [kind, folder, ...rest] = key.split(':');
+        if (!['jaso-library', 'ai-chat', 'ai-scope'].includes(kind) || folder !== from) continue;
+        const next = [kind, to, ...rest].join(':'), was = localStorage.getItem(key), is = localStorage.getItem(next);
+        if (is === null) localStorage.setItem(next, was);
+        else if (kind === 'ai-chat') localStorage.setItem(next, JSON.stringify([...JSON.parse(was), ...JSON.parse(is)]));
+        localStorage.removeItem(key);
+      }
+    } catch { /* 옮기지 못한 기록은 옛 이름 그대로 남기고 다음에 다시 옮긴다. */ }
+  }
+
   function load() {
     entries.clear();
     let keys;
@@ -22,7 +39,18 @@ const LibraryDrafts = (() => {
       try {
         const { type, item, link } = JSON.parse(localStorage.getItem(key));
         if (!['specs', 'materials'].includes(type) || !item?.draft || !/^[a-z0-9]+$/.test(item.id)
-          || key !== prefix() + item.id || S[type].some(x => x.id === item.id)) continue;
+          || key !== prefix() + item.id) continue;
+        const index = S[type].findIndex(x => x.id === item.id);
+        if (index >= 0) {
+          // 저장은 됐는데 창이 닫혀 남은 임시본. 그대로 두면 그 항목을 지운 뒤에 되살아난다. 더 쓴 글이 있을 때만 이어받는다.
+          if (type === 'materials' && item.updatedAt > (S[type][index].updatedAt || 0)) {
+            delete item.draft;
+            S[type][index] = item;
+            markListDirty(type);
+            if (link) attach(item.id, link);
+          } else localStorage.removeItem(key); // 이어받은 글은 저장된 것을 다음에 확인하고 치운다
+          continue;
+        }
         entries.set(item.id, { type, item, link, filled: true });
       } catch { /* 읽지 못한 임시본은 원본 그대로 둔다. */ }
     }
@@ -181,5 +209,5 @@ const LibraryDrafts = (() => {
   window.addEventListener('beforeunload', e => {
     if ([...entries.values()].some(x => x.failed || x.saving)) { e.preventDefault(); e.returnValue = ''; }
   });
-  return { start, load, resume, get, leaveBlank, update, menu, controls, notice, ensure, save };
+  return { start, adoptOldFolder, load, resume, get, leaveBlank, update, menu, controls, notice, ensure, save };
 })();

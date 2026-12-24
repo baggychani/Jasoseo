@@ -96,8 +96,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
   // ---------- 소재 창고 화면 ----------
   function renderMaterials() {
     const mid = S.route.mid;
-    const tags = [...new Set(S.materials.flatMap((m) => m.tags || []))].sort((a, b) => a.localeCompare(b, 'ko'));
-    if (S.matFilter.tag && !tags.includes(S.matFilter.tag)) S.matFilter.tag = '';
+    const listTop = $('.mats-list')?.scrollTop || 0; // 소재를 고를 때마다 목록이 맨 위로 돌아가지 않게
     $('#main').innerHTML = `
     <div class="mats">
       <div class="mats-list">
@@ -106,10 +105,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
           <button class="btn primary small add-btn" data-act="new-material">${PLUS_I}추가</button>
         </div>
         <input id="mat-search" type="search" placeholder="제목, 내용, 태그 검색" value="${esc(S.matFilter.q)}">
-        ${tags.length ? `<div class="chips tag-row">
-          <button class="chip ${!S.matFilter.tag ? 'active' : ''}" data-act="mat-tag" data-tag="">전체</button>
-          ${tags.map((t) => `<button class="chip ${S.matFilter.tag === t ? 'active' : ''}" data-act="mat-tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}
-        </div>` : ''}
+        <div class="chips tag-row"></div>
         <div id="mat-cards"></div>
       </div>
       <div class="mats-detail" id="mat-detail"></div>
@@ -119,12 +115,25 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
       renderMatCards();
     });
     $('#mat-detail').addEventListener('input', editMaterialField);
+    // 태그 칸에서 바로 다른 버튼을 누를 수 있으니, 그 클릭이 끝난 뒤에 태그와 소재 목록을 바꾼다.
+    $('#mat-detail').addEventListener('change', e => { if (e.target.dataset.mbind === 'tags') setTimeout(() => { renderMatTags(); renderMatCards(); }, 300); });
+    renderMatTags();
     renderMatCards();
+    $('.mats-list').scrollTop = listTop;
     renderMatDetail(mid);
     if (mid && mid === createdId) {
       $('#mat-detail .mat-form')?.classList.add('new-record');
     }
     createdId = null;
+  }
+
+  function renderMatTags() {
+    const row = $('.tag-row');
+    if (!row) return;
+    const tags = [...new Set(S.materials.flatMap((m) => m.tags || []))].sort((a, b) => a.localeCompare(b, 'ko'));
+    if (S.matFilter.tag && !tags.includes(S.matFilter.tag)) S.matFilter.tag = '';
+    row.hidden = !tags.length;
+    row.innerHTML = ['', ...tags].map((t) => `<button class="chip ${S.matFilter.tag === t ? 'active' : ''}" data-act="mat-tag" data-tag="${esc(t)}">${t ? '#' + esc(t) : '전체'}</button>`).join('');
   }
 
   function renderMatCards() {
@@ -322,6 +331,7 @@ const { renderMaterials, renderMatTab, materialCount, materialSaved, materialNam
   // 새 소재가 처음 저장되거나 저장에 실패했을 때. 쓰는 중이므로 입력칸은 다시 그리지 않는다.
   function materialSaved(m) {
     if (S.route.view !== 'materials') return;
+    renderMatTags();
     renderMatCards();
     if (S.route.mid === m.id) renderMatFoot(m);
     else if (!S.route.mid) renderMatDetail();

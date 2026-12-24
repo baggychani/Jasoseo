@@ -124,8 +124,9 @@ async function aiStream(body, onText, signal) {
 // ── 문맥: ChatGPT가 매번 받는 지금 지원서·문항 정보
 function aiMatText(m) {
   const head = [m.period, m.role, (m.tags || []).map((t) => '#' + t).join(' ')].filter(Boolean).join(' · ');
-  const body = [...MAT_FIELDS.map(([k, label]) => (m[k] ? `- ${label}: ${m[k]}` : '')), m.notes ? `- 메모: ${m.notes}` : ''].filter(Boolean).join('\n');
-  return `### ${m.title || '제목 없는 소재'}${head ? ` (${head})` : ''}\n${body || '(내용 없음)'}`;
+  const body = [...MAT_FIELDS, ['notes', '메모']].map(([k, label]) => [label, NoteEditor.withoutEmbeds(m[k]).trim()])
+    .filter(([, text]) => text).map(([label, text]) => `- ${label}: ${text}`).join('\n');
+  return `### ${materialName(m)}${head ? ` (${head})` : ''}\n${body || '(내용 없음)'}`;
 }
 function aiLimitLine(L) {
   if (L.unit === 'none') return '분량 제한 없음 (자유 양식)';
@@ -159,7 +160,7 @@ function aiInstructions(p, q, scope = 'full') {
   }));
   const qBlock = (x, i) => {
     const L = x.limit, u = UNIT_LABEL[L.unit] || '';
-    const mats = (x.materialIds || []).map((id) => S.materials.find((m) => m.id === id)?.title).filter(Boolean);
+    const mats = (x.materialIds || []).map((id) => S.materials.find((m) => m.id === id)).filter(Boolean).map(materialName);
     return `### ${i + 1}번 ${x.title || '(제목 없음)'}${i === qi ? '  ← 지금 화면에 열린 문항' : ''}
 - 질문: ${x.prompt || '(질문 없음)'}
 - 분량 기준: ${aiLimitLine(L)}

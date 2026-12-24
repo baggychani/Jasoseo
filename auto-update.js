@@ -78,7 +78,7 @@ function createUpdater({ store, log, restart, latest = latestTag, now = Date.now
   const windows = new Map();
   const ready = new Map();
   const started = now();
-  let lastRequest = now(), lastCheck = -Infinity, pending = null, busy = false, openedOnce = false;
+  let lastTick = now(), lastRequest = now(), lastCheck = -Infinity, pending = null, busy = false, openedOnce = false;
   function activity() { lastRequest = now(); }
   function presence(id, closed, ticket = '') {
     const opened = !closed && !windows.has(id);
@@ -124,6 +124,10 @@ function createUpdater({ store, log, restart, latest = latestTag, now = Date.now
     return null;
   }
   function tick() {
+    // 절전에서 막 깨어나면 열려 있는 창도 오래 소식이 없던 것처럼 보인다. 창이 다시 알릴 때까지 기다린다.
+    const slept = now() - lastTick >= 60000;
+    lastTick = now();
+    if (slept) for (const id of windows.keys()) windows.set(id, now());
     expire();
     if (!openedOnce || busy || !pending || windows.size || now() - lastRequest < 10000) return;
     // 실패한 버전을 창을 닫을 때마다 되풀이해 설치하지 않는다.
