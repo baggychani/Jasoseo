@@ -6,7 +6,10 @@
   const formats = { bold: 1, italic: 2, underline: 4, strike: 8 };
   const normalize = value => typeof value === 'string' ? value.replace(/\r\n?/g, '\n') : '';
   const raw = line => line.runs.map(run => run[0]).join('');
-  const prefix = line => !line.level || line.soft ? '' : '  '.repeat(line.level - 1) + '- ';
+  // num이 있는 줄은 번호 목록이다. 값은 화면과 평문에 보이는 번호 그대로다.
+  const prefix = line => !line.level || line.soft ? '' : '  '.repeat(line.level - 1) + (line.num ? line.num + '. ' : '- ');
+  const NUMBER = /^((?:  ){0,5})([1-9]\d{0,2})\. /;
+  const make = (level, soft, runs, num) => num && level && !soft ? { level, soft, runs, num } : { level, soft, runs };
   const plain = lines => lines.map(line => prefix(line) + raw(line)).join('\n');
   const point = (row, col) => ({ row, col });
   const caret = (row, col) => ({ anchor: point(row, col), focus: point(row, col) });
@@ -15,12 +18,12 @@
   const bounds = sel => order(sel.anchor, sel.focus) > 0 ? [sel.focus, sel.anchor] : [sel.anchor, sel.focus];
   const escape = str => str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-  // 글 사이의 사진과 파일은 '[[사진: 이름]]' 한 줄이다. 평문이 원본이라 이 기능이 없는 옛 버전에서 고쳐도 남는다.
-  const EMBED = /^\[\[(사진|파일): (.+)\]\]$/;
+  // 글 사이의 사진과 파일은 '[[사진: 이름]]' 한 줄이다. 크기를 바꾼 사진은 '[[사진: 이름|60%]]'로 글 너비에 대한 비율을 적는다. 평문이 원본이라 이 기능이 없는 옛 버전에서 고쳐도 남는다.
+  const EMBED = /^\[\[(사진|파일): (.+?)(?:\|(\d{1,3})%)?\]\]$/;
   const PHOTO = /\.(png|jpe?g|gif|webp|bmp)$/i;
   const blank = () => ({ level: 0, soft: false, runs: [] });
   const embedOf = line => line && !line.level && !line.soft ? EMBED.exec(raw(line)) : null;
-  const embedLine = name => ({ level: 0, soft: false, runs: [['[[' + (PHOTO.test(name) ? '사진' : '파일') + ': ' + name + ']]', 0]] });
+  const embedLine = (name, size) => ({ level: 0, soft: false, runs: [['[[' + (PHOTO.test(name) ? '사진' : '파일') + ': ' + name + (size ? '|' + size + '%' : '') + ']]', 0]] });
   const withTail = lines => embedOf(lines[lines.length - 1]) ? lines.concat(blank()) : lines; // 마지막이 사진이어도 이어 쓸 줄을 둔다
   const withoutEmbeds = text => normalize(text).split('\n').filter(row => !EMBED.test(row)).join('\n');
 
@@ -47,11 +50,27 @@
   }
 
   function fromText(text, mask = 0) {
-    const marker = /^((?:  ){0,5})- /.exec(text);
-    return {
-      level: marker ? marker[1].length / 2 + 1 : 0, soft: false,
-      runs: runsOf([marker ? text.slice(marker[0].length) : text, mask]),
-    };
+    const marker = /^((?:  ){0,5})- /.exec(text) || NUMBER.exec(text);
+    return make(marker ? marker[1].length / 2 + 1 : 0, false, runsOf([marker ? text.slice(marker[0].length) : text, mask]), Number(marker?.[2]));
+  }
+
+  // 번호는 서식 정보에도 글자로 저장한다. 번호 목록을 모르는 옛 버전에서 고쳐도 번호와 다른 서식이 남는다.
+  function pack(lines) {
+    let numbered = false;
+    return lines.map(line => {
+      if (!line.soft) numbered = !!line.num;
+      if (!numbered) return line;
+      return make(0, line.soft, line.soft ? line.runs : runsOf([prefix(line), line.runs[0]?.[1] || 0], ...line.runs));
+    });
+  }
+  function unpack(rows) {
+    let level = 0;
+    return rows.map(row => {
+      if (row.soft) return level ? { ...row, level } : row;
+      const marker = !row.level && NUMBER.exec(raw(row));
+      level = marker ? marker[1].length / 2 + 1 : 0;
+      return marker ? make(level, false, runsOf(...slice(row, marker[0].length)), Number(marker[2])) : row;
+    });
   }
 
   function valid(line, i, lines) {
@@ -66,7 +85,7 @@
     // 예전 앱에서 평문만 수정했거나 서식이 손상되었을 때는 평문이 우선이다.
     const rows = rich?.version === 1 && rich.lines;
     if (Array.isArray(rows) && rows.length && rows.every(valid) && plain(rows) === text) {
-      return rows.map(({ level, soft, runs }) => ({ level, soft, runs: runsOf(...runs) }));
+      return unpack(rows.map(({ level, soft, runs }) => ({ level, soft, runs: runsOf(...runs) })));
     }
     return text.split('\n').map(row => fromText(row));
   }
@@ -86,20 +105,21 @@
   const embedButton = (key, label, d) => '<button type="button" data-embed="' + key + '" aria-label="' + label + '" title="' + label + '" tabindex="-1">' + icon(d) + '</button>';
 
   // 화면에 보이는 이름은 data 속성으로만 넣는다. 줄의 textContent는 언제나 저장되는 평문과 같아야 한다.
-  function renderEmbed([source, kind, name], files, editable) {
+  function renderEmbed([source, kind, name, size], files, editable) {
     const label = escape(name), src = escape(files.url(name)), photo = kind === '사진';
     return '<div class="note-line note-embed ' + (photo ? 'note-photo' : 'note-file') + '" data-level="0" data-name="' + label + '" data-src="' + src +
-      '" contenteditable="false" role="group" aria-label="' + kind + ' ' + label + '"><span class="note-embed-src">' + escape(source) + '</span>' +
+      '" contenteditable="false" role="group" aria-label="' + kind + ' ' + label + '"' + (photo && size ? ' style="width:' + Number(size) + '%"' : '') + '><span class="note-embed-src">' + escape(source) + '</span>' +
       (photo ? '<img src="' + src + '" alt="' + label + '" draggable="false">'
         : '<span class="note-chip" data-ext="' + escape(/\.([^.]{1,5})$/.exec(name)?.[1].toUpperCase() || '파일') + '" data-label="' + label + '"></span>') +
       '<span class="note-embed-tools">' + embedButton('open', photo ? '크게 보기' : '열기', 'M8 3H3v5M12 3h5v5M8 17H3v-5M12 17h5v-5') +
-      (editable ? embedButton('remove', '글에서 빼기', 'M5 5l10 10M15 5 5 15') : '') + '</span></div>';
+      (editable ? embedButton('remove', '글에서 빼기', 'M5 5l10 10M15 5 5 15') : '') + '</span>' +
+      (editable && photo ? '<span class="note-embed-size" title="끌어서 크기 조절"></span>' : '') + '</div>';
   }
 
   function renderLine(line, files, editable) {
     const embed = files && embedOf(line);
     if (embed) return renderEmbed(embed, files, editable);
-    return '<div class="note-line" data-level="' + line.level + '"' + (line.soft ? ' data-soft="1"' : '') + '>' + markup(line) + '</div>';
+    return '<div class="note-line" data-level="' + line.level + '"' + (line.soft ? ' data-soft="1"' : '') + (line.num ? ' data-num="' + line.num + '"' : '') + '>' + markup(line) + '</div>';
   }
 
   function html(text, rich, files) {
@@ -109,7 +129,7 @@
   // 커서 자리에 사진과 파일을 끼운다. 문장 가운데면 앞뒤로 나눈다.
   function embed(lines, { row, col }, names) {
     const line = lines[row], before = slice(line, 0, col), after = slice(line, col), next = lines[row + 1];
-    const rows = names.map(embedLine);
+    const rows = names.map(name => embedLine(name));
     if (before.length) rows.unshift({ ...line, runs: before });
     const position = caret(row + rows.length, 0);
     if (after.length) rows.push({ ...line, runs: after });
@@ -123,7 +143,7 @@
   function append(text, rich, names) {
     const lines = read(text, rich), row = lines.length - 1;
     const next = embed(lines, point(row, raw(lines[row]).length), names).lines;
-    return { text: plain(next), rich: { version: 1, lines: next } };
+    return { text: plain(next), rich: { version: 1, lines: pack(next) } };
   }
 
   function maskAt(lines, sel) {
@@ -158,13 +178,48 @@
     let first = a.row, last = b.row - (b.row > a.row && b.col === 0 ? 1 : 0);
     while (first > 0 && lines[first].soft) first--;
     while (lines[last + 1]?.soft) last++;
-    const remove = action === 'list' && lines.slice(first, last + 1).every(line => line.level || embedOf(line));
+    const numbered = action === 'number', toggle = numbered || action === 'list';
+    const remove = toggle && lines.slice(first, last + 1).every(line => line.soft || embedOf(line) || (line.level && !!line.num === numbered));
     const next = lines.slice();
     for (let i = first; i <= last; i++) {
       if (embedOf(lines[i])) continue;
       const level = lines[i].level;
-      const value = action === 'list' ? (remove ? 0 : level || 1) : level + (action === 'in' ? 1 : -1);
-      next[i] = { ...lines[i], level: Math.min(MAX_LEVEL, Math.max(0, value)) };
+      const value = toggle ? (remove ? 0 : level || 1) : level + (action === 'in' ? 1 : -1);
+      const to = Math.min(MAX_LEVEL, Math.max(0, value));
+      const num = toggle ? numbered && i - first + 1 : lines[i].num && (to === level ? lines[i].num : 1);
+      next[i] = make(to, lines[i].soft, lines[i].runs, num);
+    }
+    // 번호 하나를 목록에서 빼면 바로 다음 줄이 그 번호를 이어받는다.
+    const after = next[last + 1];
+    if (lines[first].num && !next[first].level && after?.num && after.level === lines[first].level) next[last + 1] = { ...after, num: lines[first].num };
+    return next;
+  }
+
+  const itemNum = (lines, row) => {
+    while (row > 0 && lines[row].soft) row--;
+    return lines[row].num;
+  };
+
+  // 줄이 늘거나 줄거나 깊이가 바뀐 목록만 번호를 다시 매긴다. 글자만 고친 목록은 쓴 번호를 그대로 둔다.
+  function renumber(previous, lines) {
+    const same = (a, b) => a && b && a.level === b.level && a.soft === b.soft && a.num === b.num;
+    let from = 0, tail = 0;
+    while (same(previous[from], lines[from])) from++;
+    if (from === lines.length && from === previous.length) return lines;
+    while (lines.length - tail > from && previous.length - tail > from && same(previous[previous.length - 1 - tail], lines[lines.length - 1 - tail])) tail++;
+    from = Math.min(from, lines.length - 1);
+    let to = Math.max(from, lines.length - 1 - tail);
+    if (lines[from].level) while (from > 0 && lines[from - 1].level) from--;
+    if (lines[to].level) while (lines[to + 1]?.level) to++;
+    const next = lines.slice(), counts = [];
+    for (let i = from; i <= to; i++) {
+      const { level, soft, num } = next[i];
+      if (soft) continue;
+      counts.length = level + 1;
+      if (!level || !num) { counts[level] = 0; continue; }
+      const value = counts[level] ? counts[level] + 1 : num;
+      counts[level] = value;
+      if (value !== num) next[i] = { ...next[i], num: value };
     }
     return next;
   }
@@ -174,13 +229,13 @@
   function replace(lines, sel, text, mask, mode = 'input') {
     const [a, b] = bounds(sel), left = lines[a.row], right = lines[b.row];
     const before = slice(left, 0, a.col), after = slice(right, b.col);
-    const parts = normalize(text).split('\n');
+    const parts = normalize(text).split('\n'), num = itemNum(lines, a.row);
     const inserted = parts.map((part, i) => {
       if (mode === 'paste' && (i || !a.col)) {
         const parsed = fromText(part, mask);
         if (parsed.level) return parsed;
       }
-      return { level: left.level, soft: i ? mode === 'soft' : left.soft, runs: runsOf([part, mask]) };
+      return make(left.level, i ? mode === 'soft' : left.soft, runsOf([part, mask]), num && num + i);
     });
     const first = inserted[0], last = inserted[inserted.length - 1];
     first.runs = runsOf(...before, ...first.runs);
@@ -195,18 +250,33 @@
   function enter(lines, sel, soft, mask) {
     const row = sel.focus.row, line = lines[row];
     if (!soft && collapsed(sel) && line.level && !line.soft && !line.runs.length && !lines[row + 1]?.soft) {
-      return { lines: changeList(lines, sel, 'list'), sel };
+      return { lines: changeList(lines, sel, line.num ? 'number' : 'list'), sel };
     }
     return replace(lines, sel, '\n', mask, soft ? 'soft' : 'enter');
   }
 
   function marker(lines, sel) {
     const { row, col } = sel.focus, line = lines[row];
-    if (line.level || !collapsed(sel) || !/^(?:  ){0,5}-$/.test(raw(line).slice(0, col))) return null;
-    const next = lines.slice(), level = (col + 1) / 2;
-    next[row] = { level, soft: false, runs: slice(line, col) };
+    if (line.level || !collapsed(sel)) return null;
+    const found = /^((?:  ){0,5})(?:[-*•]|([1-9]\d{0,2})[.)])$/.exec(raw(line).slice(0, col));
+    if (!found) return null;
+    const next = lines.slice(), level = found[1].length / 2 + 1;
+    next[row] = make(level, false, slice(line, col), Number(found[2]));
     for (let i = row + 1; next[i]?.soft; i++) next[i] = { ...next[i], level };
     return { lines: next, sel: caret(row, 0) };
+  }
+
+  // 치는 대로 바꾸는 기호. 먼저 맞는 것을 쓴다.
+  const SIGNS = [['←>', '↔'], ['-->', '→'], ['->', '→'], ['<-', '←'], ['=>', '⇒'], ['>=', '≥'], ['<=', '≤'], ['!=', '≠'], ['+-', '±'], ['...', '…']];
+  function autofix(lines, sel, mask) {
+    const { row, col } = sel.focus, line = lines[row], before = raw(line).slice(0, col);
+    const sign = SIGNS.find(([typed]) => before.endsWith(typed));
+    if (sign) return replace(lines, { anchor: point(row, col - sign[0].length), focus: point(row, col) }, sign[1], mask);
+    const bold = /\*\*(?![\s*])[^*]+(?<!\s)\*\*$/.exec(before);
+    if (!bold) return null;
+    const next = lines.slice();
+    next[row] = { ...line, runs: runsOf(...slice(line, 0, bold.index), ...slice(line, bold.index + 2, col - 2).map(([text, flags]) => [text, flags | 1]), ...slice(line, col)) };
+    return { lines: next, sel: caret(row, col - 4) };
   }
 
   const tools = [
@@ -214,7 +284,8 @@
     ['italic', '기울임', 'Ctrl+I', '<i>I</i>'],
     ['underline', '밑줄', 'Ctrl+U', '<u>U</u>'],
     ['strike', '취소선', 'Ctrl+Shift+X', '<s>S</s>'],
-    ['list', '글머리 기호', '', 'M8 4h10M8 10h10M8 16h10M2 4h1M2 10h1M2 16h1'],
+    ['list', '글머리 기호', 'Ctrl+Shift+8', 'M8 4h10M8 10h10M8 16h10M2 4h1M2 10h1M2 16h1'],
+    ['number', '번호 목록', 'Ctrl+Shift+7', 'M8 4h10M8 10h10M8 16h10M2 3.2 3.4 2v5M1.8 13.4c.2-1.6 2.6-1.5 2.5.1 0 1-1.7 1.9-2.5 3.5h2.7'],
     ['out', '내어쓰기', 'Shift+Tab', 'M2 4h16M2 16h16M10 8h8M10 12h8M6 7l-3 3 3 3'],
     ['in', '들여쓰기', 'Tab', 'M2 4h16M2 16h16M10 8h8M10 12h8M3 7l3 3-3 3'],
   ];
@@ -250,19 +321,26 @@
     if (label) bar.setAttribute('aria-label', label + ' 서식');
     body.setAttribute('aria-placeholder', placeholder);
     body.dataset.placeholder = placeholder;
+    // 같은 사진이면 줄에 적힌 크기만 맞춘다.
+    function fit(node, line) {
+      const size = embedOf(line)[3];
+      node.firstChild.textContent = raw(line);
+      node.style.width = size && node.classList.contains('note-photo') ? Number(size) + '%' : '';
+      return node;
+    }
     // 이미 불러온 사진은 다시 그리지 않고 옮겨 쓴다. 줄이 바뀔 때마다 깜빡이지 않게 한다.
     function paint() {
       const loaded = new Map([...body.querySelectorAll('.note-embed')].map(node => [node.dataset.name, node]));
       const box = doc.createElement('div');
       box.innerHTML = lines.map(line => renderLine(line, files, true)).join('');
       for (const node of box.querySelectorAll('.note-embed')) {
-        const old = loaded.get(node.dataset.name);
-        if (old && old.className.includes('note-photo') === node.className.includes('note-photo')) { node.replaceWith(old); loaded.delete(node.dataset.name); }
+        const old = loaded.get(node.dataset.name), line = lines[Array.prototype.indexOf.call(box.childNodes, node)];
+        if (old && old.className.includes('note-photo') === node.className.includes('note-photo')) { node.replaceWith(fit(old, line)); loaded.delete(node.dataset.name); }
       }
       body.replaceChildren(...box.childNodes);
     }
     paint();
-    const getValue = () => ({ text: plain(lines), rich: { version: 1, lines } });
+    const getValue = () => ({ text: plain(lines), rich: { version: 1, lines: pack(lines) } });
 
     function location(node, offset) {
       if (node === body) {
@@ -340,24 +418,27 @@
     function refresh() {
       for (const node of body.querySelectorAll('.is-picked')) node.classList.remove('is-picked');
       if (picked != null) body.children[picked]?.classList.add('is-picked');
-      const sel = saved, mask = activeMask(sel), level = lines[sel.focus.row].level;
+      const sel = saved, mask = activeMask(sel), level = lines[sel.focus.row].level, num = !!itemNum(lines, sel.focus.row);
       body.classList.toggle('is-empty', lines.length === 1 && !level && !lines[0].runs.length);
       for (const button of buttons) {
         const key = button.dataset.noteAction;
-        if (key === 'list' || formats[key]) button.setAttribute('aria-pressed', String(key === 'list' ? !!level : !!(mask & formats[key])));
+        if (key === 'list') button.setAttribute('aria-pressed', String(!!level && !num));
+        else if (key === 'number') button.setAttribute('aria-pressed', String(num));
+        else if (formats[key]) button.setAttribute('aria-pressed', String(!!(mask & formats[key])));
       }
     }
 
     // 한 글자마다 편집면 전체를 교체하지 않는다. 한글 조합 중에는 DOM을 건드리지 않는다.
-    function draw(previous, sel, mask, nativeEdit = false) {
+    function draw(previous, sel, mask, nativeEdit = false, reveal = true) {
       if (body.children.length !== lines.length || body.childNodes.length !== lines.length || (nativeEdit && previous.length !== lines.length)) {
         paint();
       } else {
         for (let i = 0; i < lines.length; i++) {
           if (previous[i] === lines[i] && !nativeEdit) continue;
           const node = body.children[i], line = lines[i];
-          if (embedAt(i) ? node.dataset.name === embedAt(i)[2] : false) continue;
-          if (embedAt(i) || node.className !== 'note-line' || node.dataset.level !== String(line.level) || node.hasAttribute('data-soft') !== line.soft) {
+          if (embedAt(i) && node.dataset.name === embedAt(i)[2]) { fit(node, line); continue; }
+          if (embedAt(i) || node.className !== 'note-line' || node.dataset.level !== String(line.level) || node.hasAttribute('data-soft') !== line.soft ||
+              (node.dataset.num || '') !== String(line.num || '')) {
             node.outerHTML = renderLine(line, files, true);
           } else if (previous[i] !== line && node.innerHTML !== markup(line)) node.innerHTML = markup(line);
         }
@@ -366,7 +447,7 @@
       // 다음 한글 음절의 조합이 바로 시작될 수 있다.
       const existing = nativeEdit && doc.activeElement === body && selection();
       if (nativeEdit && doc.activeElement !== body) saved = sel;
-      else if (!existing || order(existing.anchor, sel.anchor) || order(existing.focus, sel.focus)) place(sel, true);
+      else if (!existing || order(existing.anchor, sel.anchor) || order(existing.focus, sel.focus)) place(sel, reveal);
       pending = mask;
       refresh();
       onChange?.(getValue());
@@ -375,7 +456,7 @@
     function commit(change, before, kind, mask = null, nativeEdit = false) {
       native = null;
       picked = null;
-      if (files) change = { ...change, lines: withTail(change.lines) };
+      change = { ...change, lines: renumber(lines, files ? withTail(change.lines) : change.lines) };
       const now = Date.now();
       const grouped = (kind === 'type' || kind === 'erase') && batch?.kind === kind && now - batch.time < 900 &&
         collapsed(before) && !order(batch.end, before.focus);
@@ -387,7 +468,7 @@
       batch = { kind, time: now, end: change.sel.focus };
       const previous = lines;
       lines = change.lines;
-      draw(previous, change.sel, mask, nativeEdit);
+      draw(previous, change.sel, mask, nativeEdit, kind !== 'size');
     }
     function history(back) {
       const from = back ? undo : redo, to = back ? redo : undo;
@@ -413,7 +494,7 @@
         } else commit({ lines: format(lines, sel, formats[key]), sel }, sel, 'format');
       } else {
         const next = changeList(lines, sel, key);
-        if (next.some((line, i) => line.level !== lines[i].level)) commit({ lines: next, sel }, sel, 'list', collapsed(sel) ? mask : null);
+        if (next.some((line, i) => line.level !== lines[i].level || line.num !== lines[i].num)) commit({ lines: next, sel }, sel, 'list', collapsed(sel) ? mask : null);
         else place(sel);
       }
     }
@@ -421,7 +502,12 @@
       const sel = selection(), mask = activeMask(sel);
       const list = mode === 'input' && text === ' ' && marker(lines, sel);
       if (list) commit(list, sel, 'list', mask);
-      else commit(replace(lines, sel, text, mask, mode), sel, mode === 'paste' ? 'paste' : 'type', mask);
+      else {
+        commit(replace(lines, sel, text, mask, mode), sel, mode === 'paste' ? 'paste' : 'type', mask);
+        // 따로 기록해 되돌리기나 백스페이스 한 번으로 친 글자가 그대로 돌아온다.
+        const fixed = mode === 'input' && text.length === 1 && autofix(lines, saved, mask);
+        if (fixed) commit(fixed, saved, 'auto', mask);
+      }
     }
     function newLine(soft) {
       const sel = selection(), mask = activeMask(sel);
@@ -446,6 +532,7 @@
       const sel = selection(), pos = sel.focus, line = lines[pos.row];
       let range = sel;
       if (collapsed(sel)) {
+        if (back && batch?.kind === 'auto' && !order(batch.end, pos)) return history(true);
         if (back && !pos.col && line.level && !line.soft) return action('out');
         // 사진 옆에서 지우면 먼저 고르고, 한 번 더 누르면 뺀다.
         if (back && !pos.col && embedAt(pos.row - 1)) return pick(pos.row - 1);
@@ -536,6 +623,34 @@
         event.preventDefault();
         if (!composing) pick(Array.prototype.indexOf.call(body.children, node));
       });
+      body.addEventListener('pointerdown', event => {
+        const grip = event.target.closest('.note-embed-size'), node = grip?.parentNode;
+        if (!node || composing || event.button) return;
+        const style = doc.defaultView.getComputedStyle(body), full = body.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const from = node.getBoundingClientRect().width, x = event.clientX;
+        let size = 0;
+        const move = e => {
+          size = Math.min(100, Math.max(15, Math.round((from + e.clientX - x) / full * 100)));
+          node.style.width = size + '%';
+          grip.dataset.size = size + '%';
+        };
+        const done = e => {
+          grip.removeEventListener('pointermove', move);
+          for (const type of ['pointerup', 'pointercancel']) grip.removeEventListener(type, done);
+          delete grip.dataset.size;
+          const row = Array.prototype.indexOf.call(body.children, node), line = lines[row];
+          if (!line || !embedAt(row)) return;
+          if (!size || e.type === 'pointercancel') return fit(node, line);
+          const next = lines.slice();
+          next[row] = embedLine(node.dataset.name, size);
+          commit({ lines: next, sel: caret(row + 1, 0) }, saved, 'size');
+          picked = row;
+          refresh();
+        };
+        grip.setPointerCapture(event.pointerId);
+        grip.addEventListener('pointermove', move);
+        for (const type of ['pointerup', 'pointercancel']) grip.addEventListener(type, done);
+      });
       body.addEventListener('click', event => {
         const node = event.target.closest('[data-embed="remove"]')?.closest('.note-embed');
         if (node) removeEmbed(Array.prototype.indexOf.call(body.children, node));
@@ -552,7 +667,7 @@
     body.addEventListener('beforeinput', event => {
       if (composing || event.isComposing || !event.cancelable) return beginNative();
       const type = event.inputType;
-      const commands = { formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline', formatStrikeThrough: 'strike', insertUnorderedList: 'list' };
+      const commands = { formatBold: 'bold', formatItalic: 'italic', formatUnderline: 'underline', formatStrikeThrough: 'strike', insertUnorderedList: 'list', insertOrderedList: 'number' };
       if (commands[type]) action(commands[type]);
       else if (type === 'insertText' && event.data != null) insert(event.data);
       else if (type === 'insertParagraph' || type === 'insertLineBreak') newLine(type === 'insertLineBreak');
@@ -583,6 +698,7 @@
         refresh();
       }
       else if (ctrl && key === 'KeyZ') history(!event.shiftKey);
+      else if (ctrl && event.shiftKey && (key === 'Digit7' || key === 'Digit8')) action(key === 'Digit7' ? 'number' : 'list');
       else if (ctrl && key === 'KeyY') history(false);
       else if (ctrl && event.shiftKey && key === 'KeyX') action('strike');
       else if (ctrl && !event.shiftKey && ['KeyB', 'KeyI', 'KeyU'].includes(key)) action({ KeyB: 'bold', KeyI: 'italic', KeyU: 'underline' }[key]);
@@ -633,6 +749,6 @@
 
   const letters = new Intl.Segmenter('ko', { granularity: 'grapheme' });
   if (typeof module === 'object' && module.exports) {
-    module.exports = { mount, html, append, withoutEmbeds, model: { embed, embedLine, read, plain, format, changeList, replace, enter, marker, caret, maskAt } };
+    module.exports = { mount, html, append, withoutEmbeds, model: { pack, renumber, autofix, embed, embedLine, read, plain, format, changeList, replace, enter, marker, caret, maskAt } };
   } else globalThis.NoteEditor = { mount, html, append, withoutEmbeds };
 })();

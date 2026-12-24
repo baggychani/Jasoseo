@@ -47,3 +47,12 @@ test('사진 이름의 태그와 따옴표는 실행 가능한 HTML이 되지 �
   assert.doesNotMatch(out, /<img src=x|onerror=alert\(1\)>\.png">/);
   assert.equal((out.match(/<img/g) || []).length, 1);
 });
+
+test('사진 크기는 이름 뒤의 비율로 남고 이름은 그대로 읽는다', () => {
+  const files = { url: name => '/f/' + encodeURIComponent(name) };
+  const text = plain([model.embedLine('a.png', 60)]);
+  assert.equal(text, '[[사진: a.png|60%]]');
+  const out = html(text, null, files);
+  assert.match(out, /data-name="a\.png" data-src="\/f\/a\.png"[^>]* style="width:60%"/);
+  assert.equal(withoutEmbeds('글\n' + text), '글');
+});
