@@ -56,3 +56,19 @@ test('사진 크기는 이름 뒤의 비율로 남고 이름은 그대로 읽는
   assert.match(out, /data-name="a\.png" data-src="\/f\/a\.png"[^>]* style="width:60%"/);
   assert.equal(withoutEmbeds('글\n' + text), '글');
 });
+
+test('소재에 넣은 PDF를 Windows에서 쪽 그림으로 보여 준다', { skip: process.platform !== 'win32' || !process.env.JASO_TEST_PDF }, async t => {
+  const { api, url } = await startServer(t);
+  await api('PUT', '/materials', { base: '', list: [{ id: 'm1', title: '봉사', notes: '' }] });
+  const objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>'];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((body, i) => { const at = pdf.length; pdf += `${i + 1} 0 obj${body}endobj\n`; return at; });
+  const xref = pdf.length;
+  pdf += `xref\n0 4\n0000000000 65535 f \n${offsets.map(at => String(at).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size 4/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  const name = encodeURIComponent('계획서.pdf');
+  assert.equal((await fetch(`${url}/api/materials/m1/files?name=${name}`, { method: 'POST', body: pdf })).status, 200);
+  const page = await fetch(`${url}/api/materials/m1/thumb/${name}?page=1`);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('X-Pdf-Pages'), '1');
+  assert.deepEqual([...new Uint8Array(await page.arrayBuffer())].slice(0, 2), [0xff, 0xd8]);
+});
