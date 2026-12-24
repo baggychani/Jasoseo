@@ -47,7 +47,7 @@ const renderTrash = (() => {
         <label class="trash-set"><span>보관 기간</span>
           <select data-change="trash-days">${days.map(d => opt(d, `${d}일`, S.trashDays)).join('')}${opt(0, '무기한', S.trashDays)}</select>
         </label>
-        ${shredButton('trash-empty', '휴지통 비우기', { disabled: true, deferred: true, hint: '모든 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
+        ${deleteButton('trash-empty', '휴지통 비우기', { disabled: true, hint: '모든 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
       </header>
       <div class="trash-columns">
       <div class="trash-items">
@@ -60,7 +60,7 @@ const renderTrash = (() => {
         <span class="grow"></span>
         <button type="button" class="btn ghost small" data-act="trash-clear-sel" hidden>선택 해제</button>
         <button type="button" class="btn small primary" data-act="trash-restore-selected" hidden>선택 복구</button>
-        ${shredButton('trash-purge-selected', '선택 삭제', { disabled: true, deferred: true, hint: '선택 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
+        ${deleteButton('trash-purge-selected', '선택 삭제', { disabled: true, hint: '선택 항목과 이 브라우저의 해당 지원서 AI 대화를 영구 삭제합니다' })}
       </div>
       <div id="trash-list"><div class="trash-loading" role="status" aria-label="불러오는 중"></div></div>
       </div>
@@ -232,7 +232,7 @@ const renderTrash = (() => {
   }
 
   let requestId = 0;
-  async function loadTrash(lift = false, read = readTrash()) {
+  async function loadTrash(purged = false, read = readTrash()) {
     const request = ++requestId;
     const el = $('#trash-list');
     if (!el) return;
@@ -247,20 +247,26 @@ const renderTrash = (() => {
     }
     const t = read.data;
     const draw = () => { if (request === requestId && el.isConnected) drawTrash(el, t); };
-    if (lift) return AppMotion.liftSheet(draw);
-    draw();
+    if (!purged) return draw();
+    // 실제로 지워진 줄만 빠진다. 지우지 못한 줄은 그대로 남는다.
+    const left = trashIds(t);
+    const rowId = row => { const { kind, key } = $('.tr-check', row).dataset; return itemId(kind, key); };
+    await AppMotion.dropRows({
+      list: el,
+      gone: row => !left.has(rowId(row)),
+      keyOf: node => node.matches('.trow') ? rowId(node) : node.dataset.kind,
+      update: draw,
+    });
   }
+
+  const trashIds = t => new Set(['project', 'material', 'spec', 'file']
+    .flatMap(kind => (t[kind + 's'] || []).map(x => itemId(kind, x.key))));
 
   function drawTrash(el, t) {
     S.trash = t;
     S.trashDays = t.days;
     // 현재 휴지통에 없는 항목은 선택 집합에서 뺀다.
-    const valid = new Set([
-      ...(t.projects || []).map((p) => itemId('project', p.key)),
-      ...(t.materials || []).map((m) => itemId('material', m.key)),
-      ...(t.specs || []).map((x) => itemId('spec', x.key)),
-      ...(t.files || []).map((f) => itemId('file', f.key)),
-    ]);
+    const valid = trashIds(t);
     for (const id of [...selected]) if (!valid.has(id)) selected.delete(id);
     if (previewId && !valid.has(previewId)) {
       previewId = null;
@@ -285,7 +291,7 @@ const renderTrash = (() => {
           ${left(at)}
           <div class="tr-actions">
             <button type="button" class="btn small" data-act="trash-restore" data-kind="${kind}" data-key="${esc(key)}">복구</button>
-            ${shredButton('trash-purge', '완전히 삭제', { data: { kind, key }, deferred: true, hint: kind === 'project' ? '지원서와 이 브라우저의 해당 AI 대화를 영구 삭제합니다' : '영구 삭제되어 복구할 수 없습니다' })}
+            ${deleteButton('trash-purge', '완전히 삭제', { data: { kind, key }, hint: kind === 'project' ? '지원서와 이 브라우저의 해당 AI 대화를 영구 삭제합니다' : '영구 삭제되어 복구할 수 없습니다' })}
           </div>
         </div>
       </li>`;

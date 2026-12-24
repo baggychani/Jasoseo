@@ -101,6 +101,41 @@ const AppMotion = (() => {
   const tearSheet = (tear, update) => paperSheet(tear, 'play', liftSheet, update);
   const joinSheet = (tear, update) => paperSheet(tear, 'join', placeSheet, update);
 
+  // ---------- 목록에서 줄 빼기 (휴지통의 완전히 삭제) ----------
+  // 지운 줄만 옅어지고, 남은 줄이 올라와 빈자리를 메운다. keyOf가 같은 줄을 이어 준다. update는 한 번만 실행한다.
+  async function dropRows({ list, gone, keyOf, update }) {
+    const view = list.getBoundingClientRect();
+    const seen = [...list.querySelectorAll('.trow')].filter(row => {
+      const box = row.getBoundingClientRect();
+      return gone(row) && box.bottom > view.top && box.top < Math.min(view.bottom, innerHeight);
+    });
+    if (!seen.length || calm() || document.hidden) return update();
+    // 묶음의 줄이 모두 지워지면 제목까지 함께 빠진다.
+    const leaving = new Set(seen.map(row => {
+      const sec = row.closest('.trash-sec');
+      return [...sec.querySelectorAll('.trow')].every(gone) ? sec : row;
+    }));
+    await Promise.allSettled([...leaving].map(el =>
+      el.animate({ opacity: [1, 0] }, { duration: 140, easing: 'ease-out', fill: 'forwards' }).finished));
+
+    const tops = () => new Map([...list.querySelectorAll('.trash-sec, .trow')].map(el => [keyOf(el), { el, top: el.getBoundingClientRect().top }]));
+    const before = tops(), scroll = list.scrollTop;
+    update();
+    list.scrollTop = scroll;
+    const after = tops();
+    if (!after.size) return void list.animate({ opacity: [0, 1] }, { duration: 200, easing: 'ease-out' });
+    const shift = new Map();
+    for (const [key, { el, top }] of after) {
+      const old = before.get(key);
+      const by = old ? old.top - top : 0;
+      const parent = el.matches('.trow') ? shift.get(el.closest('.trash-sec')) || 0 : 0;
+      shift.set(el, by);
+      if (Math.abs(by - parent) > .5) {
+        el.animate({ transform: [`translateY(${by - parent}px)`, 'none'] }, { duration: 240, easing: 'cubic-bezier(.25,.8,.3,1)' });
+      }
+    }
+  }
+
   // 이전 화면은 고정하고 새 화면을 버튼의 중심에서 가장 먼 모서리까지 펼친다.
   async function switchTheme(button, update) {
     if (active) return;
@@ -126,5 +161,5 @@ const AppMotion = (() => {
     }
   }
 
-  return { switchTheme, liftSheet, placeSheet, openTear, tearSheet, joinSheet, skipTransition };
+  return { switchTheme, liftSheet, placeSheet, openTear, tearSheet, joinSheet, dropRows, skipTransition };
 })();
