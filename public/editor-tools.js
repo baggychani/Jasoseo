@@ -161,8 +161,9 @@ const { renderSide, renderTabBody, refreshCheck } = (() => {
 
   function renderCheckTab(body) {
     const q = curQuestion();
-    if (!q.content.trim()) {
-      body.innerHTML = '<p class="muted small">본문을 쓰면 문장 길이, 반복 단어, 상투적 표현 등을 점검해 줍니다.</p>';
+    if (qEmpty(q)) {
+      const message = isSubmitted(curProject()) ? NO_SAVED_ANSWER : '본문을 쓰면 문장 길이, 반복 단어, 상투적 표현 등을 점검해 줍니다.';
+      body.innerHTML = `<p class="muted small">${message}</p>`;
       return;
     }
     const a = analyze(q.content);

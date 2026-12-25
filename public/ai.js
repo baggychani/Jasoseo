@@ -165,10 +165,10 @@ function aiInstructions(p, q, scope = 'full') {
 - 질문: ${x.prompt || '(질문 없음)'}
 - 분량 기준: ${aiLimitLine(L)}
 - 지금 분량: ${fmt(measure(x.content, L))}${u}
-- 상태: ${({ draft: '초안', revise: '퇴고 중', done: '완료' })[x.status] || x.status}${mats.length ? `\n- 연결한 소재: ${mats.join(', ')}` : ''}${x.memo ? `\n- 문항 메모 · 개요:\n${x.memo}` : ''}
+- 상태: ${questionState(p, x).label}${mats.length ? `\n- 연결한 소재: ${mats.join(', ')}` : ''}${x.memo ? `\n- 문항 메모 · 개요:\n${x.memo}` : ''}
 
 본문:
-${x.content.trim() ? x.content : '(아직 비어 있음)'}`;
+${x.content.trim() ? x.content : '(저장된 본문 없음)'}`;
   };
   return `너는 한국어 자기소개서 첨삭 코치야. 사용자는 '자소서랍' 앱에서 지원서 하나를 쓰고 있고, 아래는 그 지원서 전체(모든 문항·본문·메모·소재)와 지원자의 자격·스펙 목록이야.
 - 한국어로 답해. 핵심부터, 짧고 구체적으로. 필요하면 목록으로.

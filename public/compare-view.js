@@ -137,12 +137,9 @@ function openComparison(p, q, h) {
       if (!current()) return;
       if (all) JasoWriting.moveComments(q, h.content);
       else q.comments = draft.comments;
-      q.content = all ? h.content : draft.content;
-      q.updatedAt = Date.now();
+      JasoWriting.setAnswer(q, all ? h.content : draft.content);
       $('#ed').value = q.content;
       $('#paste-compare').hidden = true;
-      const status = $('[data-change="q.status"]');
-      if (status) status.hidden = qEmpty(q);
       refreshComments(q);
       updateCounter();
       updateQItem(p, q);

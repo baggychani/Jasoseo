@@ -149,9 +149,9 @@ function limitText(L) {
 }
 
 // ---------- 상수 ----------
-// 본문이 비어 있으면 '작성 전'(따로 고르지 않음). 쓰기 시작하면 아래 셋 중 하나
-const Q_STATUS = { draft: '초안', revise: '퇴고 중', done: '완료' };
-const qEmpty = (q) => !String(q.content || '').trim();
+const { Q_STATUS, isSubmitted, qEmpty, questionState } = JasoWriting;
+const Q_ICON = { empty: '○', cleared: '−', draft: '✎', revise: '↻', done: '✓' };
+const NO_SAVED_ANSWER = '자소서랍에 저장된 본문이 없습니다.';
 const P_STATUS = { writing: '작성 중', submitted: '제출 완료', passed: '서류 합격', failed: '불합격', hold: '보류' };
 const SNAP_TYPE = { auto: '자동', manual: '직접 저장', guard: '보호 보관', restore: '복원 직전', paste: '붙여넣기 전' };
 
@@ -334,7 +334,8 @@ function normalizeQuestion(q, defLimit) {
     content: q.content || '',
     memo: q.memo || '',
     memoRich: q.memoRich ?? null,
-    status: Q_STATUS[q.status] ? q.status : 'draft', // 옛 'todo'(작성 전)는 초안으로
+    status: Object.hasOwn(Q_STATUS, q.status) ? q.status : 'draft',
+    hasWritten: JasoWriting.hasWritten(q),
     materialIds: Array.isArray(q.materialIds) ? q.materialIds : [],
     comments: Array.isArray(q.comments) ? q.comments : [],
     limit: { ...DEFAULT_LIMIT, ...(defLimit || {}), ...(q.limit || {}) },
@@ -447,6 +448,7 @@ function renderProject() {
   ProjectFiles.enter(p);
 
   const dd = p.status === 'writing' ? dday(p.deadline) : null;
+  const submitted = isSubmitted(p);
   const draft = S.recoveryDrafts.has(p.id);
   const qi = q ? p.questions.indexOf(q) : -1;
 
@@ -476,7 +478,7 @@ function renderProject() {
     <div class="proj-body ${q ? '' : 'no-q'}" ${draft ? 'inert' : ''}>
       <nav class="qlist" aria-label="문항 목록">
         ${p.questions.map((x, i) => qItemHtml(p, x, i)).join('')}
-        ${isSubmitted(p) ? '' : '<button class="btn ghost small add-q" data-act="add-question">+ 문항 추가</button>'}
+        ${submitted ? '' : '<button class="btn ghost small add-q" data-act="add-question">+ 문항 추가</button>'}
       </nav>
       <div class="rz" data-rz="ql" role="separator" aria-orientation="vertical" aria-label="문항 목록 너비 조절" tabindex="0" title="끌어서 너비 조절 · 두 번 클릭하면 기본값"></div>
       ${q ? `
@@ -484,11 +486,9 @@ function renderProject() {
         <div class="q-head">
           <div class="q-top">
             <span class="q-badge">${qi + 1}번 문항</span>
-            <select class="chip-select small" data-change="q.status" aria-label="문항 상태" ${qEmpty(q) ? 'hidden' : ''}>
-              ${Object.entries(Q_STATUS).map(([k, v]) => opt(k, v, q.status)).join('')}
-            </select>
+            <select class="chip-select small" data-change="q.status" aria-label="문항 상태"></select>
             <span class="q-limit">${esc(limitText(q.limit))}</span>
-            ${isSubmitted(p) ? '' : '<button class="link-btn" data-act="question-settings">문항 설정</button>'}
+            ${submitted ? '' : '<button class="link-btn" data-act="question-settings">문항 설정</button>'}
           </div>
           <h2 class="q-title">${esc(q.title || '제목 없음')}</h2>
           ${q.prompt ? `<p class="q-prompt">${esc(q.prompt)}</p>` : ''}
@@ -502,10 +502,11 @@ function renderProject() {
           <div class="meter-bar"><i id="m-fill"></i><b id="m-min" title="최소 분량"></b></div>
           <div class="meter-sub" id="m-sub"></div>
         </div>
-        ${isSubmitted(p) ? '<div class="read-only-note">제출한 본문입니다. 수정하려면 지원서 상태를 ‘작성 중’으로 바꾸세요.</div>' : ''}
+        ${submitted ? '<div class="read-only-note">본문을 수정하려면 지원서 상태를 ‘작성 중’으로 바꾸세요.</div>' : ''}
         <div class="answer-wrap">
           <div id="answer-marks" aria-hidden="true"></div>
-          <textarea id="ed" data-bind="content" aria-label="자기소개서 본문" ${isSubmitted(p) ? 'readonly' : ''} spellcheck="false" placeholder="여기에 작성하세요. 자동으로 저장되고, 수정본이 계속 기록됩니다."></textarea>
+          <textarea id="ed" data-bind="content" aria-label="자기소개서 본문" ${submitted ? 'readonly' : ''} spellcheck="false"
+            placeholder="${submitted ? NO_SAVED_ANSWER : '여기에 작성하세요. 자동으로 저장되고, 수정본이 계속 기록됩니다.'}"></textarea>
         </div>
         <div class="ed-foot">
           <div class="ed-tools">
@@ -525,7 +526,7 @@ function renderProject() {
       <aside class="side" id="side"></aside>` : `
       <section class="editor empty-q">
         <p>문항이 없습니다.</p>
-        ${isSubmitted(p) ? '지원서 상태를 ‘작성 중’으로 변경하면 문항을 추가할 수 있습니다.' : '<button class="btn primary" data-act="add-question">+ 문항 추가</button>'}
+        ${submitted ? '지원서 상태를 ‘작성 중’으로 변경하면 문항을 추가할 수 있습니다.' : '<button class="btn primary" data-act="add-question">+ 문항 추가</button>'}
       </section>`}
     </div>
   </div>`;
@@ -534,6 +535,7 @@ function renderProject() {
   if (q) {
     const ed = $('#ed');
     ed.value = q.content;
+    syncQuestionStatus(p, q);
     bindAnnotations(ed, q);
     applyEditorPrefs();
     updateCounter();
@@ -567,7 +569,18 @@ function watchHeadH() {
   syncHeadH();
 }
 
+function syncQuestionStatus(p, q) {
+  const select = $('[data-change="q.status"]');
+  const { key, label, editable } = questionState(p, q);
+  if (select.value === key && select.disabled === !editable) return;
+  select.disabled = !editable;
+  select.innerHTML = editable
+    ? Object.entries(Q_STATUS).map(([k, v]) => opt(k, v, key)).join('')
+    : opt(key, label, key);
+}
+
 function qItemHtml(p, q, i) {
+  const { key, label } = questionState(p, q);
   const v = measure(q.content, q.limit), max = Number(q.limit.max) || 0;
   const w = max ? Math.min(100, (v / max) * 100) : v ? 100 : 0;
   const st = meterState(v, q.limit);
@@ -580,11 +593,12 @@ function qItemHtml(p, q, i) {
         <span class="qcount st-${st}">${fmt(v)}${max ? '/' + fmt(max) : ''}</span>
       </span>
     </span>
-    <span class="qstatus ${qEmpty(q) ? '' : 'qs-' + q.status}" title="${qEmpty(q) ? '작성 전' : Q_STATUS[q.status]}" aria-label="${qEmpty(q) ? '작성 전' : Q_STATUS[q.status]}">${qEmpty(q) ? '○' : { draft: '✎', revise: '↻', done: '✓' }[q.status]}</span>
+    <span class="qstatus qs-${key}" title="${label}" aria-label="${label}">${Q_ICON[key]}</span>
   </a>`;
 }
 
 function updateQItem(p, q) {
+  if (q === curQuestion()) syncQuestionStatus(p, q);
   const el = $(`.qitem[data-qid="${q.id}"]`);
   if (!el) return;
   const i = p.questions.indexOf(q);
@@ -854,7 +868,7 @@ document.addEventListener('input', (e) => {
     const p = curProject(), q = curQuestion();
     if (!p) return;
     if (b === 'content' && q) {
-      if (el.value === q.content) return;
+      if (isSubmitted(p) || el.value === q.content) return;
       if (e.inputType?.startsWith('insertFromPaste') && q.content.trim()) {
         const record = EditorSave.rememberPaste(p, q);
         offerPasteComparison(p, q, record, el.value, editSelection);
@@ -863,11 +877,8 @@ document.addEventListener('input', (e) => {
       if (hint && hint.base === el.value) hint.hidden = true;
       JasoWriting.moveComments(q, el.value, editSelection);
       editSelection = null;
-      q.content = el.value;
+      JasoWriting.setAnswer(q, el.value, e.inputType);
       if (q.comments.length) refreshComments(q);
-      q.updatedAt = Date.now();
-      const sel = $('[data-change="q.status"]');
-      if (sel) sel.hidden = qEmpty(q);
       S.edited.add(`${p.id}/${q.id}`);
       updateCounter();
       updateQItem(p, q);
@@ -884,7 +895,12 @@ document.addEventListener('change', (e) => {
   if (c) {
     const p = curProject(), q = curQuestion();
     if (c === 'p.status' && p) changeProjectStatus(p, el);
-    if (c === 'q.status' && q) { q.status = el.value; markDirty(p); updateQItem(p, q); }
+    if (c === 'q.status' && q) {
+      if (!questionState(p, q).editable || !Object.hasOwn(Q_STATUS, el.value)) return syncQuestionStatus(p, q);
+      q.status = el.value;
+      markDirty(p);
+      updateQItem(p, q);
+    }
   }
 });
 

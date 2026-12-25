@@ -87,10 +87,6 @@ const { renderHome, renderNav, HomeUndo } = (() => {
   }
 
   // ---------- 홈 ----------
-  function questionDone(q) {
-    return q.status === 'done' && !qEmpty(q);
-  }
-
   // 기기 시각으로 고른다. 홈에서 고정 순서 등을 바꿀 때는 같은 문구를 유지한다.
   const homeGreetings = [
     [5, ['고요한 새벽이에요. 반가워요.', '새벽까지 애쓰셨어요.', '지금 떠오른 생각은 한 줄만 남겨도 충분해요.', '잠깐 눈을 붙이고 아침에 다시 읽어 봐도 좋아요.']],
@@ -276,7 +272,7 @@ const { renderHome, renderNav, HomeUndo } = (() => {
 
   function projectCard(p) {
     const dd = p.status === 'writing' ? dday(p.deadline) : null;
-    const done = p.questions.filter(questionDone).length;
+    const done = p.questions.filter(q => questionState(p, q).key === 'done').length;
     return `<a class="pcard ${p.pinned ? 'pinned' : ''}" href="#/p/${p.id}">
       <div class="pc-top">
         ${statusPill(p.status)}

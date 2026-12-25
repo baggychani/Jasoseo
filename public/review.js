@@ -1,7 +1,6 @@
 'use strict';
 
 // app.js 다음에 로드. 지원서 전체를 읽고 보관본·첨삭 메모를 관리한다.
-const isSubmitted = p => ['submitted', 'passed', 'failed'].includes(p.status);
 const reviewClose = '<button type="button" class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button>';
 
 async function changeProjectStatus(p, el) {
@@ -23,6 +22,7 @@ async function changeProjectStatus(p, el) {
 }
 
 function readHtml(p, archived) {
+  const submitted = isSubmitted(p);
   const details = (text, rich) => `<div class="read-memo note-copy">${NoteEditor.html(text, rich)}</div>`;
   return `<div class="read-pages">
     <h3>${esc(p.name)}</h3>
@@ -31,14 +31,16 @@ function readHtml(p, archived) {
     ${p.questions.map((q, i) => {
       const n = measure(q.content, q.limit);
       const state = meterState(n, q.limit);
-      const issue = qEmpty(q) ? '미작성' : state === 'over' ? '분량 초과' : state === 'under' ? '최소 미달' : '';
+      const empty = qEmpty(q);
+      const issue = empty ? (submitted ? '' : questionState(p, q).label)
+        : state === 'over' ? '분량 초과' : state === 'under' ? '최소 미달' : '';
       const pending = q.comments.filter(c => !c.resolved).length;
       return `<section>
         <h4>${i + 1}. ${esc(q.title)}</h4>
         ${q.prompt ? `<div class="read-prompt">${esc(q.prompt)}</div>` : ''}
         <div class="read-meta">${fmt(n)}${UNIT_LABEL[q.limit.unit]} · ${esc(limitText(q.limit))}
           ${issue ? `<strong> · ! ${issue}</strong>` : ''}${pending ? ` · 미해결 메모 ${pending}개` : ''}</div>
-        <div class="read-answer">${esc(q.content)}</div>
+        <div class="read-answer">${empty && submitted ? `<span class="muted">${NO_SAVED_ANSWER}</span>` : esc(q.content)}</div>
         ${archived && (q.memo || q.comments.length) ? `<details><summary>보관한 메모</summary>
           ${q.memo ? details(q.memo, q.memoRich) : ''}${q.comments.map(c => `<p>${c.resolved ? '해결' : '미해결'} · “${esc(c.quote)}”</p>${details(c.text, c.rich)}`).join('')}</details>` : ''}
       </section>`;

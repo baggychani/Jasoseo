@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { moveComments } = require('./public/writing');
+const { isSubmitted, moveComments } = require('./public/writing');
 const JasoDeadline = require('./public/deadline');
 const { readJSON, writeJSONAtomic, newId, safeId, httpError, stamp, createDailyBackup } = require('./data-files');
 
@@ -260,7 +260,7 @@ function createProjectStore({ dirs, log, daily = createDailyBackup(dirs, log) })
     }
 
     // 전체 기록 기능 도입 전에 제출한 지원서는 첫 수정 직전의 원본을 한 번만 보존한다.
-    if (['submitted', 'passed', 'failed'].includes(prev?.status) &&
+    if (prev && isSubmitted(prev) &&
         !(await versionIds(p.id)).some((id) => id.startsWith('submitted-'))) {
       await archiveProject(prev, 'submitted', '기존 제출본 · 수정 전');
     }

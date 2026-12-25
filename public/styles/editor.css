@@ -33,6 +33,11 @@
 .editor.empty-q { align-items: center; justify-content: center; gap: 10px; color: var(--muted); }
 .q-head { margin-bottom: 14px; }
 .q-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.q-top .chip-select { width: 96px; }
+.q-top .chip-select:disabled {
+  appearance: none; padding: 0 10px; text-align: center; opacity: 1; cursor: default;
+  color: var(--text-2); background: var(--sunken); border-color: transparent;
+}
 .q-badge { font-size: 12px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; min-width: 4.9em; } /* 1번·10번이어도 옆 칸이 안 움직이게 두 자리 폭을 미리 잡음 */
 .q-limit { font-size: 12px; color: var(--muted); margin-left: auto; }
 .q-title { font-size: 19px; font-weight: 700; margin-bottom: 4px; }
