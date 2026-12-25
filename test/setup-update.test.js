@@ -74,10 +74,24 @@ test('검증값이 다르거나 없고, 다른 주소이거나 설치 파일이 
     { badSignature: true }, { data: Buffer.from('설치 파읽') }, { data: Buffer.alloc(1000) }, { asset: { digest: null } },
     { asset: { name: 'other.exe' } }, { asset: { browser_download_url: 'https://example.org/Jasoseorab-Setup-1.0.1.exe' } },
     { asset: { size: 1024 ** 3 } },
+    ...['someone/Jasoseo/releases/download/v1.0.1', 'baggychani/a/b/releases/download/v1.0.1', 'baggychani/Jasoseo/releases/download/v1.0.2', 'baggychani//releases/download/v1.0.1']
+      .map(at => ({ asset: { browser_download_url: `https://github.com/${at}/Jasoseorab-Setup-1.0.1.exe` } })),
   ]) {
     const { store, dir, runs } = await fixture(t, options);
     await assert.rejects(store.prepare('v1.0.1'));
     assert.deepEqual((await fs.readdir(dir).catch(() => [])).filter(f => f.endsWith('.exe')), []);
     assert.equal(runs.length, 0);
   }
+});
+
+test('저장소 이름을 바꾸기 전이든 뒤든 같은 번호로 묻고 서명된 설치 파일을 받는다', async t => {
+  for (const name of ['Jasoseo', 'Jasoseorab', 'another.name']) {
+    const { store, calls } = await fixture(t, { asset: { browser_download_url: `https://github.com/baggychani/${name}/releases/download/v1.0.1/Jasoseorab-Setup-1.0.1.exe` } });
+    assert.equal((await store.prepare('v1.0.1')).tag, 'v1.0.1');
+    assert.equal(calls[0], 'https://api.github.com/repositories/1478845850/releases/tags/v1.0.1');
+  }
+});
+
+test('이미 설치된 앱이 새 버전을 받도록 서명 내용의 형식을 유지한다', () => {
+  assert.equal(manifest('v1.4.3', 7, 'ab').toString(), 'baggychani/Jasoseo\nwindows-x64\nv1.4.3\nJasoseorab-Setup-1.4.3.exe\n7\nab');
 });

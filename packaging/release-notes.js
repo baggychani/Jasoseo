@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { assetName } = require('../setup-update');
+const REPO = process.env.GITHUB_REPOSITORY || 'baggychani/Jasoseo'; // Actions가 지금 이름을 넣어 준다
 const PUBLIC = path.join(__dirname, '..', 'public');
 
 function appVersion() {
@@ -26,7 +27,7 @@ ${entry.items.map(i => `- ${i.title} · ${i.text}`).join('\n')}
 
 ## 설치와 업데이트
 
-64비트 Windows 10·11용입니다. [설치 파일](https://github.com/baggychani/Jasoseo/releases/download/v${version}/${assetName(version)})을 받아 실행하세요. 쓰던 버전 위에 설치해도 글과 설정은 그대로 남습니다.
+64비트 Windows 10·11용입니다. [설치 파일](https://github.com/${REPO}/releases/download/v${version}/${assetName(version)})을 받아 실행하세요. 쓰던 버전 위에 설치해도 글과 설정은 그대로 남습니다.
 
 1.4.1부터는 자소서랍을 열고 ‘지금 업데이트’를 눌러도 됩니다. 1.4.0 이하는 자동으로 업데이트되지 않으니 설치 파일을 직접 실행하세요. 설치 파일에 Windows 코드 서명 인증서가 없어 첫 실행 시 보안 안내가 표시될 수 있습니다.
 `;

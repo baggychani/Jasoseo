@@ -39,7 +39,7 @@ try {
     foreach ($file in @(Get-ChildItem $stage -File) + @(Get-Item "$work\packaging\prepare.ps1")) {
       if ($file.Extension -notin '.js', '.ps1') { continue }
       $text = [IO.File]::ReadAllText($file.FullName).Replace('4321', "$TestPort").Replace('JasoseorabKeepAlive', "JasoseorabKeepAliveTest$TestPort").
-        Replace('https://api.github.com/', "http://127.0.0.1:$($TestPort - 1)/").Replace('https://github.com/baggychani/Jasoseo/releases/', "http://127.0.0.1:$($TestPort - 1)/")
+        Replace('https://api.github.com/', "http://127.0.0.1:$($TestPort - 1)/").Replace('https://github.com/', "http://127.0.0.1:$($TestPort - 1)/")
       if ($file.Name -eq 'launch.ps1') { $text = $text -replace '(?m)^\s*\[System\.Windows\.MessageBox\]::Show.*$', '  [IO.File]::AppendAllText("$logDir\error.txt", $message)' -replace '(?m)^if \(\$browser\).*$', '[IO.File]::AppendAllText("$logDir\opened.txt", $url)' -replace '(?m)^else \{ Start-Process.*$', '' }
       if ($file.Name -eq 'prepare.ps1') {
         # 시험용은 이 PC에서 실제로 쓰는 자소서랍을 찾거나 끄지 못하게 시험 폴더 안만 본다.
