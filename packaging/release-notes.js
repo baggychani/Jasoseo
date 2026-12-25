@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { assetName } = require('../setup-update');
-const REPO = process.env.GITHUB_REPOSITORY || 'baggychani/Jasoseo'; // Actions가 지금 이름을 넣어 준다
+const REPO = process.env.GITHUB_REPOSITORY || 'baggychani/Jasoseorab'; // Actions가 지금 이름을 넣어 준다
 const PUBLIC = path.join(__dirname, '..', 'public');
 
 function appVersion() {

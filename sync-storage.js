@@ -20,7 +20,7 @@ const OLD_LOCK = LOCKS[1];
 const RETIRED = JSON.stringify({
   app: 'Jasoseorab', retired: true, use: LOCK,
   message: '이 폴더는 자소서랍 새 버전에서 쓰고 있습니다. 1.4.0 이하에서는 글이 덮이지 않도록 열리지 않습니다. 이 컴퓨터에 최신 버전을 설치해 주세요. 이 파일은 지우지 마세요.',
-  download: 'https://github.com/baggychani/Jasoseo/releases/latest',
+  download: 'https://github.com/baggychani/Jasoseorab/releases/latest',
 }, null, 2);
 function isRetired(dir) {
   const file = path.join(dir, OLD_LOCK);
