@@ -54,11 +54,23 @@ function createProjectStore({ dirs, log, daily = createDailyBackup(dirs, log) })
     return last;
   }
 
+  // 이전 쓰기가 줄 중간에 끊겼어도 다음 기록이 깨진 줄에 붙지 않게 한다.
+  async function endsMidLine(file) {
+    let handle;
+    try { handle = await fsp.open(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
+    try {
+      const { size } = await handle.stat(), last = Buffer.alloc(1);
+      if (!size) return false;
+      await handle.read(last, 0, 1, size - 1);
+      return last[0] !== 10;
+    } finally { await handle.close(); }
+  }
+
   async function appendSnap(pid, qid, snap) {
     const file = historyFile(pid, qid);
     await fsp.mkdir(path.dirname(file), { recursive: true });
     const entry = { id: newId(), t: Date.now(), type: 'auto', label: '', content: '', ...snap };
-    await fsp.appendFile(file, JSON.stringify(entry) + '\n', 'utf8');
+    await fsp.appendFile(file, (await endsMidLine(file) ? '\n' : '') + JSON.stringify(entry) + '\n', 'utf8');
     lastSnapCache.set(`${pid}/${qid}`, { last: entry, mtime: await fileMtime(file) });
     return entry;
   }
@@ -374,6 +386,7 @@ function createProjectStore({ dirs, log, daily = createDailyBackup(dirs, log) })
   return {
     projectFile, listProjects, brokenProjects, createProject, readProject, updateProject, deleteProject,
     listProjectVersions, readProjectVersion, restoreVersion, recordExport, readHistory, recordHistory,
+    addHistory: appendSnap, archiveProject,
   };
 }
 

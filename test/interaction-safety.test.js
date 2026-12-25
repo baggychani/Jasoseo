@@ -52,6 +52,7 @@ test('시작 중 자료 폴더가 바뀌면 복구를 멈추고 같은 폴더에
   ctx.aiPurgeChats = ctx.route = ctx.restoreUpdateForm = noop;
   ctx.MaterialFiles = { tidy: noop };
   ctx.WhatsNew = { showAfterUpdate: noop };
+  ctx.PhoneNotes = { start: noop };
   await ctx.init();
   assert.match(nodes['#main'].innerHTML, /자료 폴더가 바뀌었습니다/);
   assert.deepEqual(called, []);

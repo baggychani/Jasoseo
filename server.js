@@ -19,6 +19,7 @@ const { createWindowIcon } = require('./window-icon');
 const { claimData, cleanOldName, previousFolder } = require('./old-name');
 const { createListStore } = require('./list-store');
 const { createTrashStore } = require('./trash-store');
+const { createPhoneNotes } = require('./phone-notes');
 const { safeId, httpError, today, logTime, createDailyBackup } = require('./data-files');
 
 const SERVER_REVISION = 12; // 설치 파일(exe) 설치와 업데이트
@@ -70,7 +71,8 @@ function openStores(folder) {
   const lists = createListStore({ root, dirs, daily });
   const trash = createTrashStore({ root, dirs, projectStore, lists, filesDir: attachments.filesDir,
     listFiles: attachments.listFiles, deleteFile: attachments.deleteFile, ownerExists: attachments.ownerExists, log });
-  return { root, dirs, projectStore, lists, trash, daily };
+  const phone = createPhoneNotes({ root, dirs, projectStore, lists, log });
+  return { root, dirs, projectStore, lists, trash, daily, phone };
 }
 
 function log(...a) { console.log(logTime(), ...a); }
@@ -118,6 +120,20 @@ function expireTrash() {
   serial(() => stores.trash.purgeTrash()).then((n) => { if (n) cleanThumbs(); }).catch((e) => log('휴지통 정리 실패', e.message));
 }
 setInterval(expireTrash, 6 * 60 * 60 * 1000).unref();
+
+// 폰에서 고친 글은 연동 폴더 옆에 따로 쌓인다(phone-notes.js). 드라이브에서 읽는 일은 저장을 막지 않게 대기열 밖에서 하고,
+// 원본에 넣을 때만 대기열을 쓴다. 드라이브가 느리면 화면을 기다리게 하지 않고 뒤에서 이어 한다.
+let takingPhone = null;
+function takePhone() {
+  if (!sync.connected || !sync.writable) return null;
+  takingPhone ??= (async () => {
+    const mine = stores, notes = await mine.phone.read(sync.folderId);
+    if (!notes.length && !(await mine.phone.state()).settle) return;
+    await serial(() => { if (stores === mine && sync.connected) return mine.phone.apply(notes); });
+  })().catch(e => log('폰에서 고친 글 확인 실패', e.message)).finally(() => { takingPhone = null; });
+  let timer;
+  return Promise.race([takingPhone, new Promise(resolve => { timer = setTimeout(resolve, 2500); })]).finally(() => clearTimeout(timer));
+}
 
 // ---------- 기기 연동과 Windows 폴더 선택 ----------
 // /api/sync/... — 잠금과 상관없이 늘 열림
@@ -195,7 +211,7 @@ async function serveStatic(req, res, pathname) {
 }
 
 async function api(req, res, pathname, query) {
-  const { root, projectStore, lists, trash } = stores;
+  const { root, projectStore, lists, trash, phone } = stores;
   const m = req.method;
   const force = query.get('force') === '1';
   const parts = pathname.split('/').filter(Boolean).slice(1); // 'api' 제거
@@ -215,7 +231,10 @@ async function api(req, res, pathname, query) {
   }
 
   if (parts[0] === 'projects' && parts.length === 1) {
-    if (m === 'GET') return send(res, 200, await projectStore.listProjects());
+    if (m === 'GET') {
+      await takePhone(); // 앱을 열거나 창으로 돌아올 때 폰에서 고친 글까지 보이게
+      return send(res, 200, await projectStore.listProjects());
+    }
     if (m === 'POST') {
       const body = await readBody(req);
       return send(res, 200, await serial(() => projectStore.createProject(body)));
@@ -230,7 +249,14 @@ async function api(req, res, pathname, query) {
     }
     if (m === 'PUT' || m === 'POST') {
       const body = await readBody(req);
-      return send(res, 200, await serial(() => projectStore.updateProject(id, body, force)));
+      return send(res, 200, await serial(async () => {
+        // _window: 폰 글이 함께 저장됐다는 응답을 받으면 최신 지원서를 다시 불러오는 창의 번호
+        const { _window, ...project } = { ...body, id };
+        const merged = typeof _window === 'string' && !force ? await phone.rebaseProject(project, _window) : null;
+        const saved = await projectStore.updateProject(id, project, force);
+        merged?.(saved.updatedAt);
+        return merged ? { ...saved, _merged: true } : saved;
+      }));
     }
     if (m === 'DELETE') {
       const key = await serial(() => projectStore.deleteProject(id));
@@ -308,7 +334,10 @@ async function api(req, res, pathname, query) {
             (body?.folderId !== undefined && body.folderId !== sync.folderId)) {
           throw httpError(409, '자료 폴더가 바뀌어 저장을 멈췄습니다. 원래 폴더에서 변경을 복구해 주세요.');
         }
+        const merged = typeof body?._window === 'string' && !force ? await phone.rebaseList(parts[0], body, body._window) : null;
         const saved = await lists.saveList(parts[0], body, { force });
+        merged?.(saved.version);
+        if (merged) saved._merged = true;
         if (parts[0] === 'materials') await trash.returnUsedFiles().catch(e => {
           saved.materialRecoveryPending = true;
           log('휴지통에서 파일을 돌려놓지 못함', e.message);
@@ -332,6 +361,16 @@ async function api(req, res, pathname, query) {
       out.files = await attachments.specFileCounts(out.fileVersions);
     }
     return send(res, 200, out);
+  }
+
+  // 폰에서 고친 글: 들어온 글과 골라야 할 글
+  if (parts[0] === 'phone' && parts.length <= 2) {
+    if (m === 'GET' && !parts[1]) { await takePhone(); return send(res, 200, { ...await phone.state(), dataDir: root }); }
+    if (m === 'POST' && ['choose', 'undo'].includes(parts[1])) {
+      const body = await readBody(req);
+      await serial(() => phone[parts[1]](body));
+      return send(res, 200, await phone.state());
+    }
   }
 
   // 휴지통
@@ -543,6 +582,8 @@ const server = http.createServer(async (req, res) => {
         catch (e) { if (e instanceof AiError) throw httpError(e.status, e.message); throw e; }
       }
       const handle = () => api(req, res, pathname, searchParams);
+      // 화면이 틈틈이 묻는 요청이 쉬고 있는 사용 표시를 다시 잡지 않게 한다.
+      if (parts[0] === 'phone' && req.method === 'GET' && !sync.writable) return send(res, 200, { idle: true });
       if (FREE_API.has(parts[0])) return await handle();
       return await sync.withData(req.method !== 'GET', handle);
     }

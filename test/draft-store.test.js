@@ -248,7 +248,7 @@ test('창을 닫을 때 한도를 넘어 못 보낸 지원서·목록은 임시�
   assert.equal(await reopened.recoverListDrafts(), true);
   await reopened.saveAll();
   assert.deepEqual(sent.find(([, route]) => route === '/materials'),
-    ['PUT', '/materials', { base: 'v1', dataDir: 'folder', list: [{ id: 'm1', text: '새 소재' }] }]);
+    ['PUT', '/materials', { base: 'v1', dataDir: 'folder', list: [{ id: 'm1', text: '새 소재' }], _window: 'b' }]);
   assert.equal(reopened.S.matVersion, 'v2');
   assert.equal(db.getItem(key), null);
   assert.equal(await reopened.recoverListDrafts(), false);

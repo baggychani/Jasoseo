@@ -1,0 +1,39 @@
+/* 폰에서 고친 글: 두 글을 나란히 보여 주는 창은 버전 비교(compare-view.css)와 같은 틀을 쓴다. */
+.modal.phone-modal { height: auto; max-height: min(860px, 90dvh); max-width: 1080px; }
+.ph-title { margin-right: auto; min-width: 0; }
+.ph-title p { margin: 3px 0 0; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.ph-why { margin: 0; padding: 12px var(--cmp-gap); font-size: 14px; line-height: 1.6; color: var(--text-2); border-bottom: 1px solid var(--border); }
+.phone-modal .cmp-head strong { font-size: 15.5px; }
+.phone-modal .cmp-row { grid-template-columns: minmax(0,1fr) 1px minmax(0,1fr); }
+.phone-modal .cmp-before { padding-right: var(--cmp-gap); }
+.phone-modal .cmp-after { padding-left: var(--cmp-gap); }
+.phone-modal .ph-gap > * { padding-block: 0; min-height: .7lh; max-height: .7lh; }
+.phone-modal mark { color: inherit; border-radius: 3px; padding-block: 2px; }
+.phone-modal .cmp-before mark { background: var(--del); }
+.phone-modal .cmp-after mark { background: var(--ins); }
+.phone-modal .cmp-rows { flex: 0 1 auto; min-height: 120px; }
+.phone-modal .cmp-rows.ph-one { white-space: pre-wrap; overflow-wrap: anywhere; background: none; padding-inline: var(--cmp-gap); }
+.phone-modal .cmp-head.ph-one, .ph-one + .ph-picks { grid-template-columns: minmax(0,1fr); }
+.ph-none { color: var(--muted); font: 14px/1.85 var(--sans); }
+.ph-chosen { font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+.ph-picks { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--border); }
+.ph-picks > div { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 13px var(--cmp-gap); }
+.ph-picks > div + div { border-left: 1px solid var(--border); }
+.ph-notice { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.nav-rail .ph-notice.compact:not([hidden]) ~ .upd-notice.compact { margin-top: 0; }
+.nav-rail .ph-notice.compact:not([hidden]) ~ .save-ind { margin-top: 0; }
+.ph-go { width: 100%; justify-content: center; margin-bottom: 14px; }
+.ph-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.ph-list li + li { border-top: 1px solid var(--border); }
+.ph-list :is(button, a) { display: block; width: 100%; padding: 10px 6px; border: 0; background: none; text-align: left; color: inherit; text-decoration: none; border-radius: 8px; }
+.ph-list :is(button, a):hover { background: var(--surface-2); }
+.ph-name, .ph-sub { display: block; overflow-wrap: anywhere; }
+.ph-name { font-size: 14px; }
+.ph-sub { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+@media (max-width: 520px) {
+  .phone-modal [data-differs] .cmp-after { display: block; }
+  .phone-modal [data-differs] :is(.cmp-before, .cmp-after)::before { display: block; font: 600 12px/1.7 var(--sans); color: var(--text-2); }
+  .phone-modal [data-differs] .cmp-before::before { content: 'PC'; }
+  .phone-modal [data-differs] .cmp-after::before { content: '폰'; }
+  .ph-picks > div { flex-wrap: wrap; padding: 10px 12px; }
+}

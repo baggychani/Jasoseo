@@ -194,6 +194,7 @@ body.file-drag .proj-body::after { content: "여기에 놓으면 이 지원서�
 .hi-sub { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .snap-type { font-size: 10.5px; font-weight: 400; padding: 1px 6px; border-radius: 8px; background: var(--sunken); color: var(--muted); vertical-align: 2px; }
 .snap-type.st-manual { background: var(--accent-soft); color: var(--accent); }
+.snap-type.st-phone { background: var(--ok-soft, var(--accent-soft)); color: var(--ok); }
 .snap-type.st-guard { background: var(--warn-soft); color: var(--warn); }
 .snap-type.st-restore { background: var(--bad-soft); color: var(--bad); }
 

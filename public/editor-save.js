@@ -8,6 +8,14 @@ const EditorSave = (() => {
   let saveTimer = null;
   let saveChain = Promise.resolve();
   let editRevision = 0;
+  // 저장하는 사이 폰에서 고친 글이 들어왔을 때, 이 창이 이어서 하는 저장을 서버가 알아보게 한다.
+  const windowId = crypto.randomUUID?.() || uid();
+  let composing = false, typedAt = 0;
+  document.addEventListener('compositionstart', () => { composing = true; }, true);
+  for (const type of ['compositionend', 'focusout']) document.addEventListener(type, () => { composing = false; }, true);
+  document.addEventListener('input', () => { typedAt = Date.now(); }, true);
+  // 한글 조합 중이거나 방금 쓴 글이 있으면 화면을 새로 그리지 않는다.
+  const busyTyping = ms => composing || Date.now() - typedAt < ms;
   const savingProjects = new Set(), savingLists = new Set(), savingVersions = new Set();
   const pendingHistory = [];
   let historyFlush, historyRetry, historyError = '', draftWarning = false;
@@ -197,7 +205,7 @@ const EditorSave = (() => {
 
   function savePayload(p) {
     const records = pasteRecords.get(p.id);
-    return records?.length ? { ...p, _pasteRecords: records.slice() } : p;
+    return { ...p, _window: windowId, ...(records?.length && { _pasteRecords: records.slice() }) };
   }
 
   function markDirty(p) {
@@ -232,7 +240,9 @@ const EditorSave = (() => {
       try {
         const payload = savePayload(p);
         const saved = await api('PUT', '/projects/' + id, payload);
-        p.updatedAt = saved.updatedAt;
+        // 폰에서 고친 글이 함께 저장됐으면 최신 지원서를 다시 불러온다. 그 전까지는 이 창이 본 버전을 그대로 둔다.
+        if (saved._merged) PhoneNotes.merged();
+        else p.updatedAt = saved.updatedAt;
         if (payload._pasteRecords) {
           const pending = pasteRecords.get(id);
           pending.splice(0, payload._pasteRecords.length);
@@ -293,7 +303,7 @@ const EditorSave = (() => {
   const anyListDirty = () => Object.values(LISTS).some((d) => S[d.dirty]);
   const liveItems = (k) => S[LISTS[k].items].slice();
   const listPayload = (k, list = liveItems(k)) => ({
-    base: S[LISTS[k].ver], list, dataDir: S.dataDir, folderId: S.listFolderId || undefined,
+    base: S[LISTS[k].ver], list, dataDir: S.dataDir, folderId: S.listFolderId || undefined, _window: windowId,
   });
 
   function keepListDraft(k) {
@@ -303,9 +313,10 @@ const EditorSave = (() => {
     return stored;
   }
 
-  function acknowledgeList(k, version) {
+  function acknowledgeList(k, version, merged) {
     const d = LISTS[k], source = listSources.get(k);
-    S[d.ver] = version;
+    if (merged) PhoneNotes.merged(); // doSave와 같다
+    else S[d.ver] = version;
     lastSaved = Date.now();
     if (source) {
       drafts.remove(source);
@@ -353,7 +364,7 @@ const EditorSave = (() => {
           r = await put();
         }
         S[k] = [item, ...S[k].filter(x => x.id !== item.id)];
-        acknowledgeList(k, r.version);
+        acknowledgeList(k, r.version, r._merged);
       } finally {
         savingLists.delete(k);
         setSaveState(S.conflict ? 'conflict' : S.dirty.size || anyListDirty() ? 'dirty' : 'saved');
@@ -372,7 +383,7 @@ const EditorSave = (() => {
     setSaveState('saving');
     try {
       const r = await api('PUT', d.url, listPayload(k));
-      acknowledgeList(k, r.version);
+      acknowledgeList(k, r.version, r._merged);
     } catch (e) {
       const conflict = e.status === 409 && e.data?.conflict;
       if (conflict && JSON.stringify(e.data.server) === JSON.stringify(S[k])) {
@@ -721,10 +732,11 @@ const EditorSave = (() => {
   // ---------- 창 전환 · 종료 ----------
 
   // 창으로 돌아올 때·주기적으로, 다른 컴퓨터가 바꾼 내용을 불러옴 (이 화면에서 고치는 중이 아닐 때만)
+  // 끝까지 확인했으면 true. quiet: 부르는 쪽에서 따로 알린다.
   let refreshing = false;
-  async function refreshFromServer() {
+  async function refreshFromServer(quiet) {
     if (refreshing || S.conflict || document.visibilityState !== 'visible') return;
-    if (hasPendingWrites() || $('#modal-root').children.length) return;
+    if (hasPendingWrites() || $('#modal-root').children.length || busyTyping(1500)) return;
     refreshing = true;
     try {
       const revision = editRevision;
@@ -732,7 +744,7 @@ const EditorSave = (() => {
       const [projects, mats, specs] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/specs/state')]);
       if (![mats, specs].every(sameListFolder)) return toast('자료 폴더가 바뀌었습니다. 새로고침해 주세요.', 'error');
       // 불러오는 사이에 입력이 시작됐으면 이번엔 건너뜀
-      if (revision !== editRevision || hasPendingWrites() || S.conflict || $('#modal-root').children.length) return;
+      if (revision !== editRevision || hasPendingWrites() || S.conflict || $('#modal-root').children.length || composing) return;
       let changed = false;
       for (const sp of projects) {
         const lp = findProject(sp.id);
@@ -754,8 +766,9 @@ const EditorSave = (() => {
         render();
         const ed2 = $('#ed');
         if (sel && ed2) { ed2.focus(); ed2.setSelectionRange(...sel); }
-        toast('다른 곳에서 바뀐 내용을 불러왔습니다');
+        if (quiet !== true) toast('다른 곳에서 바뀐 내용을 불러왔습니다');
       }
+      return true;
     } catch { /* 서버가 잠깐 꺼져 있으면 다음에 다시 */ } finally {
       refreshing = false;
     }
@@ -829,7 +842,7 @@ const EditorSave = (() => {
   return Object.freeze({
     markDirty, saveNow, saveAll, hasPendingWrites, requireSaved, setSaveState,
     liveItems, insertListItem, markListDirty, markMatDirty, saveList,
-    loadRecoveryDrafts, recoverListDrafts, listRecoveryButton, recoveryBanner, refreshFromServer, clearDraft: drafts.clear,
+    loadRecoveryDrafts, recoverListDrafts, listRecoveryButton, recoveryBanner, refreshFromServer, busyTyping, clearDraft: drafts.clear,
     leaveCurrent, rememberPaste, renderHistTab, refreshHistory, checkpoint, submitCheckpoint,
   });
 })();

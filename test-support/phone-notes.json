@@ -1,0 +1,461 @@
+{
+ "note": "안드로이드판의 실제 코드로 만든 파일을 하나로 묶은 것. 모두 지어낸 글이다. expected는 다 넣은 뒤 PC에 있어야 할 모습.",
+ "projects": [
+  {
+   "id": "b444bf842cb6",
+   "name": "구름빵집",
+   "role": "제빵",
+   "deadline": "",
+   "url": "",
+   "memo": "",
+   "memoRich": null,
+   "status": "writing",
+   "pinned": false,
+   "defaultLimit": {
+    "unit": "chars",
+    "min": 0,
+    "max": 700,
+    "enc": "utf8",
+    "nl": 1
+   },
+   "questions": [
+    {
+     "id": "03deb7a05333",
+     "title": "문항 1",
+     "prompt": "",
+     "content": "동네 도서관에서 어린이 낭독 모임을 도왔습니다.",
+     "memo": "",
+     "memoRich": null,
+     "status": "draft",
+     "hasWritten": true,
+     "materialIds": [],
+     "comments": [],
+     "limit": {
+      "unit": "chars",
+      "min": 0,
+      "max": 700,
+      "enc": "utf8",
+      "nl": 1
+     },
+     "updatedAt": 1800000000000
+    },
+    {
+     "id": "9dfd84d94021",
+     "title": "문항 2",
+     "prompt": "",
+     "content": "",
+     "memo": "",
+     "memoRich": null,
+     "status": "draft",
+     "hasWritten": false,
+     "materialIds": [],
+     "comments": [],
+     "limit": {
+      "unit": "chars",
+      "min": 0,
+      "max": 700,
+      "enc": "utf8",
+      "nl": 1
+     },
+     "updatedAt": 0
+    }
+   ]
+  }
+ ],
+ "files": {
+  "note-1800000002000-fc57c3437f2cc27f43eb5966.json": {
+   "app": "Jasoseorab",
+   "version": 1,
+   "folderId": "folder-1",
+   "id": "fc57c3437f2cc27f43eb5966",
+   "device": "1d3f4d96efdb",
+   "after": null,
+   "at": 1800000002000,
+   "kind": "question.content",
+   "projectId": "b444bf842cb6",
+   "questionId": "03deb7a05333",
+   "base": "동네 도서관에서 어린이 낭독 모임을 도왔습니다.",
+   "next": "동네 도서관에서 여섯 달 동안 어린이 낭독 모임을 도왔습니다."
+  },
+  "note-1800000004000-38ba1733eb58755b858fe1e9.json": {
+   "app": "Jasoseorab",
+   "version": 1,
+   "folderId": "folder-1",
+   "id": "38ba1733eb58755b858fe1e9",
+   "device": "1d3f4d96efdb",
+   "after": null,
+   "at": 1800000004000,
+   "kind": "material.create",
+   "itemId": "5b54ab86fdf9",
+   "base": null,
+   "next": {
+    "id": "5b54ab86fdf9",
+    "title": "식빵 백 번",
+    "period": "",
+    "role": "",
+    "tags": [
+     "끈기"
+    ],
+    "situation": "",
+    "action": "",
+    "result": "",
+    "lesson": "",
+    "notes": "아흔아홉 번 태웠다.",
+    "createdAt": 1800000003000,
+    "updatedAt": 1800000003000
+   }
+  },
+  "note-1800000004000-a54e23c20c470cad7097a7e8.json": {
+   "app": "Jasoseorab",
+   "version": 1,
+   "folderId": "folder-1",
+   "id": "a54e23c20c470cad7097a7e8",
+   "device": "1d3f4d96efdb",
+   "after": "fc57c3437f2cc27f43eb5966",
+   "at": 1800000004000,
+   "kind": "project.update",
+   "projectId": "b444bf842cb6",
+   "base": {
+    "role": "제빵",
+    "deadline": ""
+   },
+   "next": {
+    "role": "제빵 기록",
+    "deadline": "2027-01-31T18:00"
+   }
+  },
+  "note-1800000004000-afe9bf1d9235b778f8640560.json": {
+   "app": "Jasoseorab",
+   "version": 1,
+   "folderId": "folder-1",
+   "id": "afe9bf1d9235b778f8640560",
+   "device": "1d3f4d96efdb",
+   "after": null,
+   "at": 1800000004000,
+   "kind": "spec.create",
+   "itemId": "8c46153c5003",
+   "base": null,
+   "next": {
+    "id": "8c46153c5003",
+    "kind": "lang",
+    "name": "고양이어 능력시험",
+    "language": "",
+    "score": "3급",
+    "date": "",
+    "expires": "",
+    "number": "",
+    "issuer": "",
+    "notes": "",
+    "createdAt": 1800000003000,
+    "updatedAt": 1800000003000
+   }
+  },
+  "note-1800000004000-f43051a831b9f79990f77870.json": {
+   "app": "Jasoseorab",
+   "version": 1,
+   "folderId": "folder-1",
+   "id": "f43051a831b9f79990f77870",
+   "device": "1d3f4d96efdb",
+   "after": null,
+   "at": 1800000004000,
+   "kind": "project.create",
+   "projectId": "24df344ac7b5",
+   "base": null,
+   "next": {
+    "id": "24df344ac7b5",
+    "name": "구름빵집",
+    "role": "제빵",
+    "deadline": "",
+    "url": "",
+    "memo": "",
+    "memoRich": null,
+    "status": "writing",
+    "pinned": false,
+    "defaultLimit": {
+     "unit": "chars",
+     "min": 0,
+     "max": 700,
+     "enc": "utf8",
+     "nl": 1
+    },
+    "questions": [
+     {
+      "id": "baca0377bbd6",
+      "title": "문항 1",
+      "prompt": "",
+      "content": "달을 닮은 쿠키를 구웠습니다.",
+      "memo": "",
+      "memoRich": null,
+      "status": "draft",
+      "hasWritten": true,
+      "materialIds": [],
+      "comments": [],
+      "limit": {
+       "unit": "chars",
+       "min": 0,
+       "max": 700,
+       "enc": "utf8",
+       "nl": 1
+      },
+      "updatedAt": 1800000003000
+     }
+    ],
+    "updatedAt": 1800000003000,
+    "createdAt": 1800000003000
+   }
+  },
+  "note-1800000004001-befef2aad2c6cd7ee6fe0aa6.json": {
+   "app": "Jasoseorab",
+   "version": 1,
+   "folderId": "folder-1",
+   "id": "befef2aad2c6cd7ee6fe0aa6",
+   "device": "1d3f4d96efdb",
+   "after": "a54e23c20c470cad7097a7e8",
+   "at": 1800000004001,
+   "kind": "question.content",
+   "projectId": "b444bf842cb6",
+   "questionId": "9dfd84d94021",
+   "base": "",
+   "next": "빵 굽는 법을 글로 옮기는 사람이 되고 싶습니다."
+  },
+  "note-1800000006000-0a93ae59c9229aa626b268ad.json": {
+   "app": "Jasoseorab",
+   "version": 1,
+   "folderId": "folder-1",
+   "id": "0a93ae59c9229aa626b268ad",
+   "device": "1d3f4d96efdb",
+   "after": "afe9bf1d9235b778f8640560",
+   "at": 1800000006000,
+   "kind": "spec.update",
+   "itemId": "8c46153c5003",
+   "base": {
+    "score": "3급"
+   },
+   "next": {
+    "score": "2급"
+   }
+  },
+  "note-1800000006000-729f8727c0921981cb86b8c3.json": {
+   "app": "Jasoseorab",
+   "version": 1,
+   "folderId": "folder-1",
+   "id": "729f8727c0921981cb86b8c3",
+   "device": "1d3f4d96efdb",
+   "after": "befef2aad2c6cd7ee6fe0aa6",
+   "at": 1800000006000,
+   "kind": "question.create",
+   "projectId": "b444bf842cb6",
+   "questionId": "9de7dc9f6870",
+   "base": null,
+   "next": {
+    "id": "9de7dc9f6870",
+    "title": "새 문항",
+    "prompt": "",
+    "content": "새로 쓴 답변",
+    "memo": "",
+    "memoRich": null,
+    "status": "draft",
+    "hasWritten": true,
+    "materialIds": [],
+    "comments": [],
+    "limit": {
+     "unit": "chars",
+     "min": 0,
+     "max": 700,
+     "enc": "utf8",
+     "nl": 1
+    },
+    "updatedAt": 1800000005000
+   }
+  },
+  "note-1800000006000-d85350d65ff4cebdebe21bfc.json": {
+   "app": "Jasoseorab",
+   "version": 1,
+   "folderId": "folder-1",
+   "id": "d85350d65ff4cebdebe21bfc",
+   "device": "1d3f4d96efdb",
+   "after": "38ba1733eb58755b858fe1e9",
+   "at": 1800000006000,
+   "kind": "material.update",
+   "itemId": "5b54ab86fdf9",
+   "base": {
+    "tags": [
+     "끈기"
+    ],
+    "notes": "아흔아홉 번 태웠다.",
+    "notesRich": null
+   },
+   "next": {
+    "tags": [
+     "끈기",
+     "빵"
+    ],
+    "notes": "아흔아홉 번 태우고 한 번 구웠다.",
+    "notesRich": null
+   }
+  }
+ },
+ "expected": {
+  "projects": [
+   {
+    "id": "b444bf842cb6",
+    "name": "구름빵집",
+    "role": "제빵 기록",
+    "deadline": "2027-01-31T18:00",
+    "url": "",
+    "memo": "",
+    "memoRich": null,
+    "status": "writing",
+    "pinned": false,
+    "defaultLimit": {
+     "unit": "chars",
+     "min": 0,
+     "max": 700,
+     "enc": "utf8",
+     "nl": 1
+    },
+    "questions": [
+     {
+      "id": "03deb7a05333",
+      "title": "문항 1",
+      "prompt": "",
+      "content": "동네 도서관에서 여섯 달 동안 어린이 낭독 모임을 도왔습니다.",
+      "memo": "",
+      "memoRich": null,
+      "status": "draft",
+      "hasWritten": true,
+      "materialIds": [],
+      "comments": [],
+      "limit": {
+       "unit": "chars",
+       "min": 0,
+       "max": 700,
+       "enc": "utf8",
+       "nl": 1
+      },
+      "updatedAt": 1800000001000
+     },
+     {
+      "id": "9dfd84d94021",
+      "title": "문항 2",
+      "prompt": "",
+      "content": "빵 굽는 법을 글로 옮기는 사람이 되고 싶습니다.",
+      "memo": "",
+      "memoRich": null,
+      "status": "draft",
+      "hasWritten": true,
+      "materialIds": [],
+      "comments": [],
+      "limit": {
+       "unit": "chars",
+       "min": 0,
+       "max": 700,
+       "enc": "utf8",
+       "nl": 1
+      },
+      "updatedAt": 1800000003000
+     },
+     {
+      "id": "9de7dc9f6870",
+      "title": "새 문항",
+      "prompt": "",
+      "content": "새로 쓴 답변",
+      "memo": "",
+      "memoRich": null,
+      "status": "draft",
+      "hasWritten": true,
+      "materialIds": [],
+      "comments": [],
+      "limit": {
+       "unit": "chars",
+       "min": 0,
+       "max": 700,
+       "enc": "utf8",
+       "nl": 1
+      },
+      "updatedAt": 1800000005000
+     }
+    ],
+    "updatedAt": 1800000005000,
+    "createdAt": 1800000001000
+   },
+   {
+    "id": "24df344ac7b5",
+    "name": "구름빵집",
+    "role": "제빵",
+    "deadline": "",
+    "url": "",
+    "memo": "",
+    "memoRich": null,
+    "status": "writing",
+    "pinned": false,
+    "defaultLimit": {
+     "unit": "chars",
+     "min": 0,
+     "max": 700,
+     "enc": "utf8",
+     "nl": 1
+    },
+    "questions": [
+     {
+      "id": "baca0377bbd6",
+      "title": "문항 1",
+      "prompt": "",
+      "content": "달을 닮은 쿠키를 구웠습니다.",
+      "memo": "",
+      "memoRich": null,
+      "status": "draft",
+      "hasWritten": true,
+      "materialIds": [],
+      "comments": [],
+      "limit": {
+       "unit": "chars",
+       "min": 0,
+       "max": 700,
+       "enc": "utf8",
+       "nl": 1
+      },
+      "updatedAt": 1800000003000
+     }
+    ],
+    "updatedAt": 1800000003000,
+    "createdAt": 1800000003000
+   }
+  ],
+  "materials": [
+   {
+    "id": "5b54ab86fdf9",
+    "title": "식빵 백 번",
+    "period": "",
+    "role": "",
+    "tags": [
+     "끈기",
+     "빵"
+    ],
+    "situation": "",
+    "action": "",
+    "result": "",
+    "lesson": "",
+    "notes": "아흔아홉 번 태우고 한 번 구웠다.",
+    "createdAt": 1800000003000,
+    "updatedAt": 1800000005000
+   }
+  ],
+  "specs": [
+   {
+    "id": "8c46153c5003",
+    "kind": "lang",
+    "name": "고양이어 능력시험",
+    "language": "",
+    "score": "2급",
+    "date": "",
+    "expires": "",
+    "number": "",
+    "issuer": "",
+    "notes": "",
+    "createdAt": 1800000003000,
+    "updatedAt": 1800000005000
+   }
+  ]
+ }
+}
