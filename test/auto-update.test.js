@@ -9,7 +9,7 @@ const { latestTag, releaseStore, createUpdater } = require('../auto-update');
 
 test('GitHub의 최신 정식 릴리스만 선택하고 없거나 접속하지 못하면 구분한다', async () => {
   const latest = (changes = {}) => latestTag(async url => {
-    assert.equal(url, 'https://api.github.com/repos/baggychani/Jasoseo/releases/latest');
+    assert.equal(url, 'https://api.github.com/repositories/1478845850/releases/latest');
     return Response.json({ tag_name: 'v2', draft: false, prerelease: false, ...changes });
   });
   assert.equal(await latest(), 'v2');
@@ -114,12 +114,12 @@ test('절전에서 깨어난 직후에는 열려 있던 창을 닫힌 것으로 
 });
 
 // 네트워크에 접속하지 않고 실제 Git으로 원격 릴리스와 별도의 설치본을 만든다.
-async function fixture(t) {
+async function fixture(t, name = 'Jasoseo') {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'jasoseorab update '));
   t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
   const source = path.join(root, 'remote');
   const app = path.join(root, 'app');
-  const remote = 'https://github.com/baggychani/Jasoseo.git';
+  const url = name => `https://github.com/baggychani/${name}.git`, remote = url('Jasoseo');
   const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.org',
     '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args],
   { cwd, windowsHide: true, encoding: 'utf8', stdio: 'pipe' }).trim();
@@ -139,7 +139,10 @@ async function fixture(t) {
   await publish('v1');
   git(root, 'clone', '-q', source, app);
   git(app, 'remote', 'set-url', 'origin', remote);
-  git(app, 'config', 'url.' + source.replaceAll('\\', '/') + '.insteadOf', remote);
+  // name: 지금 저장소 이름. 다른 이름은 없는 저장소로 만든다.
+  for (const each of ['Jasoseorab', 'Jasoseo']) {
+    git(app, 'config', 'url.' + (each === name ? source : path.join(root, 'none-' + each)).replaceAll('\\', '/') + '.insteadOf', url(each));
+  }
   await publish('v2');
   return { store: releaseStore(app), app, publish, git: (...args) => git(app, ...args) };
 }
@@ -174,4 +177,15 @@ test('변경된 작업 폴더, 개인 설정을 포함한 릴리스, 잘못된 �
   assert.equal(await fs.readFile(path.join(app, 'server.js'), 'utf8'), '내 작업');
   git('switch', '-c', 'dev');
   await assert.rejects(store.prepare('v2'), /main/);
+});
+
+test('저장소 이름을 바꾼 뒤에도 옛 주소나 새 주소로 설치한 PC가 업데이트를 받는다', async t => {
+  const { store, git } = await fixture(t, 'Jasoseorab');
+  assert.equal((await store.prepare('v2')).tag, 'v2');
+  git('remote', 'set-url', 'origin', 'https://github.com/baggychani/Jasoseorab');
+  assert.equal((await store.prepare('v2')).tag, 'v2');
+  for (const other of ['https://github.com/someone/Jasoseorab.git', 'https://github.com/baggychani/Jasoseorab2.git', 'http://github.com/baggychani/Jasoseorab.git']) {
+    git('remote', 'set-url', 'origin', other);
+    await assert.rejects(store.prepare('v2'), /공식 저장소/);
+  }
 });

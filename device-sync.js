@@ -89,7 +89,21 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   function rememberClaim(other, folderId) {
     const dir = currentDir();
     const lock = other || (!known?.dir || known.dir === dir ? known?.lock : null);
-    remember({ dir, folderId: folderId || null, lock, hash: null, retiredAt: known?.dir === dir ? known.retiredAt : undefined });
+    remember({ dir, folderId: folderId || null, lock, hash: null, retiredAt: known?.dir === dir ? known.retiredAt : undefined,
+      previousDir: known?.dir === dir ? known.previousDir : undefined });
+  }
+  // 폴더의 새 자리를 먼저 적고 설정을 바꾼다. 그 사이에 꺼져도 다음에 켤 때 findRenamed가 같은 폴더를 찾는다.
+  function moveTo(dir, folderId) {
+    const before = known;
+    remember({ ...known, dir, folderId, previousDir: currentDir() }, true);
+    try { commitDir(dir); } catch (e) { remember(before); throw e; }
+  }
+  // 다른 컴퓨터가 폴더 이름을 바꿨으면 새 자리
+  function findRenamed() {
+    const root = currentDir(), to = storage.siblingOf(root);
+    const id = to && [root, to].includes(known?.dir) ? known.folderId : null;
+    const found = to && storage.renamedTo(root, id);
+    return found && { ...found, sure: !!id };
   }
   // 이름을 바꾼 뒤 드라이브가 예전 사용 표시를 되돌려 놓을 수 있다. 이 컴퓨터가 바꾸기 전에 쓴 표시이거나 이미 넘겨받은
   // 표시일 때만 다시 막는 표시로 바꾼다. 다른 기기가 새로 쓴 표시는 건드리지 않고 사용자가 확인하게 한다.
@@ -133,6 +147,9 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
       other: session.other && { name: session.other.name, at: session.other.at },
       mirrorError: session.mirrorError || null, mirrorAt: session.mirrorAt || null,
       conflicts: session.on ? conflictsOf(currentDir()) : [],
+      renameTo: session.on && path.basename(currentDir()) === storage.OLD_FOLDER ? storage.FOLDER : null,
+      previousDir: session.on && known?.dir === currentDir() ? known.previousDir || null : null,
+      twin: session.on ? storage.siblingOf(currentDir()) : null,
     };
   }
 
@@ -144,6 +161,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
   }
   async function acquireNow(force) {
     if (!session.on) return null;
+    await followRenamed();
     const root = currentDir();
     if (!fs.existsSync(root)) { session.state = 'missing'; return syncInfo(); }
     const wait = reason => { Object.assign(session, { state: 'waiting', reason }); return syncInfo(); };
@@ -172,6 +190,22 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
         (result.filesDigest && result.filesDigest !== session.myFiles))) session.fresh = true;
     log('sync: 잡음');
     return null;
+  }
+
+  // 다른 컴퓨터가 바꾼 이름을 따라간다. 옛 자리에 쓰려는 요청이 남아 있으면 끝난 다음에 옮긴다.
+  async function followRenamed() {
+    const first = !running && findRenamed();
+    if (!first) return;
+    if (!first.sure && fs.existsSync(localDir)) {
+      await fsp.cp(localDir, path.join(backupsDir, 'before-open-' + stamp() + '-' + newId()), { recursive: true });
+      await pruneBackups(backupsDir, 'before-open', log);
+    }
+    const found = findRenamed();
+    if (running || !found) return;
+    if (!found.sure && known?.dir && known.dir !== currentDir()) known = null; // 다른 폴더의 기록
+    moveTo(found.dir, found.folderId);
+    session.fresh = true; // 열린 화면이 새 자리로 다시 연결하게 한다
+    log('sync: 바뀐 폴더 이름을 따라감', found.dir);
   }
 
   // files가 없는 폴더가 첨부 기능 이전 버전의 것인지, 아직 덜 받은 것인지 구분한다.
@@ -255,6 +289,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     if (!session.on) return null;
     clearTimeout(releaseTimer);
     if (releasing) await releasing;
+    if (session.held && findRenamed()) session.held = false;
     if (session.held) checkTakenOver(); // 30초를 기다리지 않고, 요청마다 다른 컴퓨터가 가져갔는지 확인
     if (!session.held) { const st = await acquire(false); if (st) return st; }
     if (active) session.lastActive = Date.now();
@@ -423,8 +458,51 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     return syncInfo();
   }
 
+  // 연동 폴더의 이름만 새 이름으로 바꾼다. 안의 글과 첨부는 옮기거나 다시 쓰지 않는다.
+  async function renameFolder() {
+    const root = currentDir(), target = path.join(path.dirname(root), storage.FOLDER);
+    if (!session.on || path.basename(root) !== storage.OLD_FOLDER) throw httpError(409, '이름을 바꿀 폴더가 없습니다. 연동 상태를 다시 확인해 주세요.');
+    const free = () => {
+      if (fs.lstatSync(target, { throwIfNoEntry: false })) throw httpError(409, `같은 위치에 이미 ${storage.FOLDER} 폴더가 있어 이름을 바꾸지 않았습니다. 그 폴더를 먼저 확인해 주세요.`);
+    };
+    const hold = async () => {
+      if (session.held) checkTakenOver();
+      const state = session.held ? null : await acquireNow(false);
+      if (!state) return;
+      requireClaim(state);
+      throw httpError(409, '동기화 폴더를 확인할 수 없습니다.');
+    };
+    free();
+    await hold();
+    if (session.forced) throw httpError(409, '다른 컴퓨터가 쓰던 폴더를 바로 연 상태입니다. 앱을 닫았다가 다시 연 뒤 바꿔 주세요.');
+    const snapshot = await mirrorLocal({ required: true });
+    // 옛 버전을 막는 표시까지 갖춘 뒤에 옮긴다.
+    if (!storage.isRetired(root)) {
+      await dropLock(snapshot);
+      await hold();
+      if (!storage.isRetired(root)) throw httpError(409, '연동 파일을 준비하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+    }
+    if (!storage.metadata(root).marker) await storage.mark(root);
+    const { marker } = storage.metadata(root);
+    await storage.copySnapshot(await storage.inspect(localDir), path.join(backupsDir, 'before-folder-rename-' + stamp() + '-' + newId()));
+    await pruneBackups(backupsDir, 'before-folder-rename', log);
+    // 여기부터는 중간에 다른 작업이 끼어들지 않는다. 이름만 바뀌고 꺼지면 다음에 켤 때 findRenamed가 이어받는다.
+    requireOwner(root);
+    free();
+    remember({ ...known, dir: root, folderId: marker.id }, true);
+    try { storage.renameHeld(root, target); }
+    catch (e) {
+      log('sync: 폴더 이름 변경 실패', e.message);
+      throw httpError(409, '폴더 이름을 바꾸지 못했습니다. 글은 그대로 있습니다. 폴더나 첨부파일을 연 창을 닫고 다시 시도해 주세요.');
+    }
+    try { moveTo(target, marker.id); }
+    catch (e) { storage.renameHeld(target, root); throw e; }
+    log('sync: 폴더 이름을 바꿈', target);
+    return syncInfo();
+  }
+
   // 업로드 도중이나 다른 창의 저장 도중에 전역 데이터 폴더가 바뀌지 않도록 한다.
-  let switchingData = false, activeRequests = 0;
+  let switchingData = false, activeRequests = 0, running = 0; // running: 폴더를 확인하고 실제로 처리 중인 요청
   async function switchData(fn) {
     if (switchingData || activeRequests || releasing) throw httpError(409, '진행 중인 작업이 있습니다. 완료 후 다시 시도해 주세요.');
     switchingData = true;
@@ -443,7 +521,8 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
         err.data = { sync: gate };
         throw err;
       }
-      return await fn();
+      running++;
+      try { return await fn(); } finally { running--; }
     } catch (e) {
       if (!e.syncConflict) throw e;
       Object.assign(session, { held: false, state: 'conflict', other: null });
@@ -503,6 +582,7 @@ function createDeviceSync({ machineId, connected, currentDir, localDir, backupsD
     write, withData, preview, conflictFiles, repairConflict, active, releaseSoon, takeover,
     connect: body => switchData(() => syncConnect(body)),
     disconnect: (useLocal, empty) => switchData(() => syncDisconnect(useLocal, empty)),
+    renameFolder: () => switchData(renameFolder),
     dispose() { clearInterval(heartbeat); clearTimeout(releaseTimer); },
     async drain() { await writeQueue; await release(); },
   };

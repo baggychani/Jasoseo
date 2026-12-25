@@ -3,14 +3,13 @@
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const run = promisify(execFile);
-const REPO = 'baggychani/Jasoseo';
-const REMOTE = 'https://github.com/' + REPO + '.git';
+const { API, REMOTES, isRemote } = require('./repository');
 const HOUR = 60 * 60 * 1000;
 // GitHub은 로그인 없이 한 시간에 60번까지만 받는다. 창을 자주 열어도 이 간격 안에서는 다시 묻지 않는다.
 const CHECK_GAP = 3 * 60 * 1000;
 
 async function latestTag(request = fetch) {
-  const response = await request('https://api.github.com/repos/' + REPO + '/releases/latest', {
+  const response = await request(API + 'latest', {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Jasoseorab-updater' },
     redirect: 'error', signal: AbortSignal.timeout(12000),
   });
@@ -33,7 +32,7 @@ function releaseStore(cwd) {
   async function cleanHead() {
     if (await git('rev-parse', '--show-prefix') ||
         await git('branch', '--show-current') !== 'main' ||
-        !/^https:\/\/github\.com\/baggychani\/Jasoseo(?:\.git)?\/?$/i.test(await git('config', '--get', 'remote.origin.url'))) {
+        !isRemote(await git('config', '--get', 'remote.origin.url'))) {
       throw new Error('공식 저장소의 main 설치본에서만 업데이트합니다.');
     }
     if (await git('status', '--porcelain', '--untracked-files=normal')) {
@@ -51,8 +50,13 @@ function releaseStore(cwd) {
     await git('check-ref-format', ref);
     // 사용자가 관리하는 태그, FETCH_HEAD, 작업 폴더를 바꾸지 않고 커밋만 받는다.
     const target = 'refs/jasoseorab/latest';
-    await git('fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
-      REMOTE, '+' + ref + ':' + target);
+    // 저장소 이름을 바꾸기 전에는 새 이름이 없고, 바꾼 뒤에는 옛 이름을 믿을 수 없다. 새 이름부터 차례로 받는다.
+    for (const [i, remote] of REMOTES.entries()) {
+      try {
+        await git('fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', remote, '+' + ref + ':' + target);
+        break;
+      } catch (e) { if (i === REMOTES.length - 1) throw e; }
+    }
     const commit = await git('rev-parse', '--verify', target + '^{commit}');
     if (base === commit) return null;
     const ancestor = await git('merge-base', base, commit);

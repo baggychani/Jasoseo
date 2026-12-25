@@ -22,9 +22,13 @@ const LibraryDrafts = (() => {
   }
 
   // 1.4.1에서 바뀐 설치본의 자료 폴더만 대상으로 한다. 다른 폴더의 초안과 대화를 섞지 않는다.
-  function adoptOldFolder() {
-    const old = S.dataDir.replace(/([\\/])Jasoseorab([\\/]data)$/, '$1Jasoseol$2');
-    if (old === S.dataDir) return;
+  // previousDir는 이름을 바꾸기 전의 연동 폴더로, 같은 폴더임을 서버가 식별 번호로 확인한 경로다.
+  function adoptOldFolder(previousDir) {
+    for (const old of [S.dataDir.replace(/([\\/])Jasoseorab([\\/]data)$/, '$1Jasoseol$2'), previousDir]) {
+      if (old && old !== S.dataDir) adoptFrom(old);
+    }
+  }
+  function adoptFrom(old) {
     const from = encodeURIComponent(old), to = encodeURIComponent(S.dataDir);
     let keys;
     try { keys = Object.keys(localStorage); }

@@ -10,8 +10,7 @@ const { once } = require('node:events');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 
-const API = 'https://api.github.com/repos/baggychani/Jasoseo/releases/tags/';
-const DOWNLOAD = 'https://github.com/baggychani/Jasoseo/releases/download/';
+const { API, isDownload } = require('./repository');
 const assetName = tag => `Jasoseorab-Setup-${tag.replace(/^v/, '')}.exe`;
 const MAX_BYTES = 300 * 1024 * 1024;
 
@@ -49,6 +48,7 @@ function runSetup(file) {
   });
 }
 
+// 첫 줄은 주소가 아니라 서명에 넣는 고정된 이름표다. 저장소 이름을 바꿔도 그대로 둔다. 고치면 이미 설치된 앱이 새 버전을 거절한다.
 function manifest(tag, size, digest) {
   return Buffer.from(['baggychani/Jasoseo', 'windows-x64', tag, assetName(tag), size, digest].join('\n'));
 }
@@ -60,7 +60,7 @@ function setupStore({ version, dir, request = fetch, run = runSetup, publicKey =
       return null;
     }
     const name = assetName(tag);
-    const response = await request(API + encodeURIComponent(tag), {
+    const response = await request(API + 'tags/' + encodeURIComponent(tag), {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Jasoseorab-updater' },
       redirect: 'error', signal: AbortSignal.timeout(12000),
     });
@@ -70,7 +70,7 @@ function setupStore({ version, dir, request = fetch, run = runSetup, publicKey =
     const digest = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest || '')?.[1];
     if (tag_name !== tag || draft !== false || prerelease !== false || !digest ||
         !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > MAX_BYTES ||
-        asset.browser_download_url !== DOWNLOAD + tag + '/' + name) {
+        !isDownload(asset.browser_download_url, tag, name)) {
       throw new Error('릴리스에 확인할 수 있는 설치 파일이 없습니다.');
     }
     const signature = /<!-- jasoseorab-ed25519:([A-Za-z0-9+/=]+) -->/.exec(notes)?.[1];

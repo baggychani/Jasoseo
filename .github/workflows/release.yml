@@ -36,6 +36,10 @@ jobs:
           set -euo pipefail
           version=$(node packaging/release-notes.js --version)
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          # 설치된 앱은 저장소 이름 대신 번호로 업데이트를 찾는다. 그 번호가 이 저장소이고 실제로 응답하는지 본다.
+          id=$(node -p 'require("./repository").ID')
+          test "$id" = "$GITHUB_REPOSITORY_ID"
+          test "$(gh api "repositories/$id/releases/latest" --jq .tag_name)" = "$latest"
           new=$(node -p 'require("./setup-update").isNewer(process.argv[1], process.argv[2])' "$version" "$latest")
           if [ "${{ github.event_name }}" = push ]; then
             git fetch --depth=1 origin "$BEFORE"

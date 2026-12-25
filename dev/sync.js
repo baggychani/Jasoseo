@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const MAIN = 'refs/remotes/origin/main';
-const remote = /^https:\/\/github\.com\/baggychani\/Jasoseo(?:\.git)?\/?$/i;
+const { isRemote } = require('../repository');
 
 function repository(cwd) {
   const git = (...args) => execFileSync('git', ['--no-optional-locks', '-c', 'credential.interactive=false', ...args], {
@@ -26,7 +26,7 @@ function repository(cwd) {
 
   function sync() {
     try {
-      if (git('rev-parse', '--show-prefix') || !remote.test(git('config', '--get', 'remote.origin.url'))) return 'local';
+      if (git('rev-parse', '--show-prefix') || !isRemote(git('config', '--get', 'remote.origin.url'))) return 'local';
       const before = snapshot();
       git('fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
         'origin', 'refs/heads/main:' + MAIN);

@@ -186,6 +186,9 @@ async function openSyncModal() {
       <div class="sy-kv"><span class="sy-k">이 컴퓨터 사본</span><span class="sy-v"><code class="sy-path">${esc(s.local)}</code><br><small>${s.mirrorAt ? '마지막 사본 확인 · ' + esc(fmtTime(s.mirrorAt)) : '첨부파일까지 복사한 다음 사본을 교체해요.'}</small></span></div>
       ${s.mirrorError ? `<p class="sy-warn"><b>이 컴퓨터의 사본을 갱신하지 못했어요.</b><br>${esc(s.mirrorError)}</p>` : ''}
       ${s.conflicts?.length ? `<p class="sy-warn"><b>충돌 사본이 있어요</b> · ${s.conflicts.map(esc).join(', ')}<br>두 컴퓨터에서 동시에 고쳤을 수 있어요. 폴더를 열어 확인해 주세요.</p>` : ''}
+      ${s.twin ? `<p class="sy-warn"><b>연동 폴더가 하나 더 있어요</b> · <code class="sy-path">${esc(s.twin)}</code><br>옛 버전에서 다시 연결하면 따로 생길 수 있어요. 그 폴더에만 있는 글이 있는지 확인해 주세요.</p>` : ''}
+      ${s.renameTo && !s.twin && !missing ? `<div class="sy-fix"><p>폴더 이름을 <b>${esc(s.renameTo)}</b>으로 바꿀 수 있어요. 글과 첨부파일은 그대로예요. <b>다른 컴퓨터를 모두 최신 버전으로 업데이트하고 자소서랍을 닫은 뒤</b> 눌러 주세요. 다른 컴퓨터는 바뀐 이름을 저절로 찾아가요.</p>
+        <button class="btn" data-rename>폴더 이름 바꾸기</button></div>` : ''}
       ${missing ? '<p class="sy-warn">연결을 끊으면 이 컴퓨터의 마지막 사본으로 열립니다.</p>' : ''}
       <p class="sy-err" hidden></p>
       <div class="sy-foot">
@@ -193,6 +196,13 @@ async function openSyncModal() {
         <span class="sp"></span>${SY_DISCONNECT}
       </div>`;
     $('[data-open]', box)?.addEventListener('click', () => syncJ('POST', '/open-folder', {}).catch(showErr));
+    $('[data-rename]', box)?.addEventListener('click', e => {
+      busy(e.currentTarget, '바꾸는 중…');
+      switchTo(async () => {
+        await syncJ('POST', '/rename-folder', {});
+        sessionStorage.setItem('sync-renamed', s.renameTo);
+      });
+    });
     $('[data-off]', box).addEventListener('gc-confirm', e => {
       if (e.currentTarget.disabled || !box.isConnected) return;
       busy();
@@ -380,4 +390,12 @@ document.addEventListener('pointerdown', syncActive, true);
 // 앱 창을 닫을 때: 사용 중 표시 내려놓기 (서버가 잠깐 뒤에 놓음 → 마지막 저장이 먼저 끝나게)
 window.addEventListener('pagehide', () => {
   if (S.sync?.on) navigator.sendBeacon('/api/sync/release');
+});
+
+// 이름을 바꾸고 새로 연 화면에서 한 번 알린다.
+document.addEventListener('DOMContentLoaded', () => {
+  const name = sessionStorage.getItem('sync-renamed');
+  if (!name) return;
+  sessionStorage.removeItem('sync-renamed');
+  toast(`연동 폴더 이름을 ${name}으로 바꿨어요`);
 });

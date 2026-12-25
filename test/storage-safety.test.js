@@ -57,7 +57,7 @@ async function fixture(t) {
   const { api, dataDir } = await startServer(t);
   const drive = path.join(path.dirname(dataDir), 'Drive');
   await fs.mkdir(drive);
-  const target = path.join(drive, '자소서데이터');
+  const target = path.join(drive, 'Jasoseorab');
   const preview = () => api('POST', '/sync/preview', { path: drive });
   const connect = (pv, use = 'here', overwrite = false) =>
     api('POST', '/sync/connect', { path: drive, preview: pv.preview, use, overwrite });
@@ -224,4 +224,23 @@ test('손상된 지원서는 원본 보관과 대조에 성공한 경우에만 �
   const [backup] = (await fs.readdir(trash)).filter(x => x.startsWith('broken-project-'));
   assert.deepEqual(await fs.readFile(path.join(trash, backup)), broken);
   assert.equal(JSON.parse(await fs.readFile(file)).id, p.id);
+});
+
+test('폴더 이름을 바꾼 뒤 예전 경로로 열린 창의 목록 저장도 같은 폴더면 받는다', async t => {
+  const { api, target, drive, dataDir } = await fixture(t);
+  const old = path.join(drive, '자소서데이터');
+  await fs.mkdir(old);
+  await api('POST', '/projects', { name: '회사' });
+  const pv = await api('POST', '/sync/preview', { path: drive });
+  assert.equal(pv.target, old);
+  const { folderId } = await api('POST', '/sync/connect', { path: drive, preview: pv.preview, use: 'here' });
+  assert.equal((await api('POST', '/sync/rename-folder', {})).dir, target);
+  assert.deepEqual(await fs.readdir(drive), ['Jasoseorab']);
+  const { version } = await api('GET', '/materials/state');
+  const save = extra => api('PUT', '/materials', { base: version, list: [{ id: 'm', title: '소재' }], dataDir: old, ...extra });
+  await assert.rejects(save({}), { status: 409 });
+  await assert.rejects(save({ folderId: 'other' }), { status: 409 });
+  await save({ folderId });
+  assert.equal(JSON.parse(await fs.readFile(path.join(target, 'materials.json')))[0].title, '소재');
+  assert.equal(JSON.parse(await fs.readFile(path.join(path.dirname(dataDir), 'config.json'))).dataDir, target);
 });

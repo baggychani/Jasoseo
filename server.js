@@ -32,7 +32,7 @@ fs.mkdirSync(HOME, { recursive: true });
 if (INSTALL) claimData(HOME);
 
 // ---------- 설정 (config.json: 컴퓨터마다 따로, .gitignore) ----------
-// { "machineId": "...", "dataDir": "G:\\내 드라이브\\자소서데이터" }
+// { "machineId": "...", "dataDir": "G:\\내 드라이브\\Jasoseorab" }
 // 시험용 환경변수: JASOSEORAB_CONFIG(설정 파일), JASOSEORAB_LOCAL(이 컴퓨터 데이터 폴더), JASOSEORAB_NAME(컴퓨터 이름),
 //                 JASOSEORAB_DATA(연동 없이 이 폴더를 바로 씀)
 const CONFIG_FILE = process.env.JASOSEORAB_CONFIG ? path.resolve(process.env.JASOSEORAB_CONFIG) : path.join(HOME, 'config.json');
@@ -133,6 +133,7 @@ async function syncApi(req, res, parts, m) {
   if (r === 'takeover') return send(res, 200, await sync.takeover());
   if (r === 'conflict') return send(res, 200, await sync.conflictFiles(body.path));
   if (r === 'repair') return send(res, 200, await sync.repairConflict(body.path, body.token));
+  if (r === 'rename-folder') return send(res, 200, await sync.renameFolder());
   if (r === 'release') { sync.releaseSoon(); return send(res, 200, { ok: true }); }
   if (r === 'active') return send(res, 200, sync.active());
   if (r === 'open-folder') { await openFolder(stores.root); return send(res, 200, { ok: true }); }
@@ -301,7 +302,9 @@ async function api(req, res, pathname, query) {
     if (m === 'PUT' || m === 'POST') {
       const body = await readBody(req);
       return send(res, 200, await serial(async () => {
-        if ((body?.dataDir !== undefined && body.dataDir !== root) ||
+        // 이름만 바뀐 같은 폴더면 예전 경로로 열린 창의 저장도 받는다.
+        const same = body?.folderId && body.folderId === sync.folderId;
+        if ((!same && body?.dataDir !== undefined && body.dataDir !== root) ||
             (body?.folderId !== undefined && body.folderId !== sync.folderId)) {
           throw httpError(409, '자료 폴더가 바뀌어 저장을 멈췄습니다. 원래 폴더에서 변경을 복구해 주세요.');
         }
