@@ -184,6 +184,8 @@ async function openSyncModal() {
     box.innerHTML = `${head(title, `<code class="sy-path">${esc(s.dir)}</code>`, drive)}
       <div class="sy-kv"><span class="sy-k">이 컴퓨터</span><span class="sy-v">${esc(s.me)}${s.held ? ' <span class="sy-tag ok">지금 쓰는 중</span>' : ''}</span></div>
       <div class="sy-kv"><span class="sy-k">이 컴퓨터 사본</span><span class="sy-v"><code class="sy-path">${esc(s.local)}</code><br><small>${s.mirrorAt ? '마지막 사본 확인 · ' + esc(fmtTime(s.mirrorAt)) : '첨부파일까지 복사한 다음 사본을 교체해요.'}</small></span></div>
+      ${PhoneNotes.summary.text ? `<div class="sy-kv"><span class="sy-k">핸드폰 글</span><span class="sy-v">${PhoneNotes.summary.text} · <button class="link-btn" data-phone>보기</button></span></div>` : ''}
+      ${PhoneNotes.summary.unread ? `<p class="sy-warn"><b>핸드폰에서 온 글 ${PhoneNotes.summary.unread}개를 아직 읽지 못했어요.</b><br>드라이브가 받는 중이면 조금 뒤 저절로 들어와요. 계속 보이면 자소서랍을 최신 버전으로 업데이트해 주세요. 글은 그대로 남아 있어요.</p>` : ''}
       ${s.mirrorError ? `<p class="sy-warn"><b>이 컴퓨터의 사본을 갱신하지 못했어요.</b><br>${esc(s.mirrorError)}</p>` : ''}
       ${s.conflicts?.length ? `<p class="sy-warn"><b>충돌 사본이 있어요</b> · ${s.conflicts.map(esc).join(', ')}<br>두 컴퓨터에서 동시에 고쳤을 수 있어요. 폴더를 열어 확인해 주세요.</p>` : ''}
       ${s.twin ? `<p class="sy-warn"><b>연동 폴더가 하나 더 있어요</b> · <code class="sy-path">${esc(s.twin)}</code><br>옛 버전에서 다시 연결하면 따로 생길 수 있어요. 그 폴더에만 있는 글이 있는지 확인해 주세요.</p>` : ''}
@@ -195,6 +197,7 @@ async function openSyncModal() {
         ${missing ? '' : `<button class="btn" data-open>${SY_I.folder}폴더 열기</button>`}
         <span class="sp"></span>${SY_DISCONNECT}
       </div>`;
+    $('[data-phone]', box)?.addEventListener('click', PhoneNotes.openList);
     $('[data-open]', box)?.addEventListener('click', () => syncJ('POST', '/open-folder', {}).catch(showErr));
     $('[data-rename]', box)?.addEventListener('click', e => {
       busy(e.currentTarget, '바꾸는 중…');

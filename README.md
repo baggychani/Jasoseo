@@ -15,7 +15,7 @@
 
 ## 설치
 
-[최신 릴리스](https://github.com/baggychani/Jasoseo/releases/latest)에서 `Jasoseorab-Setup-<버전>.exe`를 받아 실행하세요. Node.js와 Git은 필요 없습니다. 64비트 Windows 10·11용입니다.
+[최신 릴리스](https://github.com/baggychani/Jasoseorab/releases/latest)에서 `Jasoseorab-Setup-<버전>.exe`를 받아 실행하세요. Node.js와 Git은 필요 없습니다. 64비트 Windows 10·11용입니다.
 
 - 1.4.0 이하에서는 최신 설치 파일을 직접 실행하세요. 글과 설정을 새 폴더로 복사하고 새 버전이 켜진 뒤 옛 자료를 `data-backups\before-rename-…`에 보관합니다. 같은 연동 폴더를 쓰는 컴퓨터는 모두 1.4.1 이상으로 맞춘 뒤 사용하세요.
 - 글과 설정은 `%LOCALAPPDATA%\Jasoseorab`에 저장하며, 업데이트하거나 프로그램을 제거해도 지우지 않습니다.
@@ -51,20 +51,20 @@ PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세
 
 접힌 메뉴의 ‘DEV’를 누르면 하단에 버전과 작업 상태가 보입니다. ‘로컬 수정 있음’은 커밋 전 변경이 있다는 뜻입니다. ‘원격 변경 2건’은 마지막 확인 시점의 원격 `main`에만 있는 커밋이 두 개라는 뜻입니다. 이미 열린 창에서는 새로고침으로 로컬 화면 수정을 확인할 수 있습니다. 서버 코드와 원격 변경을 다시 확인하려면 개발판을 닫고 새로 여세요.
 
-## GitHub 저장소 이름 바꾸기
+## GitHub 저장소 이름
 
-1.4.2 이하는 `baggychani/Jasoseo`라는 이름으로만 업데이트를 찾습니다. 이름을 바꾸면 업데이트를 받지 못하므로 **모든 PC가 1.4.3 이상으로 올라온 뒤** 바꾸세요. 놓친 PC에는 설치 파일을 직접 실행하면 됩니다. 1.4.3부터는 바뀌지 않는 저장소 번호로 찾으므로 이름과 상관없이 업데이트됩니다.
+2026년 12월 25일에 저장소 이름을 `Jasoseo`에서 `Jasoseorab`으로 바꿨습니다. 1.4.3부터는 바뀌지 않는 저장소 번호로 업데이트를 찾으므로 이름과 상관없이 이어집니다. 1.4.2 이하는 옛 이름으로만 찾아 업데이트를 받지 못하니 [최신 설치 파일](https://github.com/baggychani/Jasoseorab/releases/latest)을 직접 실행하세요.
 
-1. GitHub 저장소의 **Settings → Repository name**에 새 이름을 넣고 **Rename**을 누릅니다. 릴리스와 이력은 그대로 옮겨지고 옛 주소는 새 주소로 연결됩니다.
-2. 옛 이름 `Jasoseo`로 저장소를 다시 만들지 않습니다. 만들면 옛 주소의 연결이 끊깁니다.
-3. 복제해 둔 폴더에서 `git remote set-url origin https://github.com/baggychani/Jasoseorab.git`을 실행합니다. `Jasoseorab`이 아닌 이름을 고르면 `repository.js`의 `NAMES`를 먼저 고칩니다.
-4. 문서와 설치 파일 정보(`packaging/jasoseorab.iss`), `sync-storage.js`의 안내 주소를 새 이름으로 고칩니다. `setup-update.js`의 서명 이름표는 고치지 않습니다.
+- 옛 이름 `Jasoseo`로 저장소를 다시 만들지 않습니다. 만들면 옛 주소의 연결이 끊깁니다.
+- 저장소를 지우고 새로 만들지 않습니다. 번호가 달라져 모든 PC의 업데이트가 끊깁니다.
+- 이름을 바꾸기 전에 복제한 폴더에서는 `git remote set-url origin https://github.com/baggychani/Jasoseorab.git`을 실행합니다.
+- `setup-update.js`의 서명 이름표 `baggychani/Jasoseo`는 주소가 아니므로 고치지 않습니다. 고치면 이미 설치된 앱이 새 버전을 거절합니다. `repository.js`의 `NAMES`에 있는 옛 이름은 예전 주소로 복제한 PC를 위해 남겨 둡니다.
 
-저장소를 지우고 새로 만들면 번호가 달라져 모든 PC의 업데이트가 끊깁니다.
+이름을 또 바꾼다면 `repository.js`의 `NAMES`에 새 이름을 먼저 넣어 배포하고, 바꾼 뒤 문서와 `packaging/jasoseorab.iss`, `packaging/release-notes.js`, `sync-storage.js`의 주소를 고칩니다.
 
 ## 저장소로 설치한 PC의 자동 업데이트
 
-공식 저장소를 Git으로 복제하고 `install.bat`으로 설치하면, 감시자가 서버를 시작할 때와 이후 한 시간마다 [GitHub의 최신 정식 릴리스](https://github.com/baggychani/Jasoseo/releases)를 확인합니다. 일반 푸시, 초안, 사전 릴리스는 적용하지 않습니다. 별도 설치 파일이나 GitHub 로그인은 필요 없습니다.
+공식 저장소를 Git으로 복제하고 `install.bat`으로 설치하면, 감시자가 서버를 시작할 때와 이후 한 시간마다 [GitHub의 최신 정식 릴리스](https://github.com/baggychani/Jasoseorab/releases)를 확인합니다. 일반 푸시, 초안, 사전 릴리스는 적용하지 않습니다. 별도 설치 파일이나 GitHub 로그인은 필요 없습니다.
 
 자소서랍을 열 때 새 버전을 확인해 업데이트 창을 띄웁니다. 지금 업데이트하지 않으면 왼쪽 메뉴 아래에 버튼이 남고, 자소서랍 창을 모두 닫고 마지막 요청이 끝난 뒤 약 10초가 지나면 저장과 기기 연동을 마치고 자동으로 업데이트한 뒤 서버를 다시 시작합니다. 강제로 닫힌 창은 마지막 응답 후 3분이 지나면 닫힌 것으로 처리합니다. 인터넷 연결이 끊기면 기존 버전으로 계속 사용하고 다음 확인 때 다시 시도합니다.
 
@@ -118,7 +118,7 @@ PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세
 코드는 GitHub 공개 저장소에 있고, 기기 연동을 켜면 자소서 내용은 구글 드라이브 `내 드라이브\Jasoseorab`에 저장됩니다. 1.4.2 이하에서 연결한 폴더는 이름을 바꾸기 전까지 `자소서데이터`입니다.
 
 1. **Node.js LTS**(`winget install OpenJS.NodeJS.LTS`), **Google Drive for desktop** 설치·같은 계정 로그인
-2. Git을 설치하고 `git clone https://github.com/baggychani/Jasoseo.git` → 받은 폴더의 **`install.bat`** 더블클릭
+2. Git을 설치하고 `git clone https://github.com/baggychani/Jasoseorab.git` → 받은 폴더의 **`install.bat`** 더블클릭
 3. 앱 왼쪽 아래 **기기 연동** → Google Drive **연결** → **폴더 데이터 쓰기**
 
 - **한 번에 한 컴퓨터에서만 씀.** 다른 컴퓨터가 쓰는 중이면 기다리는 화면이 뜨고, 그쪽에서 앱 창을 닫거나 10분 동안 안 쓰면 자동으로 열림. 급하면 **여기서 쓰기**.
@@ -130,6 +130,19 @@ PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세
 - 그래도 저장이 엇갈리면 "어느 쪽을 쓸까요?" 창이 뜨고, 고르지 않은 쪽은 수정 기록에 남음.
 - 연동 폴더를 우클릭 → **오프라인 사용 가능**으로 해두면 인터넷 없이도 열림.
 
+## 핸드폰에서 고친 글
+
+안드로이드판([Jasoseorab-Android](https://github.com/baggychani/Jasoseorab-Android))에서 고친 글이 기기 연동 중인 PC에 나타납니다. 핸드폰은 PC의 글을 읽기만 하고, 고친 내용은 연동 폴더 옆의 `Jasoseorab-Phone`에 매번 새 파일로 남깁니다. PC는 그 폴더에 아무것도 쓰거나 지우지 않으며, 폴더를 쓰는 중인 PC 한 대만 원본에 넣습니다.
+
+- **핸드폰에서만 고친 글**은 앱을 열거나 창으로 돌아올 때, 쓰는 동안에는 약 15초마다 확인해 넣습니다. 넣기 직전 글과 핸드폰 글이 모두 수정 기록에 남습니다.
+- **PC와 핸드폰에서 모두 고친 글**은 PC의 글을 그대로 두고 두 글의 전체 내용을 나란히 보여 줍니다. 고르지 않은 글도 남습니다. 나중에 고르려면 왼쪽 메뉴의 **핸드폰 글 고르기**를 누릅니다.
+- 제출한 지원서, PC에서 지운 글, 핸드폰에서 사진이나 파일이 빠진 소재도 저절로 바꾸지 않고 물어봅니다.
+- **기기 연동 → 핸드폰 글 → 보기**에서 최근 2주 동안 들어온 글의 고치기 전과 후를 보고 되돌릴 수 있습니다. 지원서의 메모와 설정은 **전체 읽기 → 보관본**에도 남습니다.
+- 핸드폰 글이 들어오는 날마다, 넣기 전의 지원서·소재·스펙 한 벌을 이 컴퓨터의 `data-backups/before-phone-…`에 따로 둡니다. 이 사본을 만들지 못하면 핸드폰 글을 넣지 않고 다음에 다시 시도합니다.
+- 창에서 글을 쓰는 동안 핸드폰 글이 들어오면, 창에서 손대지 않은 칸에는 핸드폰 글을 넣고 같은 칸을 고쳤으면 창의 글을 두고 물어봅니다.
+
+파일 하나는 `{ app, version, folderId, id, device, after, at, kind, …, base, next }`입니다. `base`는 핸드폰이 고치기 전에 본 값, `next`는 고친 값이고, `base`가 지금 값과 같을 때만 넣습니다. `kind`는 `question.content`와 `project`·`question`·`material`·`spec`의 `.update`·`.create`입니다. 처리 결과는 `history/phone-notes/YYYY-MM.jsonl`에 한 줄씩 덧붙이며 핸드폰이 이것을 읽습니다. 번호가 같으면 마지막 줄이 지금 상태입니다: `applied`(넣음), `kept`(`keep`에 적은 칸은 고르기를 기다림), `chosen`(골랐음). 자세한 규칙은 [phone-notes.js](phone-notes.js)와 [테스트](test/phone-notes.test.js)에 있습니다.
+
 ## 데이터 폴더
 
 위치: `config.json`의 `dataDir` (컴퓨터마다 따로, 기기 연동이 정함). 없으면 이 폴더의 `data/`.
@@ -140,6 +153,7 @@ PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세
 | `projects/` | 지원서별 현재 내용 |
 | `history/<지원서>/<문항>.jsonl` | 문항별 수정 기록 |
 | `history/<지원서>/versions/` | 제출본, 충돌 양쪽 전체 기록, 지원서 복원 직전 사본 |
+| `history/phone-notes/` | 핸드폰에서 고친 글의 처리 결과, `before/`에는 넣기 전 값 |
 | `backups/YYYY-MM-DD/` | 날짜별 그날 마지막 상태 |
 | `specs.json` | 자격·스펙 목록 |
 | `files/<지원서>/`, `files/spec_<항목>/` | 지원서·자격·스펙별로 넣어 둔 파일 |

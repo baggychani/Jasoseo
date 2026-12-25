@@ -4,7 +4,7 @@
    자소서랍 — 클라이언트
    ========================================================= */
 
-const APP_VERSION = '1.4.3'; // 왼쪽 메뉴 맨 아래 표시
+const APP_VERSION = '1.5.0'; // 왼쪽 메뉴 맨 아래 표시
 
 // ---------- 유틸 ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -152,7 +152,7 @@ function limitText(L) {
 const { isSubmitted, qEmpty } = JasoWriting;
 const NO_SAVED_ANSWER = '자소서랍에 저장된 본문이 없습니다.';
 const P_STATUS = { writing: '작성 중', submitted: '제출 완료', passed: '서류 합격', failed: '불합격', hold: '보류' };
-const SNAP_TYPE = { auto: '자동', manual: '직접 저장', guard: '보호 보관', restore: '복원 직전', paste: '붙여넣기 전' };
+const SNAP_TYPE = { auto: '자동', manual: '직접 저장', guard: '보호 보관', restore: '복원 직전', paste: '붙여넣기 전', phone: '핸드폰에서 고침' };
 
 // ---------- 상태 ----------
 const S = {
@@ -1022,6 +1022,7 @@ async function init() {
   LibraryDrafts.resume().then(MaterialFiles.tidy).catch(() => {}); // 저장에 실패하면 스스로 다시 시도한다
   restoreUpdateForm();
   WhatsNew.showAfterUpdate();
+  PhoneNotes.start();
 }
 
 // 지연 로드한 각 화면이 명령과 렌더 함수를 등록한 뒤 한 번만 시작한다.

@@ -49,6 +49,7 @@ const { renderHome, renderNav, HomeUndo } = (() => {
       <div class="nav-rail">
         <div class="rail-head"><button class="icon-btn panel-btn" data-act="toggle-nav" title="메뉴 펼치기 (Ctrl+B)" aria-label="메뉴 펼치기">${LOGO}</button></div>
         ${navLinks(true)}
+        ${PhoneNotes.button(true)}
         ${updateButton(true)}
         <span class="save-ind"></span>
         ${dev ? `<button class="dev-rail" data-act="toggle-nav" title="개발판 v${APP_VERSION} · ${esc(dev)}" aria-label="개발판 v${APP_VERSION} · ${esc(dev)} · 메뉴 펼치기">DEV</button>` : ''}
@@ -82,6 +83,7 @@ const { renderHome, renderNav, HomeUndo } = (() => {
         </div>
         <div class="nav-credit">© 2026 배기찬 · <button data-act="whats-new" title="새로워진 점 보기" aria-label="버전 ${APP_VERSION}, 새로워진 점 보기">v${APP_VERSION}</button></div>
         ${dev ? `<div class="dev-status">개발판 · ${esc(dev)}</div>` : ''}
+        ${PhoneNotes.button(false)}
         ${updateButton(false)}
       </div>`;
   }
