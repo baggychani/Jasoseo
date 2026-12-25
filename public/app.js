@@ -508,6 +508,13 @@ function renderProject() {
             placeholder="${submitted ? NO_SAVED_ANSWER : '여기에 작성하세요. 자동으로 저장되고, 수정본이 계속 기록됩니다.'}"></textarea>
         </div>
         <div class="ed-foot">
+          <fieldset class="q-stages" aria-label="문항 상태" hidden disabled>
+            ${Object.entries(Q_STATUS).map(([key, label]) => `
+              <label>
+                <input type="radio" name="question-stage" data-change="q.status" value="${key}">
+                <span>${toolIcon('check')}${label}</span>
+              </label>`).join('')}
+          </fieldset>
           <div class="ed-tools">
             <button class="tool" data-act="copy-answer" title="제출용으로 본문 복사">본문 복사</button>
             <button class="tool" data-act="add-comment" title="본문의 일부를 선택하고 첨삭 메모 남기기 (Ctrl+Alt+M)">첨삭 메모</button>
@@ -519,16 +526,7 @@ function renderProject() {
               <button class="tool" data-act="font-size" data-d="1" aria-label="글자 크게">가+</button>
             </div>
           </div>
-          <div class="ed-progress">
-            <fieldset class="q-stages" aria-label="문항 상태" hidden disabled>
-              ${Object.entries(Q_STATUS).map(([key, label]) => `
-                <label>
-                  <input type="radio" name="question-stage" data-change="q.status" value="${key}">
-                  <span>${toolIcon('check')}${label}</span>
-                </label>`).join('')}
-            </fieldset>
-            <span class="save-ind"></span>
-          </div>
+          <span class="save-ind"></span>
         </div>
       </section>
       <div class="rz" data-rz="side" role="separator" aria-orientation="vertical" aria-label="오른쪽 패널 너비 조절" tabindex="0" title="끌어서 너비 조절 · 끝까지 밀면 접힘 · 두 번 클릭하면 기본값"></div>
