@@ -7,7 +7,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { ignoreDataFile, newId, HELD } = require('./data-files');
 
-const FOLDER = '자소서데이터';
+const FOLDER = 'Jasoseorab';
+const OLD_FOLDER = '자소서데이터'; // 1.4.2 이하가 만든 이름. 그대로 써도 되고 기기 연동 창에서 바꿀 수도 있다.
 const MARKER = 'jasoseorab.storage.json';
 const LOCK = 'jasoseorab.lock';
 const MARKERS = [MARKER, 'jasoseol.storage.json'];
@@ -134,9 +135,33 @@ const stat = async file => {
 
 // 일반 폴더의 projects/는 자소서랍과 무관할 수 있다. 이름이 다른 기존 전용 폴더는
 // 앱 식별 파일이나 이 앱의 잠금 파일이 있는 경우에만 직접 선택할 수 있다.
+// 옛 이름의 폴더가 이미 있으면 그 폴더를 쓴다. 새 이름으로 하나 더 만들면 글이 둘로 갈라진다.
+const isApp = dir => !!present(dir, [...MARKERS, ...LOCKS]);
 function targetPath(dir) {
-  return path.basename(dir) === FOLDER || present(dir, [...MARKERS, ...LOCKS])
-    ? dir : path.join(dir, FOLDER);
+  if ([FOLDER, OLD_FOLDER].includes(path.basename(dir)) || isApp(dir)) return dir;
+  const both = [FOLDER, OLD_FOLDER].map(name => path.join(dir, name));
+  return both.find(isApp) || both.find(item => fs.existsSync(item)) || both[0];
+}
+// 같은 위치에 있는 다른 이름의 연동 폴더
+function siblingOf(dir) {
+  const name = path.basename(dir);
+  const other = name === FOLDER ? OLD_FOLDER : name === OLD_FOLDER ? FOLDER : null;
+  const sibling = other && path.join(path.dirname(dir), other);
+  return sibling && isApp(sibling) ? sibling : null;
+}
+
+// 다른 컴퓨터가 폴더 이름을 바꿨는지 확인한다. 쓰던 자리가 비었고, 옆에 같은 식별 번호의 폴더가 온전히 있을 때만 그 폴더다.
+// 식별 번호를 적어 두지 않던 1.4.1 이하에서 막 올라온 컴퓨터는 옛 폴더가 통째로 사라진 경우에만 인정한다.
+function renamedTo(dir, folderId) {
+  const gone = !fs.existsSync(path.join(dir, 'projects'));
+  if (!gone && (!folderId || controlFiles(dir).length)) return null;
+  const to = siblingOf(dir);
+  if (!to || !fs.existsSync(path.join(to, 'projects'))) return null;
+  let marker, lockFile;
+  try { ({ marker, lockFile } = metadata(to)); }
+  catch (e) { if (e.syncConflict) return null; throw e; } // 아직 받는 중일 수 있다. 다음에 다시 본다.
+  if (!marker || !lockFile || (folderId ? marker.id !== folderId : path.basename(to) !== FOLDER || fs.existsSync(dir))) return null;
+  return { dir: to, folderId: marker.id };
 }
 
 async function resolveTarget(selected, protectedDirs) {
@@ -391,6 +416,6 @@ async function publish(source, target, checkOwner, commit) {
 }
 
 module.exports = {
-  LOCK, MARKER, LOCKS, MARKERS, OLD_LOCK, liveLocks, isRetired, retire, lockFile, markerFile, metadata, controlFiles, checkCopies, createMetadata, conflict,
+  FOLDER, OLD_FOLDER, siblingOf, renamedTo, renameHeld, LOCK, MARKER, LOCKS, MARKERS, OLD_LOCK, liveLocks, isRetired, retire, lockFile, markerFile, metadata, controlFiles, checkCopies, createMetadata, conflict,
   targetPath, resolveTarget, inspect, attachmentHashes, attachmentHash, mark, copySnapshot, mirror, publish, hash,
 };

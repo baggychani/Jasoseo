@@ -990,7 +990,9 @@ async function init() {
   watchUpdates();
   applyEditorPrefs();
   try {
-    const [projects, mats, specs, info] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/specs/state'), api('GET', '/info')]);
+    const [projects, mats, specs] = await Promise.all([api('GET', '/projects'), api('GET', '/materials/state'), api('GET', '/specs/state')]);
+    // 연동 폴더는 위 요청이 처음 연다. 폴더 식별 번호는 그 뒤에 물어야 서로 어긋나지 않는다.
+    const info = await api('GET', '/info');
     if (!info.revision || info.revision < 9) {
       $('#main').innerHTML = '<div class="page"><h1>이전 버전의 서버가 실행 중입니다</h1><p>수정 기록과 제출본을 안전하게 보관하려면 자소서랍 서버를 다시 시작한 뒤 새로고침하세요.</p></div>';
       return;
@@ -1011,7 +1013,7 @@ async function init() {
     S.materials = mats.list;
     S.matVersion = mats.version;
     await EditorSave.recoverListDrafts();
-    LibraryDrafts.adoptOldFolder();
+    LibraryDrafts.adoptOldFolder(info.sync?.previousDir);
     aiPurgeChats(info.purgedProjects || []);
     LibraryDrafts.load();
     S.sync = info.sync;

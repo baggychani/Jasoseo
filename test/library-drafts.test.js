@@ -191,3 +191,18 @@ test('두 폴더에서 다르게 쓴 초안은 둘 다 남기고 중간에 멈�
   assert.equal(db.getItem(`ai-chat:${now}:p`), '[1,2]');
   assert.ok(!Object.keys(db).some(key => key.includes(old)));
 });
+
+test('연동 폴더 이름을 바꾸면 서버가 알려 준 이전 경로의 초안과 대화만 옮긴다', () => {
+  const { S, drafts, localStorage: db } = editor('specs');
+  const before = 'G:\\내 드라이브\\자소서데이터', from = encodeURIComponent(before);
+  S.dataDir = 'G:\\내 드라이브\\Jasoseorab';
+  db.setItem(`jaso-library:${from}:a`, JSON.stringify({ type: 'specs', item: { id: 'a', name: 'TEPS', draft: true } }));
+  db.setItem(`ai-chat:${from}:p`, '[1]');
+  drafts.adoptOldFolder(null);
+  assert.equal(db.getItem(`ai-chat:${from}:p`), '[1]');
+  drafts.adoptOldFolder(before);
+  assert.equal(db.getItem(`ai-chat:${from}:p`), null);
+  assert.equal(db.getItem(`ai-chat:${encodeURIComponent(S.dataDir)}:p`), '[1]');
+  drafts.load();
+  assert.equal(drafts.get('a').name, 'TEPS');
+});
