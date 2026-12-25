@@ -486,7 +486,6 @@ function renderProject() {
         <div class="q-head">
           <div class="q-top">
             <span class="q-badge">${qi + 1}번 문항</span>
-            <select class="chip-select small" data-change="q.status" aria-label="문항 상태"></select>
             <span class="q-limit">${esc(limitText(q.limit))}</span>
             ${submitted ? '' : '<button class="link-btn" data-act="question-settings">문항 설정</button>'}
           </div>
@@ -514,12 +513,22 @@ function renderProject() {
             <button class="tool" data-act="add-comment" title="본문의 일부를 선택하고 첨삭 메모 남기기 (Ctrl+Alt+M)">첨삭 메모</button>
             <button class="tool" data-act="checkpoint" title="지금 상태를 이름 붙은 버전으로 저장 (Ctrl+S)">버전 저장</button>
             <button class="tool" data-act="focus" title="집중 모드 (Esc로 해제)">집중 모드</button>
-            <span class="sep"></span>
-            <button class="tool" data-act="font-toggle" title="본문 글꼴 바꾸기">${S.prefs.font === 'serif' ? '명조' : '고딕'}</button>
-            <button class="tool" data-act="font-size" data-d="-1" aria-label="글자 작게">가−</button>
-            <button class="tool" data-act="font-size" data-d="1" aria-label="글자 크게">가+</button>
+            <div class="ed-font">
+              <button class="tool" data-act="font-toggle" title="본문 글꼴 바꾸기">${S.prefs.font === 'serif' ? '명조' : '고딕'}</button>
+              <button class="tool" data-act="font-size" data-d="-1" aria-label="글자 작게">가−</button>
+              <button class="tool" data-act="font-size" data-d="1" aria-label="글자 크게">가+</button>
+            </div>
           </div>
-          <span class="save-ind"></span>
+          <div class="ed-progress">
+            <fieldset class="q-stages" aria-label="문항 상태" hidden disabled>
+              ${Object.entries(Q_STATUS).map(([key, label]) => `
+                <label>
+                  <input type="radio" name="question-stage" data-change="q.status" value="${key}">
+                  <span>${toolIcon('check')}${label}</span>
+                </label>`).join('')}
+            </fieldset>
+            <span class="save-ind"></span>
+          </div>
         </div>
       </section>
       <div class="rz" data-rz="side" role="separator" aria-orientation="vertical" aria-label="오른쪽 패널 너비 조절" tabindex="0" title="끌어서 너비 조절 · 끝까지 밀면 접힘 · 두 번 클릭하면 기본값"></div>
@@ -570,13 +579,14 @@ function watchHeadH() {
 }
 
 function syncQuestionStatus(p, q) {
-  const select = $('[data-change="q.status"]');
-  const { key, label, editable } = questionState(p, q);
-  if (select.value === key && select.disabled === !editable) return;
-  select.disabled = !editable;
-  select.innerHTML = editable
-    ? Object.entries(Q_STATUS).map(([k, v]) => opt(k, v, key)).join('')
-    : opt(key, label, key);
+  const group = $('.q-stages');
+  const { key, editable } = questionState(p, q);
+  const hidden = !editable;
+  if (group.hidden !== hidden) group.hidden = group.disabled = hidden;
+  for (const radio of group.elements) {
+    const checked = editable && radio.value === key;
+    if (radio.checked !== checked) radio.checked = checked;
+  }
 }
 
 function qItemHtml(p, q, i) {
