@@ -32,7 +32,7 @@ function readHtml(p, archived) {
       const n = measure(q.content, q.limit);
       const state = meterState(n, q.limit);
       const empty = qEmpty(q);
-      const issue = empty ? (submitted ? '' : questionState(p, q).label)
+      const issue = empty ? (submitted ? '' : '본문 없음')
         : state === 'over' ? '분량 초과' : state === 'under' ? '최소 미달' : '';
       const pending = q.comments.filter(c => !c.resolved).length;
       return `<section>

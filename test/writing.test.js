@@ -2,9 +2,33 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseLimit, parseQuestions, byteLen, byteSamples, detectByteRule, moveComments } = require('../public/writing');
+const { isSubmitted, qEmpty, setAnswer, parseLimit, parseQuestions, byteLen, byteSamples, detectByteRule, moveComments } = require('../public/writing');
 
 const defaults = Object.freeze({ unit: 'bytes', min: 0, max: 1000, enc: 'utf8', nl: 1 });
+
+test('첫 입력·전체 삭제·복원은 본문과 수정 시각만 갱신한다', () => {
+  const q = { content: '', memo: '개요' };
+  assert.ok(qEmpty(q));
+  for (const [content, empty] of [['가', false], ['', true], [' \t\r\n　', true], ['복원한 글', false]]) {
+    q.updatedAt = 0;
+    setAnswer(q, content);
+    assert.equal(qEmpty(q), empty);
+    assert.ok(q.updatedAt > 0);
+    assert.deepEqual(q, { content, memo: '개요', updatedAt: q.updatedAt });
+  }
+});
+
+test('이전 버전의 문항 정보는 본문 유무나 지원서의 제출 여부에 영향을 주지 않는다', () => {
+  const q = { content: '원문', status: 'done', hasWritten: true };
+  setAnswer(q, '');
+  assert.ok(qEmpty(q));
+  setAnswer(q, '다시 쓴 글');
+  assert.ok(!qEmpty(q));
+  assert.equal(q.status, 'done');
+  for (const status of ['writing', 'hold', 'submitted', 'passed', 'failed']) {
+    assert.equal(isSubmitted({ status, questions: [q] }), !['writing', 'hold'].includes(status));
+  }
+});
 
 test('지원서의 두 예문으로 한글·줄바꿈 비용 네 조합을 구별한다', () => {
   for (const [enc, nl, counts] of [

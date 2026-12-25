@@ -60,7 +60,8 @@ test('보낼 때와 받을 때 답변과 링크를 독립적으로 선택하고 
     assert.equal('updatedAt' in p, false);
     for (const q of p.questions) {
       assert.equal('id' in q, false);
-      assert.equal(q.status, 'draft');
+      assert.equal('status' in q, false);
+      assert.equal('hasWritten' in q, false);
       assert.equal(q.memo, '');
       assert.equal(q.memoRich, null);
       assert.deepEqual(q.comments, []);

@@ -135,7 +135,7 @@ const JasoseoFile = (() => {
       questions: p.questions.map(q => ({
         title: q.title, prompt: q.prompt, limit: copyLimit(q.limit),
         content: answers === true && file.answers ? q.content : '',
-        status: 'draft', memo: '', memoRich: null, comments: [], materialIds: [],
+        memo: '', memoRich: null, comments: [], materialIds: [],
       })),
     };
   }
