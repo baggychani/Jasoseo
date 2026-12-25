@@ -452,6 +452,13 @@ test('서버: 연동한 뒤에만 핸드폰 글을 넣고, 열려 있던 창의 
   const conflict = await send(folderId, q2, '둘째 답변', '핸드폰에서 고친 둘째');
   assert.equal((await api('GET', '/projects'))[0].questions[0].content, PHONE);
 
+  // 그날 처음 넣기 전의 글 한 벌이 이 컴퓨터에 남는다.
+  const backups = path.join(path.dirname(dataDir), 'data-backups');
+  const copies = async () => (await fs.readdir(backups)).filter(f => f.includes('phone'));
+  const [copy] = await copies();
+  assert.match(copy, /^before-phone-/);
+  assert.equal(JSON.parse(await fs.readFile(path.join(backups, copy, 'projects', made.id + '.json'), 'utf8')).questions[0].content, FIRST);
+
   open.questions[1].content = '창에서 고친 둘째';
   await assert.rejects(api('PUT', route, open), { status: 409 }); // 이 기능을 모르는 옛 창은 원래의 충돌 안내를 받는다
   const saved = await api('PUT', route, { ...open, _window: 'w1' });
