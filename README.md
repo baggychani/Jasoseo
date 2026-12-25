@@ -15,7 +15,7 @@
 
 ## 설치
 
-[최신 릴리스](https://github.com/baggychani/Jasoseo/releases/latest)에서 `Jasoseorab-Setup-<버전>.exe`를 받아 실행하세요. Node.js와 Git은 필요 없습니다. 64비트 Windows 10·11용입니다.
+[최신 릴리스](https://github.com/baggychani/Jasoseorab/releases/latest)에서 `Jasoseorab-Setup-<버전>.exe`를 받아 실행하세요. Node.js와 Git은 필요 없습니다. 64비트 Windows 10·11용입니다.
 
 - 1.4.0 이하에서는 최신 설치 파일을 직접 실행하세요. 글과 설정을 새 폴더로 복사하고 새 버전이 켜진 뒤 옛 자료를 `data-backups\before-rename-…`에 보관합니다. 같은 연동 폴더를 쓰는 컴퓨터는 모두 1.4.1 이상으로 맞춘 뒤 사용하세요.
 - 글과 설정은 `%LOCALAPPDATA%\Jasoseorab`에 저장하며, 업데이트하거나 프로그램을 제거해도 지우지 않습니다.
@@ -51,20 +51,20 @@ PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세
 
 접힌 메뉴의 ‘DEV’를 누르면 하단에 버전과 작업 상태가 보입니다. ‘로컬 수정 있음’은 커밋 전 변경이 있다는 뜻입니다. ‘원격 변경 2건’은 마지막 확인 시점의 원격 `main`에만 있는 커밋이 두 개라는 뜻입니다. 이미 열린 창에서는 새로고침으로 로컬 화면 수정을 확인할 수 있습니다. 서버 코드와 원격 변경을 다시 확인하려면 개발판을 닫고 새로 여세요.
 
-## GitHub 저장소 이름 바꾸기
+## GitHub 저장소 이름
 
-1.4.2 이하는 `baggychani/Jasoseo`라는 이름으로만 업데이트를 찾습니다. 이름을 바꾸면 업데이트를 받지 못하므로 **모든 PC가 1.4.3 이상으로 올라온 뒤** 바꾸세요. 놓친 PC에는 설치 파일을 직접 실행하면 됩니다. 1.4.3부터는 바뀌지 않는 저장소 번호로 찾으므로 이름과 상관없이 업데이트됩니다.
+2026년 12월 25일에 저장소 이름을 `Jasoseo`에서 `Jasoseorab`으로 바꿨습니다. 1.4.3부터는 바뀌지 않는 저장소 번호로 업데이트를 찾으므로 이름과 상관없이 이어집니다. 1.4.2 이하는 옛 이름으로만 찾아 업데이트를 받지 못하니 [최신 설치 파일](https://github.com/baggychani/Jasoseorab/releases/latest)을 직접 실행하세요.
 
-1. GitHub 저장소의 **Settings → Repository name**에 새 이름을 넣고 **Rename**을 누릅니다. 릴리스와 이력은 그대로 옮겨지고 옛 주소는 새 주소로 연결됩니다.
-2. 옛 이름 `Jasoseo`로 저장소를 다시 만들지 않습니다. 만들면 옛 주소의 연결이 끊깁니다.
-3. 복제해 둔 폴더에서 `git remote set-url origin https://github.com/baggychani/Jasoseorab.git`을 실행합니다. `Jasoseorab`이 아닌 이름을 고르면 `repository.js`의 `NAMES`를 먼저 고칩니다.
-4. 문서와 설치 파일 정보(`packaging/jasoseorab.iss`), `sync-storage.js`의 안내 주소를 새 이름으로 고칩니다. `setup-update.js`의 서명 이름표는 고치지 않습니다.
+- 옛 이름 `Jasoseo`로 저장소를 다시 만들지 않습니다. 만들면 옛 주소의 연결이 끊깁니다.
+- 저장소를 지우고 새로 만들지 않습니다. 번호가 달라져 모든 PC의 업데이트가 끊깁니다.
+- 이름을 바꾸기 전에 복제한 폴더에서는 `git remote set-url origin https://github.com/baggychani/Jasoseorab.git`을 실행합니다.
+- `setup-update.js`의 서명 이름표 `baggychani/Jasoseo`는 주소가 아니므로 고치지 않습니다. 고치면 이미 설치된 앱이 새 버전을 거절합니다. `repository.js`의 `NAMES`에 있는 옛 이름은 예전 주소로 복제한 PC를 위해 남겨 둡니다.
 
-저장소를 지우고 새로 만들면 번호가 달라져 모든 PC의 업데이트가 끊깁니다.
+이름을 또 바꾼다면 `repository.js`의 `NAMES`에 새 이름을 먼저 넣어 배포하고, 바꾼 뒤 문서와 `packaging/jasoseorab.iss`, `packaging/release-notes.js`, `sync-storage.js`의 주소를 고칩니다.
 
 ## 저장소로 설치한 PC의 자동 업데이트
 
-공식 저장소를 Git으로 복제하고 `install.bat`으로 설치하면, 감시자가 서버를 시작할 때와 이후 한 시간마다 [GitHub의 최신 정식 릴리스](https://github.com/baggychani/Jasoseo/releases)를 확인합니다. 일반 푸시, 초안, 사전 릴리스는 적용하지 않습니다. 별도 설치 파일이나 GitHub 로그인은 필요 없습니다.
+공식 저장소를 Git으로 복제하고 `install.bat`으로 설치하면, 감시자가 서버를 시작할 때와 이후 한 시간마다 [GitHub의 최신 정식 릴리스](https://github.com/baggychani/Jasoseorab/releases)를 확인합니다. 일반 푸시, 초안, 사전 릴리스는 적용하지 않습니다. 별도 설치 파일이나 GitHub 로그인은 필요 없습니다.
 
 자소서랍을 열 때 새 버전을 확인해 업데이트 창을 띄웁니다. 지금 업데이트하지 않으면 왼쪽 메뉴 아래에 버튼이 남고, 자소서랍 창을 모두 닫고 마지막 요청이 끝난 뒤 약 10초가 지나면 저장과 기기 연동을 마치고 자동으로 업데이트한 뒤 서버를 다시 시작합니다. 강제로 닫힌 창은 마지막 응답 후 3분이 지나면 닫힌 것으로 처리합니다. 인터넷 연결이 끊기면 기존 버전으로 계속 사용하고 다음 확인 때 다시 시도합니다.
 
@@ -118,7 +118,7 @@ PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세
 코드는 GitHub 공개 저장소에 있고, 기기 연동을 켜면 자소서 내용은 구글 드라이브 `내 드라이브\Jasoseorab`에 저장됩니다. 1.4.2 이하에서 연결한 폴더는 이름을 바꾸기 전까지 `자소서데이터`입니다.
 
 1. **Node.js LTS**(`winget install OpenJS.NodeJS.LTS`), **Google Drive for desktop** 설치·같은 계정 로그인
-2. Git을 설치하고 `git clone https://github.com/baggychani/Jasoseo.git` → 받은 폴더의 **`install.bat`** 더블클릭
+2. Git을 설치하고 `git clone https://github.com/baggychani/Jasoseorab.git` → 받은 폴더의 **`install.bat`** 더블클릭
 3. 앱 왼쪽 아래 **기기 연동** → Google Drive **연결** → **폴더 데이터 쓰기**
 
 - **한 번에 한 컴퓨터에서만 씀.** 다른 컴퓨터가 쓰는 중이면 기다리는 화면이 뜨고, 그쪽에서 앱 창을 닫거나 10분 동안 안 쓰면 자동으로 열림. 급하면 **여기서 쓰기**.
