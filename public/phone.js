@@ -1,6 +1,6 @@
 'use strict';
 
-// 폰에서 고친 글. 서버가 원본에 넣은 글을 화면에 반영하고, 양쪽에서 고친 글은 두 글을 나란히 보여 주고 고르게 한다.
+// 핸드폰에서 고친 글. 서버가 원본에 넣은 글을 화면에 반영하고, 양쪽에서 고친 글은 두 글을 나란히 보여 주고 고르게 한다.
 // 기기 연동 중이고 창을 쓰는 동안에만 틈틈이 묻는다. 자리를 비운 창이 자료 폴더를 붙잡지 않게 한다.
 const PhoneNotes = (() => {
   const EVERY = 15000, AWAY = 5 * 60 * 1000;
@@ -56,27 +56,27 @@ const PhoneNotes = (() => {
       <div class="cmp-before">${paint(row.left)}</div><div class="cmp-mid"></div><div class="cmp-after">${paint(row.right)}</div></div>`).join('');
   }
   const WHY = {
-    both: 'PC와 폰에서 따로 고쳐서 글이 둘이 됐어요. 고르지 않은 글도 지우지 않아요.',
-    submitted: '제출한 지원서라서 폰에서 고친 글을 넣지 않았어요. 고르지 않은 글도 지우지 않아요.',
-    photo: '폰에서 고친 글에 사진이나 파일이 빠져 있어서 넣기 전에 여쭤봐요. 고르지 않은 글도 지우지 않아요.',
-    invalid: '폰에서 적은 마감 날짜를 확인할 수 없어 넣지 않았어요.',
-    gone: 'PC에서 지운 글을 폰에서 고쳤어요. 필요하면 복사해 두세요.',
+    both: 'PC와 핸드폰에서 따로 고쳐서 글이 둘이 됐어요. 고르지 않은 글도 지우지 않아요.',
+    submitted: '제출한 지원서라서 핸드폰에서 고친 글을 넣지 않았어요. 고르지 않은 글도 지우지 않아요.',
+    photo: '핸드폰에서 고친 글에 사진이나 파일이 빠져 있어서 넣기 전에 여쭤봐요. 고르지 않은 글도 지우지 않아요.',
+    invalid: '핸드폰에서 적은 마감 날짜를 확인할 수 없어 넣지 않았어요.',
+    gone: 'PC에서 지운 글을 핸드폰에서 고쳤어요. 필요하면 복사해 두세요.',
   };
   function openPair(e, { asks = false, back } = {}) {
     const left = show(e, e.now), right = show(e, e.want), index = asks ? state.asks.indexOf(e) : -1, n = state.asks.length;
     const word = isText(e) ? '글' : '내용', to = isText(e) ? '글로' : '내용으로';
-    const heads = [asks ? e.locked ? '제출한 ' + word : '지금 PC에 있는 ' + word : e.use ? '그때 PC에 있던 ' + word : '고치기 전 ' + word, '폰에서 고친 ' + word];
+    const heads = [asks ? e.locked ? '제출한 ' + word : '지금 PC에 있는 ' + word : e.use ? '그때 PC에 있던 ' + word : '고치기 전 ' + word, '핸드폰에서 고친 ' + word];
     const times = [asks && e.nowAt ? fmtTime(e.nowAt) + ' 저장' : '', fmtTime(e.at)];
     const chosen = e.use ? (e.use === 'phone' ? 1 : 0) : -1;
     const head = i => `<div><strong>${heads[i]}</strong>${chosen === i ? '<b class="ph-chosen">고른 글</b>' : ''}<small>${[amount(e, [left, right][i]), times[i]].filter(Boolean).join(' · ')}</small></div>`;
     const copy = side => ([left, right][side] ? `<button class="btn ghost" data-ph="copy" data-side="${side}">복사</button>` : '');
     const pick = (use, text) => asks ? `<button class="btn primary" data-ph="${use}">${text}</button>` : '';
     openModal(`<div class="cmp-top">
-      <div class="ph-title"><h3>${asks ? e.reason === 'gone' ? '폰에서 고친 글이 남아 있어요' : isText(e) ? '어느 글로 할까요?' : '어느 쪽으로 할까요?' : '폰에서 고친 글'}</h3><p>${esc([label(e), fieldName(e)].filter(Boolean).join(' · '))}</p></div>
+      <div class="ph-title"><h3>${asks ? e.reason === 'gone' ? '핸드폰에서 고친 글이 남아 있어요' : isText(e) ? '어느 글로 할까요?' : '어느 쪽으로 할까요?' : '핸드폰에서 고친 글'}</h3><p>${esc([label(e), fieldName(e)].filter(Boolean).join(' · '))}</p></div>
       ${asks && n > 1 ? `<div class="cmp-pager"><button class="icon-btn" data-ph="prev" aria-label="이전 글">${toolIcon('prev')}</button><span>${index + 1} / ${n}</span><button class="icon-btn" data-ph="next" aria-label="다음 글">${toolIcon('next')}</button></div>` : ''}
       <button class="icon-btn" data-ph="close" aria-label="닫기">✕</button>
     </div>
-    ${asks ? `<p class="ph-why">${WHY[e.reason] || WHY.both}${e.locked ? '<br>폰 글로 하려면 먼저 지원서 상태를 ‘작성 중’으로 바꿔 주세요.' : ''}</p>` : ''}
+    ${asks ? `<p class="ph-why">${WHY[e.reason] || WHY.both}${e.locked ? '<br>핸드폰 글로 하려면 먼저 지원서 상태를 ‘작성 중’으로 바꿔 주세요.' : ''}</p>` : ''}
     ${e.reason === 'gone' ? `<div class="cmp-head ph-one">${head(1)}</div><div class="cmp-rows ph-one" tabindex="0">${esc(right)}</div>`
       : `<div class="cmp-head">${head(0)}${head(1)}</div><div class="cmp-rows" tabindex="0" aria-label="두 글의 전체 내용">${rowsHtml(left, right)}</div>`}
     <div class="ph-picks">
@@ -105,7 +105,7 @@ const PhoneNotes = (() => {
         modal.ariaBusy = 'false';
         closeModal();
         await EditorSave.refreshFromServer(true);
-        toast(act === 'undo' ? `고치기 전 ${to} 되돌렸습니다` : e.reason === 'gone' ? '확인했습니다' : act === 'phone' ? `폰에서 고친 ${to} 바꿨습니다` : `PC에 있는 ${word}을 그대로 두었습니다`);
+        toast(act === 'undo' ? `고치기 전 ${to} 되돌렸습니다` : e.reason === 'gone' ? '확인했습니다' : act === 'phone' ? `핸드폰에서 고친 ${to} 바꿨습니다` : `PC에 있는 ${word}을 그대로 두었습니다`);
         if (asks && state.asks.length) openPair(state.asks[Math.min(index, state.asks.length - 1)], { asks });
       } catch (err) {
         modal.ariaBusy = 'false';
@@ -122,16 +122,16 @@ const PhoneNotes = (() => {
     $('.cmp-rows', modal).focus({ preventScroll: true });
   }
 
-  // 최근 2주 동안 폰에서 들어온 글과 고른 글. 기기 연동 창에서 연다.
+  // 최근 2주 동안 핸드폰에서 들어온 글과 고른 글. 기기 연동 창에서 연다.
   function openList() {
     const rows = state.recent.map((e, i) => {
-      const what = !e.field ? '새로 만듦' : e.use === 'phone' ? '폰 글로 바꿈' : e.use ? 'PC 글 그대로 둠' : '';
+      const what = !e.field ? '새로 만듦' : e.use === 'phone' ? '핸드폰 글로 바꿈' : e.use ? 'PC 글 그대로 둠' : '';
       const body = `<span class="ph-name">${esc(label(e))}</span><span class="ph-sub">${[e.field === 'content' ? '답변' : fieldName(e), what, fmtTime(e.t)].filter(Boolean).map(esc).join(' · ')}</span>`;
       return `<li>${e.field ? `<button data-row="${i}">${body}</button>` : `<a href="${link(e)}">${body}</a>`}</li>`;
     });
-    openModal(`<div class="modal-head"><h3>폰에서 고친 글</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
+    openModal(`<div class="modal-head"><h3>핸드폰에서 고친 글</h3><button class="icon-btn" data-act="modal-close" aria-label="닫기">✕</button></div>
       ${state.asks.length ? `<button class="btn primary ph-go">어느 글로 할지 고르기 · ${state.asks.length}개</button>` : ''}
-      ${rows.length ? `<p class="f-hint">최근 2주 동안 들어온 글이에요. 누르면 고치기 전과 후를 볼 수 있어요.</p><ul class="ph-list">${rows.join('')}</ul>` : '<p class="muted">최근 2주 동안 폰에서 고친 글이 없어요.</p>'}`);
+      ${rows.length ? `<p class="f-hint">최근 2주 동안 들어온 글이에요. 누르면 고치기 전과 후를 볼 수 있어요.</p><ul class="ph-list">${rows.join('')}</ul>` : '<p class="muted">최근 2주 동안 핸드폰에서 고친 글이 없어요.</p>'}`);
     const modal = $('#modal-root .modal');
     modal.addEventListener('click', ev => {
       if (ev.target.closest('.ph-go')) return openPair(state.asks[0], { asks: true });
@@ -149,9 +149,9 @@ const PhoneNotes = (() => {
     state = next;
     notice();
   }
-  const noticeText = compact => !state.asks.length ? '' : compact ? '폰 글 ' + state.asks.length : `폰 글 고르기 ${state.asks.length}`;
+  const noticeText = compact => !state.asks.length ? '' : compact ? '핸드폰\n글 ' + state.asks.length : `핸드폰 글 고르기 ${state.asks.length}`;
   const button = compact => `<button class="btn upd-notice ph-notice ${compact ? 'compact' : ''}" data-act="phone-open"
-    title="PC와 폰에서 따로 고친 글이 있어요" ${state.asks.length ? '' : 'hidden'}>${noticeText(compact)}</button>`;
+    title="PC와 핸드폰에서 따로 고친 글이 있어요" ${state.asks.length ? '' : 'hidden'}>${noticeText(compact)}</button>`;
   function notice() {
     const el = $('.ph-notice');
     if (!el) return;
@@ -168,7 +168,7 @@ const PhoneNotes = (() => {
     if (!news.length) return;
     store.set(SEEN + S.listFolderId, last);
     const places = [...new Set(news.map(label))];
-    toast(places.length > 1 ? `폰에서 고친 글이 들어왔습니다 · ${places.length}곳` : `폰에서 고친 글이 들어왔습니다 · ${places[0]}`);
+    toast(places.length > 1 ? `핸드폰에서 고친 글이 들어왔습니다 · ${places.length}곳` : `핸드폰에서 고친 글이 들어왔습니다 · ${places[0]}`);
   }
   // 고를 글이 새로 생기면 한 번 열어 준다. 쓰는 중이거나 나중에 고르기로 했으면 왼쪽 메뉴에서 연다.
   function prompt() {
@@ -201,7 +201,7 @@ const PhoneNotes = (() => {
   ACTIONS['phone-open'] = () => state.asks.length ? openPair(state.asks[0], { asks: true }) : openList();
   return Object.freeze({
     start: check, button, openList,
-    // 저장하는 사이 폰 글이 들어왔다. 쓰던 손이 잠깐 멈추면 불러온다. 계속 쓰면 다음 저장 때 다시 온다.
+    // 저장하는 사이 핸드폰 글이 들어왔다. 쓰던 손이 잠깐 멈추면 불러온다. 계속 쓰면 다음 저장 때 다시 온다.
     merged: () => { loaded = -1; clearTimeout(timer); timer = setTimeout(check, 1600); },
     // 기기 연동 창에 넣는 한 줄
     get summary() {

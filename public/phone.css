@@ -1,4 +1,4 @@
-/* 폰에서 고친 글: 두 글을 나란히 보여 주는 창은 버전 비교(compare-view.css)와 같은 틀을 쓴다. */
+/* 핸드폰에서 고친 글: 두 글을 나란히 보여 주는 창은 버전 비교(compare-view.css)와 같은 틀을 쓴다. */
 .modal.phone-modal { height: auto; max-height: min(860px, 90dvh); max-width: 1080px; }
 .ph-title { margin-right: auto; min-width: 0; }
 .ph-title p { margin: 3px 0 0; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
@@ -20,6 +20,7 @@
 .ph-picks > div { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 13px var(--cmp-gap); }
 .ph-picks > div + div { border-left: 1px solid var(--border); }
 .ph-notice { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.ph-notice.compact { white-space: pre-line; line-height: 1.25; }
 .nav-rail .ph-notice.compact:not([hidden]) ~ .upd-notice.compact { margin-top: 0; }
 .nav-rail .ph-notice.compact:not([hidden]) ~ .save-ind { margin-top: 0; }
 .ph-go { width: 100%; justify-content: center; margin-bottom: 14px; }
@@ -34,6 +35,6 @@
   .phone-modal [data-differs] .cmp-after { display: block; }
   .phone-modal [data-differs] :is(.cmp-before, .cmp-after)::before { display: block; font: 600 12px/1.7 var(--sans); color: var(--text-2); }
   .phone-modal [data-differs] .cmp-before::before { content: 'PC'; }
-  .phone-modal [data-differs] .cmp-after::before { content: '폰'; }
+  .phone-modal [data-differs] .cmp-after::before { content: '핸드폰'; }
   .ph-picks > div { flex-wrap: wrap; padding: 10px 12px; }
 }

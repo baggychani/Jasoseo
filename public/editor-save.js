@@ -8,7 +8,7 @@ const EditorSave = (() => {
   let saveTimer = null;
   let saveChain = Promise.resolve();
   let editRevision = 0;
-  // 저장하는 사이 폰에서 고친 글이 들어왔을 때, 이 창이 이어서 하는 저장을 서버가 알아보게 한다.
+  // 저장하는 사이 핸드폰에서 고친 글이 들어왔을 때, 이 창이 이어서 하는 저장을 서버가 알아보게 한다.
   const windowId = crypto.randomUUID?.() || uid();
   let composing = false, typedAt = 0;
   document.addEventListener('compositionstart', () => { composing = true; }, true);
@@ -240,7 +240,7 @@ const EditorSave = (() => {
       try {
         const payload = savePayload(p);
         const saved = await api('PUT', '/projects/' + id, payload);
-        // 폰에서 고친 글이 함께 저장됐으면 최신 지원서를 다시 불러온다. 그 전까지는 이 창이 본 버전을 그대로 둔다.
+        // 핸드폰에서 고친 글이 함께 저장됐으면 최신 지원서를 다시 불러온다. 그 전까지는 이 창이 본 버전을 그대로 둔다.
         if (saved._merged) PhoneNotes.merged();
         else p.updatedAt = saved.updatedAt;
         if (payload._pasteRecords) {

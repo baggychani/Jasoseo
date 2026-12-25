@@ -121,7 +121,7 @@ function expireTrash() {
 }
 setInterval(expireTrash, 6 * 60 * 60 * 1000).unref();
 
-// 폰에서 고친 글은 연동 폴더 옆에 따로 쌓인다(phone-notes.js). 드라이브에서 읽는 일은 저장을 막지 않게 대기열 밖에서 하고,
+// 핸드폰에서 고친 글은 연동 폴더 옆에 따로 쌓인다(phone-notes.js). 드라이브에서 읽는 일은 저장을 막지 않게 대기열 밖에서 하고,
 // 원본에 넣을 때만 대기열을 쓴다. 드라이브가 느리면 화면을 기다리게 하지 않고 뒤에서 이어 한다.
 let takingPhone = null;
 function takePhone() {
@@ -130,7 +130,7 @@ function takePhone() {
     const mine = stores, notes = await mine.phone.read(sync.folderId);
     if (!notes.length && !(await mine.phone.state()).settle) return;
     await serial(() => { if (stores === mine && sync.connected) return mine.phone.apply(notes); });
-  })().catch(e => log('폰에서 고친 글 확인 실패', e.message)).finally(() => { takingPhone = null; });
+  })().catch(e => log('핸드폰에서 고친 글 확인 실패', e.message)).finally(() => { takingPhone = null; });
   let timer;
   return Promise.race([takingPhone, new Promise(resolve => { timer = setTimeout(resolve, 2500); })]).finally(() => clearTimeout(timer));
 }
@@ -232,7 +232,7 @@ async function api(req, res, pathname, query) {
 
   if (parts[0] === 'projects' && parts.length === 1) {
     if (m === 'GET') {
-      await takePhone(); // 앱을 열거나 창으로 돌아올 때 폰에서 고친 글까지 보이게
+      await takePhone(); // 앱을 열거나 창으로 돌아올 때 핸드폰에서 고친 글까지 보이게
       return send(res, 200, await projectStore.listProjects());
     }
     if (m === 'POST') {
@@ -250,7 +250,7 @@ async function api(req, res, pathname, query) {
     if (m === 'PUT' || m === 'POST') {
       const body = await readBody(req);
       return send(res, 200, await serial(async () => {
-        // _window: 폰 글이 함께 저장됐다는 응답을 받으면 최신 지원서를 다시 불러오는 창의 번호
+        // _window: 핸드폰 글이 함께 저장됐다는 응답을 받으면 최신 지원서를 다시 불러오는 창의 번호
         const { _window, ...project } = { ...body, id };
         const merged = typeof _window === 'string' && !force ? await phone.rebaseProject(project, _window) : null;
         const saved = await projectStore.updateProject(id, project, force);
@@ -363,7 +363,7 @@ async function api(req, res, pathname, query) {
     return send(res, 200, out);
   }
 
-  // 폰에서 고친 글: 들어온 글과 골라야 할 글
+  // 핸드폰에서 고친 글: 들어온 글과 골라야 할 글
   if (parts[0] === 'phone' && parts.length <= 2) {
     if (m === 'GET' && !parts[1]) { await takePhone(); return send(res, 200, { ...await phone.state(), dataDir: root }); }
     if (m === 'POST' && ['choose', 'undo'].includes(parts[1])) {

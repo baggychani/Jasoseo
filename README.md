@@ -130,17 +130,17 @@ PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세
 - 그래도 저장이 엇갈리면 "어느 쪽을 쓸까요?" 창이 뜨고, 고르지 않은 쪽은 수정 기록에 남음.
 - 연동 폴더를 우클릭 → **오프라인 사용 가능**으로 해두면 인터넷 없이도 열림.
 
-## 폰에서 고친 글
+## 핸드폰에서 고친 글
 
-안드로이드판([Jasoseorab-Android](https://github.com/baggychani/Jasoseorab-Android))에서 고친 글이 기기 연동 중인 PC에 나타납니다. 폰은 PC의 글을 읽기만 하고, 고친 내용은 연동 폴더 옆의 `Jasoseorab-Phone`에 매번 새 파일로 남깁니다. PC는 그 폴더에 아무것도 쓰거나 지우지 않으며, 폴더를 쓰는 중인 PC 한 대만 원본에 넣습니다.
+안드로이드판([Jasoseorab-Android](https://github.com/baggychani/Jasoseorab-Android))에서 고친 글이 기기 연동 중인 PC에 나타납니다. 핸드폰은 PC의 글을 읽기만 하고, 고친 내용은 연동 폴더 옆의 `Jasoseorab-Phone`에 매번 새 파일로 남깁니다. PC는 그 폴더에 아무것도 쓰거나 지우지 않으며, 폴더를 쓰는 중인 PC 한 대만 원본에 넣습니다.
 
-- **폰에서만 고친 글**은 앱을 열거나 창으로 돌아올 때, 쓰는 동안에는 약 15초마다 확인해 넣습니다. 넣기 직전 글과 폰 글이 모두 수정 기록에 남습니다.
-- **PC와 폰에서 모두 고친 글**은 PC의 글을 그대로 두고 두 글의 전체 내용을 나란히 보여 줍니다. 고르지 않은 글도 남습니다. 나중에 고르려면 왼쪽 메뉴의 **폰 글 고르기**를 누릅니다.
-- 제출한 지원서, PC에서 지운 글, 폰에서 사진이나 파일이 빠진 소재도 저절로 바꾸지 않고 물어봅니다.
-- **기기 연동 → 폰에서 고친 글 → 보기**에서 최근 2주 동안 들어온 글의 고치기 전과 후를 보고 되돌릴 수 있습니다. 지원서의 메모와 설정은 **전체 읽기 → 보관본**에도 남습니다.
-- 창에서 글을 쓰는 동안 폰 글이 들어오면, 창에서 손대지 않은 칸에는 폰 글을 넣고 같은 칸을 고쳤으면 창의 글을 두고 물어봅니다.
+- **핸드폰에서만 고친 글**은 앱을 열거나 창으로 돌아올 때, 쓰는 동안에는 약 15초마다 확인해 넣습니다. 넣기 직전 글과 핸드폰 글이 모두 수정 기록에 남습니다.
+- **PC와 핸드폰에서 모두 고친 글**은 PC의 글을 그대로 두고 두 글의 전체 내용을 나란히 보여 줍니다. 고르지 않은 글도 남습니다. 나중에 고르려면 왼쪽 메뉴의 **핸드폰 글 고르기**를 누릅니다.
+- 제출한 지원서, PC에서 지운 글, 핸드폰에서 사진이나 파일이 빠진 소재도 저절로 바꾸지 않고 물어봅니다.
+- **기기 연동 → 핸드폰 글 → 보기**에서 최근 2주 동안 들어온 글의 고치기 전과 후를 보고 되돌릴 수 있습니다. 지원서의 메모와 설정은 **전체 읽기 → 보관본**에도 남습니다.
+- 창에서 글을 쓰는 동안 핸드폰 글이 들어오면, 창에서 손대지 않은 칸에는 핸드폰 글을 넣고 같은 칸을 고쳤으면 창의 글을 두고 물어봅니다.
 
-파일 하나는 `{ app, version, folderId, id, device, after, at, kind, …, base, next }`입니다. `base`는 폰이 고치기 전에 본 값, `next`는 고친 값이고, `base`가 지금 값과 같을 때만 넣습니다. `kind`는 `question.content`와 `project`·`question`·`material`·`spec`의 `.update`·`.create`입니다. 처리 결과는 `history/phone-notes/YYYY-MM.jsonl`에 한 줄씩 덧붙이며 폰이 이것을 읽습니다. 번호가 같으면 마지막 줄이 지금 상태입니다: `applied`(넣음), `kept`(`keep`에 적은 칸은 고르기를 기다림), `chosen`(골랐음). 자세한 규칙은 [phone-notes.js](phone-notes.js)와 [테스트](test/phone-notes.test.js)에 있습니다.
+파일 하나는 `{ app, version, folderId, id, device, after, at, kind, …, base, next }`입니다. `base`는 핸드폰이 고치기 전에 본 값, `next`는 고친 값이고, `base`가 지금 값과 같을 때만 넣습니다. `kind`는 `question.content`와 `project`·`question`·`material`·`spec`의 `.update`·`.create`입니다. 처리 결과는 `history/phone-notes/YYYY-MM.jsonl`에 한 줄씩 덧붙이며 핸드폰이 이것을 읽습니다. 번호가 같으면 마지막 줄이 지금 상태입니다: `applied`(넣음), `kept`(`keep`에 적은 칸은 고르기를 기다림), `chosen`(골랐음). 자세한 규칙은 [phone-notes.js](phone-notes.js)와 [테스트](test/phone-notes.test.js)에 있습니다.
 
 ## 데이터 폴더
 
@@ -152,7 +152,7 @@ PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세
 | `projects/` | 지원서별 현재 내용 |
 | `history/<지원서>/<문항>.jsonl` | 문항별 수정 기록 |
 | `history/<지원서>/versions/` | 제출본, 충돌 양쪽 전체 기록, 지원서 복원 직전 사본 |
-| `history/phone-notes/` | 폰에서 고친 글의 처리 결과, `before/`에는 넣기 전 값 |
+| `history/phone-notes/` | 핸드폰에서 고친 글의 처리 결과, `before/`에는 넣기 전 값 |
 | `backups/YYYY-MM-DD/` | 날짜별 그날 마지막 상태 |
 | `specs.json` | 자격·스펙 목록 |
 | `files/<지원서>/`, `files/spec_<항목>/` | 지원서·자격·스펙별로 넣어 둔 파일 |

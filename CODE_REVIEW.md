@@ -23,7 +23,7 @@
 | HTTP 요청과 현재 데이터 폴더 선택 | [server.js](server.js) |
 | 지원서와 이력, 소재·스펙, 파일, 휴지통 | [project-store.js](project-store.js), [list-store.js](list-store.js), [attachment-store.js](attachment-store.js), [trash-store.js](trash-store.js) |
 | 저장 순서와 기기 전환, 잠금 검사, 복사 | [device-sync.js](device-sync.js), [sync-lock.js](sync-lock.js), [sync-storage.js](sync-storage.js), 이름 전환 [sync-rename.js](sync-rename.js), 막힌 폴더 정리 [sync-repair.js](sync-repair.js) |
-| 폰에서 고친 글 넣기와 고르기 | [phone-notes.js](phone-notes.js), [phone.js](public/phone.js), [회귀 테스트](test/phone-notes.test.js) |
+| 핸드폰에서 고친 글 넣기와 고르기 | [phone-notes.js](phone-notes.js), [phone.js](public/phone.js), [회귀 테스트](test/phone-notes.test.js) |
 | 공통 파일 쓰기·경로 ID 검증 | [data-files.js](data-files.js) |
 
 서버는 폴더를 전환할 때 저장소와 기록 캐시를 함께 교체한다. [통합 테스트](test/store-integration.test.js)는 임시 폴더를 연결한 뒤 저장·첨부·복구·내보내기를 확인하고 연결을 풀어 사본까지 검사한다. 브라우저는 [index.html](public/index.html)의 순서로 각 스크립트를 실행한다. 오른쪽 도구는 개별 화면이 준비된 뒤 등록한다.

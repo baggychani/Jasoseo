@@ -1,6 +1,6 @@
 'use strict';
 
-// 폰에서 고친 글 넣기. 모든 글은 지어낸 것이고 임시 폴더만 쓴다.
+// 핸드폰에서 고친 글 넣기. 모든 글은 지어낸 것이고 임시 폴더만 쓴다.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -33,7 +33,7 @@ async function setup(t, { question, project } = {}) {
     questions: [{ id: Q, title: '지원 동기', prompt: '', content: FIRST, status: 'draft', ...question }, { id: 'q2', title: '경험', content: '둘째 답변' }], ...project });
   let n = 0;
   const id = () => (++n).toString(16).padStart(24, '0');
-  // 폰처럼 새 파일만 만든다.
+  // 핸드폰처럼 새 파일만 만든다.
   async function send(note, name) {
     const full = { app: 'Jasoseorab', version: 1, folderId: FOLDER, id: id(), device: 'd'.repeat(12), after: null, at: 1_800_000_000_000 + n, ...note };
     await fs.writeFile(path.join(box, name || `note-${full.at}-${full.id}.json`), JSON.stringify(full, null, 2));
@@ -61,7 +61,7 @@ async function setup(t, { question, project } = {}) {
   return { ...pc, root, box, dirs, logs, open, send, answer, take, project: project_, content, past, type, results };
 }
 
-test('폰에서만 고친 답변은 PC에 들어오고, 넣기 전 글과 폰 글이 모두 수정 기록에 남는다', async t => {
+test('핸드폰에서만 고친 답변은 PC에 들어오고, 넣기 전 글과 핸드폰 글이 모두 수정 기록에 남는다', async t => {
   const s = await setup(t), note = await s.answer(FIRST, PHONE);
   assert.equal(await s.take(), 1);
   assert.equal(await s.content(), PHONE);
@@ -99,12 +99,12 @@ test('양쪽에서 고치면 PC 글을 그대로 두고, 두 글의 전체 내�
   assert.equal(ask.reason, 'both');
   assert.deepEqual([ask.project, ask.number, ask.title], ['구름빵집', 1, '지원 동기']);
   assert.deepEqual((await s.results()).get(note.id).keep, ['content']);
-  // 앱을 껐다 켜도, 폰 파일이 지워져도 고르기 전까지 남는다.
+  // 앱을 껐다 켜도, 핸드폰 파일이 지워져도 고르기 전까지 남는다.
   await fs.rm(s.box, { recursive: true });
   assert.equal((await s.open().phone.state()).asks[0].want, PHONE);
 });
 
-for (const use of ['phone', 'now']) test(`고르기: ${use === 'phone' ? '폰 글' : 'PC 글'}을 골라도 다른 글은 수정 기록에 남는다`, async t => {
+for (const use of ['phone', 'now']) test(`고르기: ${use === 'phone' ? '핸드폰 글' : 'PC 글'}을 골라도 다른 글은 수정 기록에 남는다`, async t => {
   const s = await setup(t), note = await s.answer(FIRST, PHONE);
   await s.type(PC);
   await s.take();
@@ -136,15 +136,15 @@ function crashing(at) {
 }
 const tidy = v => JSON.parse(JSON.stringify(v, (k, x) => ['updatedAt', 'createdAt', 't', 'id'].includes(k) ? undefined : x));
 
-for (const conflict of [false, true]) test(`넣는 도중 어디에서 꺼져도 글이 사라지거나 두 번 들어가지 않는다 (${conflict ? '양쪽에서 고침' : '폰에서만 고침'})`, async t => {
+for (const conflict of [false, true]) test(`넣는 도중 어디에서 꺼져도 글이 사라지거나 두 번 들어가지 않는다 (${conflict ? '양쪽에서 고침' : '핸드폰에서만 고침'})`, async t => {
   async function start(sub) {
     const s = await setup(sub);
     if (conflict) await s.type(PC);
     await s.lists.saveList('materials', { list: [{ id: 'm1', title: '빵집 이야기', notes: '처음 메모' }] });
     await s.answer(FIRST, PHONE);
-    await s.send({ kind: 'project.update', projectId: P, base: { memo: '' }, next: { memo: '폰 메모', memoRich: null } });
+    await s.send({ kind: 'project.update', projectId: P, base: { memo: '' }, next: { memo: '핸드폰 메모', memoRich: null } });
     await s.send({ kind: 'question.create', projectId: P, questionId: 'q3', base: null, next: { id: 'q3', title: '새 문항', content: '새 답변' } });
-    await s.send({ kind: 'material.update', itemId: 'm1', base: { notes: '처음 메모' }, next: { notes: '폰에서 고친 메모' } });
+    await s.send({ kind: 'material.update', itemId: 'm1', base: { notes: '처음 메모' }, next: { notes: '핸드폰에서 고친 메모' } });
     return s;
   }
   const view = async s => tidy({ project: await s.project(), materials: await s.lists.readList('materials'), past: await s.past(),
@@ -184,7 +184,7 @@ test('처리 기록을 쓰다 끊긴 줄이 있어도 다음 기록과 글이 �
   assert.equal((await s.past()).at(-1), PHONE + ' 끝.');
 });
 
-test('폰에서 이어 고친 글은 순서대로 넣고, 앞 글이 아직 오지 않으면 기다린다', async t => {
+test('핸드폰에서 이어 고친 글은 순서대로 넣고, 앞 글이 아직 오지 않으면 기다린다', async t => {
   const s = await setup(t);
   const two = PHONE + ' 두 번째.', three = PHONE + ' 세 번째.';
   const first = 'a'.repeat(24);
@@ -200,7 +200,7 @@ test('폰에서 이어 고친 글은 순서대로 넣고, 앞 글이 아직 오�
   assert.deepEqual((await s.phone.state()).asks, []);
 });
 
-test('폰에서 이어 고친 글이 PC 글과 겹치면 마지막 글만 묻고, 앞의 글은 기록에 남는다', async t => {
+test('핸드폰에서 이어 고친 글이 PC 글과 겹치면 마지막 글만 묻고, 앞의 글은 기록에 남는다', async t => {
   const s = await setup(t), last = PHONE + ' 다시 고침.';
   await s.type(PC);
   const a = await s.answer(FIRST, PHONE);
@@ -211,7 +211,7 @@ test('폰에서 이어 고친 글이 PC 글과 겹치면 마지막 글만 묻고
   assert.deepEqual(asks.map(x => x.want), [last]);
   assert.equal((await s.results()).get(a.id).result, 'chosen');
   assert.ok((await s.past()).includes(PHONE) && (await s.past()).includes(last));
-  // PC에서 직접 폰 글과 같게 고치면 더 묻지 않는다.
+  // PC에서 직접 핸드폰 글과 같게 고치면 더 묻지 않는다.
   await s.type(last);
   await s.take();
   assert.ok([...(await s.results()).values()].every(r => r.result === 'chosen'));
@@ -220,13 +220,13 @@ test('폰에서 이어 고친 글이 PC 글과 겹치면 마지막 글만 묻고
 test('이미 같은 글이면 고치기 전 글이 달라도 묻지 않고, 줄바꿈과 빈 칸의 표기 차이도 겹침으로 보지 않는다', async t => {
   const s = await setup(t, { question: { content: '첫 줄\r\n둘째 줄' } });
   await s.send({ kind: 'question.update', projectId: P, questionId: Q, base: { memo: null, status: null, limit: null, materialIds: null },
-    next: { memo: '폰 메모', memoRich: null, status: 'revise', limit: { unit: 'chars', min: 0, max: 700, enc: 'utf8', nl: 1 }, materialIds: ['m1'] } });
+    next: { memo: '핸드폰 메모', memoRich: null, status: 'revise', limit: { unit: 'chars', min: 0, max: 700, enc: 'utf8', nl: 1 }, materialIds: ['m1'] } });
   await s.answer('첫 줄\n둘째 줄', '첫 줄\n고친 줄');
   await s.send({ kind: 'project.update', projectId: P, base: { role: '예전 값' }, next: { role: '제빵' } });
   await s.take();
   assert.deepEqual([...(await s.results()).values()].map(r => r.result), ['applied', 'applied', 'applied']);
   const q = (await s.project()).questions[0];
-  assert.deepEqual([q.content, q.memo, q.status, q.limit.max, q.materialIds], ['첫 줄\n고친 줄', '폰 메모', 'revise', 700, ['m1']]);
+  assert.deepEqual([q.content, q.memo, q.status, q.limit.max, q.materialIds], ['첫 줄\n고친 줄', '핸드폰 메모', 'revise', 700, ['m1']]);
 });
 
 test('한 번에 온 여러 칸은 칸마다 견주어 겹친 칸만 묻고, 지원서 전체는 보관본에 남긴다', async t => {
@@ -234,7 +234,7 @@ test('한 번에 온 여러 칸은 칸마다 견주어 겹친 칸만 묻고, 지
   const p = await s.project();
   await s.projectStore.updateProject(P, { ...p, role: 'PC에서 바꾼 직무' });
   const note = await s.send({ kind: 'project.update', projectId: P, base: { role: '제빵', deadline: '', pinned: false },
-    next: { role: '폰에서 바꾼 직무', deadline: '2027-01-31T18:00', pinned: true } });
+    next: { role: '핸드폰에서 바꾼 직무', deadline: '2027-01-31T18:00', pinned: true } });
   await s.take();
   const now = await s.project();
   assert.deepEqual([now.role, now.deadline, now.pinned], ['PC에서 바꾼 직무', '2027-01-31T18:00', true]);
@@ -243,17 +243,17 @@ test('한 번에 온 여러 칸은 칸마다 견주어 겹친 칸만 묻고, 지
   await s.take();
   const { asks, recent } = await s.phone.state();
   assert.deepEqual(recent.map(r => r.field), ['deadline']);
-  assert.deepEqual(asks.map(a => [a.field, a.now, a.want]), [['role', 'PC에서 바꾼 직무', '폰에서 바꾼 직무']]);
+  assert.deepEqual(asks.map(a => [a.field, a.now, a.want]), [['role', 'PC에서 바꾼 직무', '핸드폰에서 바꾼 직무']]);
   const [version] = await s.projectStore.listProjectVersions(P);
   assert.equal(version.type, 'before-phone');
   await s.phone.choose({ id: note.id, field: 'role', use: 'phone', seen: 'PC에서 바꾼 직무' });
-  assert.equal((await s.project()).role, '폰에서 바꾼 직무');
+  assert.equal((await s.project()).role, '핸드폰에서 바꾼 직무');
   // 보관본으로 넣기 전 모습 전체를 되살릴 수 있다.
   const back = await s.projectStore.restoreVersion(P, version.id, (await s.project()).updatedAt);
   assert.deepEqual([back.role, back.deadline || ''], ['PC에서 바꾼 직무', '']);
 });
 
-test('제출한 지원서의 답변은 바꾸지 않고 폰 글을 보관해 보여 준다', async t => {
+test('제출한 지원서의 답변은 바꾸지 않고 핸드폰 글을 보관해 보여 준다', async t => {
   const s = await setup(t);
   await s.projectStore.updateProject(P, { ...await s.project(), status: 'submitted' });
   const note = await s.answer(FIRST, PHONE);
@@ -343,7 +343,7 @@ test('다른 폴더, 모르는 형식, 덜 받은 파일은 건드리지 않고 
   assert.deepEqual(await s.project(), before);
   assert.equal((await s.results()).size, 0);
   assert.equal((await s.phone.state()).unread, 7);
-  // 마저 받으면 그때 넣는다. 폰이 만든 파일은 그대로 있다.
+  // 마저 받으면 그때 넣는다. 핸드폰이 만든 파일은 그대로 있다.
   await fs.writeFile(partial, whole);
   assert.equal(await s.take(), 1);
   assert.equal(await s.content(), PHONE);
@@ -364,28 +364,28 @@ test('넣지 못한 글 하나가 다른 글을 막지 않고, 다음에 다시 
   assert.equal((await s.projectStore.readProject('broken')).questions[0].content, '나중에 들어갈 글');
 });
 
-test('열려 있던 창의 저장: 손대지 않은 칸은 폰 글을 살리고, 창에서 고친 칸은 창의 글을 두고 묻는다', async t => {
+test('열려 있던 창의 저장: 손대지 않은 칸은 핸드폰 글을 살리고, 창에서 고친 칸은 창의 글을 두고 묻는다', async t => {
   const s = await setup(t);
   const window = structuredClone(await s.project());
   await s.answer(FIRST, PHONE);
-  await s.send({ kind: 'question.content', projectId: P, questionId: 'q2', base: '둘째 답변', next: '폰에서 고친 둘째' });
+  await s.send({ kind: 'question.content', projectId: P, questionId: 'q2', base: '둘째 답변', next: '핸드폰에서 고친 둘째' });
   await s.send({ kind: 'question.create', projectId: P, questionId: 'q3', base: null, next: { id: 'q3', title: '새 문항', content: '새 답변' } });
-  await s.send({ kind: 'project.update', projectId: P, base: { memo: '' }, next: { memo: '폰 메모', memoRich: null } });
+  await s.send({ kind: 'project.update', projectId: P, base: { memo: '' }, next: { memo: '핸드폰 메모', memoRich: null } });
   await s.take();
   window.questions[1].content = '창에서 고친 둘째';
   const old = window.updatedAt, saved = await s.phone.rebaseProject(window, 'w1');
   saved((await s.projectStore.updateProject(P, window)).updatedAt);
   const now = await s.project();
   assert.deepEqual(now.questions.map(q => q.content), [PHONE, '창에서 고친 둘째', '새 답변']);
-  assert.equal(now.memo, '폰 메모');
-  assert.deepEqual((await s.phone.state()).asks.map(a => [a.now, a.want]), [['창에서 고친 둘째', '폰에서 고친 둘째']]);
-  // 합친 모습을 다시 불러오기 전에 같은 창이 이어서 저장해도 폰 글과 창의 글이 모두 남는다. 다른 창은 충돌 안내로 간다.
+  assert.equal(now.memo, '핸드폰 메모');
+  assert.deepEqual((await s.phone.state()).asks.map(a => [a.now, a.want]), [['창에서 고친 둘째', '핸드폰에서 고친 둘째']]);
+  // 합친 모습을 다시 불러오기 전에 같은 창이 이어서 저장해도 핸드폰 글과 창의 글이 모두 남는다. 다른 창은 충돌 안내로 간다.
   const next = { ...structuredClone(window), updatedAt: old, questions: structuredClone(window.questions.slice(0, 2)), memo: '' };
   next.questions[0].content = FIRST;
   next.questions[1].content = '창에서 또 고친 둘째';
   assert.equal(await s.phone.rebaseProject(structuredClone(next), 'w2'), null);
   assert.ok(await s.phone.rebaseProject(next, 'w1'));
-  assert.deepEqual([next.questions.map(q => q.content), next.memo], [[PHONE, '창에서 또 고친 둘째', '새 답변'], '폰 메모']);
+  assert.deepEqual([next.questions.map(q => q.content), next.memo], [[PHONE, '창에서 또 고친 둘째', '새 답변'], '핸드폰 메모']);
 });
 
 test('열려 있던 창의 저장: 사이에 다른 창의 저장이 섞였으면 원래의 충돌 안내로 넘긴다', async t => {
@@ -399,23 +399,23 @@ test('열려 있던 창의 저장: 사이에 다른 창의 저장이 섞였으�
   assert.equal(await s.content(), PC);
 });
 
-test('열려 있던 창의 목록 저장도 폰에서 고친 소재를 덮지 않는다', async t => {
+test('열려 있던 창의 목록 저장도 핸드폰에서 고친 소재를 덮지 않는다', async t => {
   const s = await setup(t);
   const { version } = await s.lists.saveList('materials', { list: [{ id: 'm1', title: '하나', notes: '처음' }, { id: 'm2', title: '둘', notes: '그대로' }] });
   const window = { base: version, list: structuredClone(await s.lists.readList('materials')) };
-  await s.send({ kind: 'material.update', itemId: 'm1', base: { notes: '처음', title: '하나' }, next: { notes: '폰 메모', title: '폰 제목' } });
-  await s.send({ kind: 'material.create', itemId: 'm3', base: null, next: { id: 'm3', title: '폰에서 만든 소재' } });
+  await s.send({ kind: 'material.update', itemId: 'm1', base: { notes: '처음', title: '하나' }, next: { notes: '핸드폰 메모', title: '핸드폰 제목' } });
+  await s.send({ kind: 'material.create', itemId: 'm3', base: null, next: { id: 'm3', title: '핸드폰에서 만든 소재' } });
   await s.take();
   window.list[0].title = '창 제목';
   window.list[1].notes = '창에서 고침';
   assert.ok(await s.phone.rebaseList('materials', window, 'w1'));
   await s.lists.saveList('materials', window);
   const list = await s.lists.readList('materials');
-  assert.deepEqual(list.map(m => [m.id, m.title, m.notes]), [['m3', '폰에서 만든 소재', undefined], ['m1', '창 제목', '폰 메모'], ['m2', '둘', '창에서 고침']]);
-  assert.deepEqual((await s.phone.state()).asks.map(a => [a.field, a.now, a.want]), [['title', '창 제목', '폰 제목']]);
+  assert.deepEqual(list.map(m => [m.id, m.title, m.notes]), [['m3', '핸드폰에서 만든 소재', undefined], ['m1', '창 제목', '핸드폰 메모'], ['m2', '둘', '창에서 고침']]);
+  assert.deepEqual((await s.phone.state()).asks.map(a => [a.field, a.now, a.want]), [['title', '창 제목', '핸드폰 제목']]);
 });
 
-test('안드로이드판이 실제로 만든 파일을 모두 넣으면 폰이 기대하는 모습이 된다', async t => {
+test('안드로이드판이 실제로 만든 파일을 모두 넣으면 핸드폰이 기대하는 모습이 된다', async t => {
   const sample = require('../test-support/phone-notes.json'), s = await setup(t);
   await s.projectStore.deleteProject(P);
   for (const p of sample.projects) await fs.writeFile(path.join(s.dirs.projects, p.id + '.json'), JSON.stringify(p));
@@ -429,7 +429,7 @@ test('안드로이드판이 실제로 만든 파일을 모두 넣으면 폰이 �
   assert.deepEqual([(await s.phone.state()).asks.length, (await s.results()).size], [0, Object.keys(sample.files).length]);
 });
 
-test('서버: 연동한 뒤에만 폰 글을 넣고, 열려 있던 창의 저장과 고르기까지 이어진다. 폰 폴더는 건드리지 않는다', async t => {
+test('서버: 연동한 뒤에만 핸드폰 글을 넣고, 열려 있던 창의 저장과 고르기까지 이어진다. 핸드폰 폴더는 건드리지 않는다', async t => {
   const { api, dataDir } = await require('../test-support/server').startServer(t);
   const drive = path.join(path.dirname(dataDir), 'Drive'), box = path.join(drive, MAILBOX);
   await fs.mkdir(box, { recursive: true });
@@ -450,7 +450,7 @@ test('서버: 연동한 뒤에만 폰 글을 넣고, 열려 있던 창의 저장
 
   const open = await api('GET', route); // 열려 있는 창이 본 지원서
   await send(folderId, q1, FIRST, PHONE);
-  const conflict = await send(folderId, q2, '둘째 답변', '폰에서 고친 둘째');
+  const conflict = await send(folderId, q2, '둘째 답변', '핸드폰에서 고친 둘째');
   assert.equal((await api('GET', '/projects'))[0].questions[0].content, PHONE);
 
   open.questions[1].content = '창에서 고친 둘째';
@@ -462,15 +462,15 @@ test('서버: 연동한 뒤에만 폰 글을 넣고, 열려 있던 창의 저장
   assert.ok(!('_window' in now) && !('_merged' in now));
 
   const { asks: [ask] } = await api('GET', '/phone');
-  assert.deepEqual([ask.id, ask.now, ask.want], [conflict, '창에서 고친 둘째', '폰에서 고친 둘째']);
+  assert.deepEqual([ask.id, ask.now, ask.want], [conflict, '창에서 고친 둘째', '핸드폰에서 고친 둘째']);
   const after = await api('POST', '/phone/choose', { id: ask.id, field: 'content', use: 'phone', seen: ask.now });
   assert.deepEqual(after.asks, []);
-  assert.equal((await api('GET', route)).questions[1].content, '폰에서 고친 둘째');
+  assert.equal((await api('GET', route)).questions[1].content, '핸드폰에서 고친 둘째');
   assert.ok((await api('GET', `${route}/history/${q2.id}`)).some(h => h.content === '창에서 고친 둘째'));
   assert.equal((await fs.readdir(box)).length, n);
   // 연동을 끊어도 넣은 글과 기록이 이 컴퓨터에 함께 남는다. 그 뒤에 온 글은 넣지 않는다.
   await api('POST', '/sync/disconnect', {});
   await send(folderId, q1, PHONE, '끊은 뒤에 온 글');
-  assert.deepEqual((await api('GET', '/projects'))[0].questions.map(q => q.content), [PHONE, '폰에서 고친 둘째']);
+  assert.deepEqual((await api('GET', '/projects'))[0].questions.map(q => q.content), [PHONE, '핸드폰에서 고친 둘째']);
   assert.ok((await fs.readdir(path.join(dataDir, 'history', 'phone-notes'))).length);
 });

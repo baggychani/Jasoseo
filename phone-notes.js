@@ -1,11 +1,11 @@
 'use strict';
 
-// 폰에서 고친 글을 이 폴더의 원본에 넣는다.
-// 폰은 원본을 읽기만 하고, 고친 내용은 연동 폴더 옆의 Jasoseorab-Phone에 매번 새 파일로 남긴다.
+// 핸드폰에서 고친 글을 이 폴더의 원본에 넣는다.
+// 핸드폰은 원본을 읽기만 하고, 고친 내용은 연동 폴더 옆의 Jasoseorab-Phone에 매번 새 파일로 남긴다.
 // PC는 그 폴더에 아무것도 쓰거나 지우지 않는다. 처리한 번호와 결과는 history/phone-notes/에 덧붙인다.
 //
 // 지키는 것
-// - 폰이 고치기 시작할 때 본 값(base)이 지금 값과 같을 때만 바꾼다. 다르면 지금 값을 두고 폰 값을 보관해 사용자에게 묻는다.
+// - 핸드폰이 고치기 시작할 때 본 값(base)이 지금 값과 같을 때만 바꾼다. 다르면 지금 값을 두고 핸드폰 값을 보관해 사용자에게 묻는다.
 // - 넣기 전 값 → 원본 → 처리 결과 순서로 쓴다. 도중에 꺼져 다시 읽어도 글이 사라지거나 두 번 들어가지 않는다.
 // - 알 수 없는 형식이나 다른 폴더의 파일은 처리한 것으로 표시하지 않고 그대로 둔다.
 const fsp = require('node:fs/promises');
@@ -96,7 +96,7 @@ function parse(raw) {
       continue;
     }
     if (!Object.hasOwn(known, k)) return null;
-    if (next[k] === null) next[k] = emptyOf(type, k); // 폰은 없는 칸을 null로 적는다
+    if (next[k] === null) next[k] = emptyOf(type, k); // 핸드폰은 없는 칸을 null로 적는다
     if (!known[k](next[k])) return null;
   }
   return { ...note, create: false, base, next };
@@ -109,7 +109,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
 
   // ---------- 기록 파일 ----------
   // 둘 다 한 줄에 하나씩 덧붙이고 고쳐 쓰지 않는다. 번호가 같으면 마지막 줄을 쓴다.
-  // YYYY-MM.jsonl: 처리 결과. 폰도 읽는다. result는 applied(넣음) | kept(keep에 적은 칸은 고르기를 기다림) | chosen(골랐음)
+  // YYYY-MM.jsonl: 처리 결과. 핸드폰도 읽는다. result는 applied(넣음) | kept(keep에 적은 칸은 고르기를 기다림) | chosen(골랐음)
   // before/YYYY-MM.jsonl: 넣기 전 값. 되돌릴 때 쓴다.
   const cache = new Map();
   async function rows(dir) {
@@ -158,7 +158,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
   }
   const where = ({ projectId, questionId, itemId }) => ({ projectId, questionId, itemId });
 
-  // ---------- 폰이 남긴 파일 읽기 ----------
+  // ---------- 핸드폰이 남긴 파일 읽기 ----------
   // 드라이브에서 내려받느라 오래 걸릴 수 있으므로 저장 대기열 밖에서 부른다.
   const seen = new Map();
   let unread = [];
@@ -221,7 +221,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
   const embedsGone = (type, field, now, next) => type === 'material' && !!richOf(type, field) &&
     NoteEditor.embedNames(now || '').some(name => !NoteEditor.embedNames(next).includes(name));
 
-  // 폰 값을 넣을 칸과 사용자에게 물어볼 칸을 나눈다.
+  // 핸드폰 값을 넣을 칸과 사용자에게 물어볼 칸을 나눈다.
   function sort(type, now, { base, next }, locked) {
     const set = [], keep = [];
     let reason = '';
@@ -241,7 +241,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
     }
     return { set, keep, reason };
   }
-  // 사용자가 고를 때까지 폰 값을 그대로 들고 있는다.
+  // 사용자가 고를 때까지 핸드폰 값을 그대로 들고 있는다.
   function outcome(note, keep, reason) {
     const want = {};
     for (const field of keep) {
@@ -265,7 +265,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
   async function saveProject(id, prev, next, changes, archived) {
     await keepBefore(id, changes);
     if (changes.some(c => c.field !== 'content') && !archived?.has(prev.id)) {
-      await projectStore.archiveProject(prev, 'before-phone', '폰에서 고친 내용을 넣기 직전');
+      await projectStore.archiveProject(prev, 'before-phone', '핸드폰에서 고친 내용을 넣기 직전');
       archived?.add(prev.id);
     }
     return (await projectStore.updateProject(prev.id, next)).updatedAt;
@@ -304,16 +304,16 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
     }
     const item = type === 'question' ? next.questions.find(q => q.id === qid) : next;
     if (!item) {
-      if (note.next.content?.trim()) await keepText(note, note.next.content, '폰에서 고친 글');
+      if (note.next.content?.trim()) await keepText(note, note.next.content, '핸드폰에서 고친 글');
       return gone(note);
     }
     const { set, keep, reason } = sort(type, item, note, type === 'question' && JasoWriting.isSubmitted(next));
     if ([...set, ...keep].includes('content')) {
       const now = String(item.content || ''), history = await projectStore.readHistory(pid, qid);
       if (set.includes('content') && now.trim() && history.at(-1)?.content !== now && !history.some(h => h.id === note.id)) {
-        await projectStore.addHistory(pid, qid, { type: 'guard', label: '폰에서 고친 글을 넣기 직전', content: now });
+        await projectStore.addHistory(pid, qid, { type: 'guard', label: '핸드폰에서 고친 글을 넣기 직전', content: now });
       }
-      await keepText(note, note.next.content, keep.includes('content') ? '폰에서 고친 글 · 고르기 전' : '폰에서 고친 글');
+      await keepText(note, note.next.content, keep.includes('content') ? '핸드폰에서 고친 글 · 고르기 전' : '핸드폰에서 고친 글');
     }
     if (set.length) {
       const changes = set.map(field => change(type, item, field, note.next));
@@ -345,7 +345,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
 
   const sameTarget = (a, b) => a.projectId === b.projectId && a.questionId === b.questionId && a.itemId === b.itemId &&
     a.kind.split('.')[0] === b.kind.split('.')[0];
-  // 폰이 같은 칸을 이어서 고쳤다면 마지막 글만 묻는다. 앞의 글은 수정 기록과 처리 기록에 남는다.
+  // 핸드폰이 같은 칸을 이어서 고쳤다면 마지막 글만 묻는다. 앞의 글은 수정 기록과 처리 기록에 남는다.
   async function replaceOlder(known, note) {
     if (note.create) return;
     for (const old of [...known.values()]) {
@@ -373,20 +373,20 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
         } catch (e) {
           if (e.syncConflict || e.status === 423) throw e;
           // 이 글만 다음에 다시 넣는다. 이어서 고친 글도 그때까지 기다린다.
-          if (!failed.has(note.id)) log('폰에서 고친 글을 넣지 못함 · 다음에 다시', note.id, e.message);
+          if (!failed.has(note.id)) log('핸드폰에서 고친 글을 넣지 못함 · 다음에 다시', note.id, e.message);
           failed.add(note.id);
         }
       }
       left = later;
     }
     for (const row of (await open(known)).settled) await record(known, row);
-    if (count) log(`폰에서 고친 글 ${count}개를 확인함`);
+    if (count) log(`핸드폰에서 고친 글 ${count}개를 확인함`);
     return count;
   }
 
   // ---------- 열린 창의 저장 ----------
-  // 창이 열려 있는 동안 폰 글이 들어오면 그 창은 이전 버전을 저장하려 한다. 그 사이에 바뀐 것이 폰 글뿐이면,
-  // 창에서 손대지 않은 칸은 폰 글을 살리고, 창에서도 고친 칸은 창의 글을 두고 폰 글을 물어본다.
+  // 창이 열려 있는 동안 핸드폰 글이 들어오면 그 창은 이전 버전을 저장하려 한다. 그 사이에 바뀐 것이 핸드폰 글뿐이면,
+  // 창에서 손대지 않은 칸은 핸드폰 글을 살리고, 창에서도 고친 칸은 창의 글을 두고 핸드폰 글을 물어본다.
   // 다른 창이나 다른 컴퓨터의 저장이 섞여 있으면 원래의 저장 충돌 안내로 넘어간다.
   // 창이 합친 모습을 다시 불러오기 전에 이어서 저장할 수 있으므로, 그 창이 한 저장도 함께 기억한다.
   const ops = new Map();
@@ -517,7 +517,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
       if (lockedNow(at, field)) throw httpError(409, '제출한 지원서예요. 상태를 ‘작성 중’으로 바꾼 뒤 다시 골라 주세요.');
       if (field === 'deadline' && !JasoDeadline.isValid(row.want.deadline)) throw httpError(409, '마감 날짜가 올바르지 않아 넣을 수 없어요.');
       if (field === 'content' && String(item.content || '').trim()) {
-        await projectStore.addHistory(project.id, item.id, { type: 'guard', label: '폰 글로 바꾸기 직전', content: item.content });
+        await projectStore.addHistory(project.id, item.id, { type: 'guard', label: '핸드폰 글로 바꾸기 직전', content: item.content });
       }
       await write(`${id}-${field}`, at, [change(type, item, field, row.want)]);
     }
@@ -526,7 +526,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
     await record(known, { ...row, keep, result: keep.length ? 'kept' : 'chosen', picked });
   }
 
-  // 폰 글을 넣기 전으로 되돌린다. 그 뒤에 다시 고쳤으면 새로 쓴 글을 지키려고 되돌리지 않는다.
+  // 핸드폰 글을 넣기 전으로 되돌린다. 그 뒤에 다시 고쳤으면 새로 쓴 글을 지키려고 되돌리지 않는다.
   async function undo({ id, field }) {
     const known = await results(), row = known.get(id), c = (await rows(beforeDir)).get(id)?.changes.find(x => x.field === field);
     if (!row || !c || row.keep?.includes(field) || row.undone?.includes(field)) throw httpError(409, '이미 되돌렸거나 되돌릴 기록이 없어요.');

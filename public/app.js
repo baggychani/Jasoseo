@@ -152,7 +152,7 @@ function limitText(L) {
 const { isSubmitted, qEmpty } = JasoWriting;
 const NO_SAVED_ANSWER = '자소서랍에 저장된 본문이 없습니다.';
 const P_STATUS = { writing: '작성 중', submitted: '제출 완료', passed: '서류 합격', failed: '불합격', hold: '보류' };
-const SNAP_TYPE = { auto: '자동', manual: '직접 저장', guard: '보호 보관', restore: '복원 직전', paste: '붙여넣기 전', phone: '폰에서 고침' };
+const SNAP_TYPE = { auto: '자동', manual: '직접 저장', guard: '보호 보관', restore: '복원 직전', paste: '붙여넣기 전', phone: '핸드폰에서 고침' };
 
 // ---------- 상태 ----------
 const S = {
