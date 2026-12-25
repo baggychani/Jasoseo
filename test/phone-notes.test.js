@@ -421,8 +421,7 @@ test('안드로이드판이 실제로 만든 파일을 모두 넣으면 핸드�
   for (const p of sample.projects) await fs.writeFile(path.join(s.dirs.projects, p.id + '.json'), JSON.stringify(p));
   for (const [name, note] of Object.entries(sample.files)) await fs.writeFile(path.join(s.box, name), JSON.stringify(note));
   await s.take();
-  // 시각과, 이 버전부터 PC가 새로 적지 않는 hasWritten은 견주지 않는다.
-  const plain = (k, v) => ['updatedAt', 'createdAt', 'hasWritten'].includes(k) ? undefined : v;
+  const plain = (k, v) => ['updatedAt', 'createdAt'].includes(k) ? undefined : v;
   const sorted = list => JSON.parse(JSON.stringify([...list].sort((a, b) => a.id < b.id ? -1 : 1), plain));
   assert.deepEqual(sorted(await s.projectStore.listProjects()), sorted(sample.expected.projects));
   for (const k of ['materials', 'specs']) assert.deepEqual(sorted(await s.lists.readList(k)), sorted(sample.expected[k]));
