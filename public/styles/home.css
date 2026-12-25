@@ -38,9 +38,7 @@
 .pc-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
 .pc-name { font-size: 16px; font-weight: 700; }
 .pc-role { font-size: 13px; color: var(--muted); }
-.pc-bar { height: 5px; margin: 12px 0 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; }
-.pc-bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
-.pc-foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.pc-foot { display: flex; justify-content: space-between; margin-top: auto; padding-top: 10px; font-size: 12px; color: var(--muted); }
 
 /* 고정 핀: 카드 오른쪽 위. 고정한 것은 늘 보이고, 아니면 올렸을 때만 */
 .pc-top { gap: 6px; }

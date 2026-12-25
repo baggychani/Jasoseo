@@ -38,6 +38,8 @@ const RICH = {
 const richOf = (type, field) => RICH[type].includes(field) ? field + 'Rich' : null;
 const LISTS = { material: 'materials', spec: 'specs' };
 const LOCKED = ['title', 'prompt', 'content', 'limit']; // 제출한 지원서에서는 화면에서도 바꾸지 못하는 칸
+// 겹치면 묻지 않고 PC의 것을 두는 칸. 고정 표시와, PC 화면에서 없앤 문항별 작성 단계다.
+const quiet = (type, field) => field === 'pinned' || (type === 'question' && field === 'status');
 const LIMIT = { unit: 'bytes', min: 0, max: 1000, enc: 'utf8', nl: 1 };
 const EMPTY = {
   project: { status: 'writing', defaultLimit: LIMIT, pinned: false }, question: { status: 'draft', limit: LIMIT, materialIds: [] },
@@ -235,7 +237,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
         : embedsGone(type, field, now[field], next[field]) ? 'photo'
         : field === 'deadline' && !JasoDeadline.isValid(next[field]) ? 'invalid' : '';
       if (!why) set.push(field);
-      else if (field !== 'pinned') { keep.push(field); reason ||= why; } // 고정 표시는 묻지 않고 지금 것을 둔다
+      else if (!quiet(type, field)) { keep.push(field); reason ||= why; }
     }
     return { set, keep, reason };
   }
@@ -412,7 +414,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
         put(type, item, c);
         continue;
       }
-      if (formatOnly || c.field === 'pinned') continue;
+      if (formatOnly || quiet(type, c.field)) continue;
       const known = await results(), row = known.get(op.id), want = { ...row?.want, [c.field]: c.after };
       if (row?.keep?.includes(c.field)) continue; // 이미 묻고 있다
       if (rich && c.richAfter) want[rich] = c.richAfter;
@@ -486,7 +488,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, log }) {
       const at = await find(row, once), base = { ...describe(row, at), t: row.t };
       if (row.kind.endsWith('.create')) { if (row.result === 'applied') recent.push(base); continue; }
       for (const c of before.get(row.id)?.changes || []) {
-        if (row.keep?.includes(c.field) || row.picked?.[c.field] || row.undone?.includes(c.field)) continue;
+        if (quiet(at.type, c.field) || row.keep?.includes(c.field) || row.picked?.[c.field] || row.undone?.includes(c.field)) continue;
         recent.push({ ...base, field: c.field, now: c.before ?? emptyOf(at.type, c.field), want: c.after,
           undo: !!at.item && !lockedNow(at, c.field) && same(at.type, c.field, at.item[c.field], c.after) });
       }

@@ -149,8 +149,7 @@ function limitText(L) {
 }
 
 // ---------- 상수 ----------
-const { Q_STATUS, isSubmitted, qEmpty, questionState } = JasoWriting;
-const Q_ICON = { empty: '○', cleared: '−', draft: '✎', revise: '↻', done: '✓' };
+const { isSubmitted, qEmpty } = JasoWriting;
 const NO_SAVED_ANSWER = '자소서랍에 저장된 본문이 없습니다.';
 const P_STATUS = { writing: '작성 중', submitted: '제출 완료', passed: '서류 합격', failed: '불합격', hold: '보류' };
 const SNAP_TYPE = { auto: '자동', manual: '직접 저장', guard: '보호 보관', restore: '복원 직전', paste: '붙여넣기 전', phone: '폰에서 고침' };
@@ -334,8 +333,9 @@ function normalizeQuestion(q, defLimit) {
     content: q.content || '',
     memo: q.memo || '',
     memoRich: q.memoRich ?? null,
-    status: Object.hasOwn(Q_STATUS, q.status) ? q.status : 'draft',
-    hasWritten: JasoWriting.hasWritten(q),
+    // 이전 버전이 저장한 문항 정보는 원본에 있을 때만 그대로 보존한다.
+    ...(typeof q.status === 'string' && { status: q.status }),
+    ...(typeof q.hasWritten === 'boolean' && { hasWritten: q.hasWritten }),
     materialIds: Array.isArray(q.materialIds) ? q.materialIds : [],
     comments: Array.isArray(q.comments) ? q.comments : [],
     limit: { ...DEFAULT_LIMIT, ...(defLimit || {}), ...(q.limit || {}) },
@@ -508,13 +508,6 @@ function renderProject() {
             placeholder="${submitted ? NO_SAVED_ANSWER : '여기에 작성하세요. 자동으로 저장되고, 수정본이 계속 기록됩니다.'}"></textarea>
         </div>
         <div class="ed-foot">
-          <fieldset class="q-stages" aria-label="문항 상태" hidden disabled>
-            ${Object.entries(Q_STATUS).map(([key, label]) => `
-              <label>
-                <input type="radio" name="question-stage" data-change="q.status" value="${key}">
-                <span>${toolIcon('check')}${label}</span>
-              </label>`).join('')}
-          </fieldset>
           <div class="ed-tools">
             <button class="tool" data-act="copy-answer" title="제출용으로 본문 복사">본문 복사</button>
             <button class="tool" data-act="add-comment" title="본문의 일부를 선택하고 첨삭 메모 남기기 (Ctrl+Alt+M)">첨삭 메모</button>
@@ -542,7 +535,6 @@ function renderProject() {
   if (q) {
     const ed = $('#ed');
     ed.value = q.content;
-    syncQuestionStatus(p, q);
     bindAnnotations(ed, q);
     applyEditorPrefs();
     updateCounter();
@@ -576,19 +568,7 @@ function watchHeadH() {
   syncHeadH();
 }
 
-function syncQuestionStatus(p, q) {
-  const group = $('.q-stages');
-  const { key, editable } = questionState(p, q);
-  const hidden = !editable;
-  if (group.hidden !== hidden) group.hidden = group.disabled = hidden;
-  for (const radio of group.elements) {
-    const checked = editable && radio.value === key;
-    if (radio.checked !== checked) radio.checked = checked;
-  }
-}
-
 function qItemHtml(p, q, i) {
-  const { key, label } = questionState(p, q);
   const v = measure(q.content, q.limit), max = Number(q.limit.max) || 0;
   const w = max ? Math.min(100, (v / max) * 100) : v ? 100 : 0;
   const st = meterState(v, q.limit);
@@ -601,12 +581,10 @@ function qItemHtml(p, q, i) {
         <span class="qcount st-${st}">${fmt(v)}${max ? '/' + fmt(max) : ''}</span>
       </span>
     </span>
-    <span class="qstatus qs-${key}" title="${label}" aria-label="${label}">${Q_ICON[key]}</span>
   </a>`;
 }
 
 function updateQItem(p, q) {
-  if (q === curQuestion()) syncQuestionStatus(p, q);
   const el = $(`.qitem[data-qid="${q.id}"]`);
   if (!el) return;
   const i = p.questions.indexOf(q);
@@ -885,7 +863,7 @@ document.addEventListener('input', (e) => {
       if (hint && hint.base === el.value) hint.hidden = true;
       JasoWriting.moveComments(q, el.value, editSelection);
       editSelection = null;
-      JasoWriting.setAnswer(q, el.value, e.inputType);
+      JasoWriting.setAnswer(q, el.value);
       if (q.comments.length) refreshComments(q);
       S.edited.add(`${p.id}/${q.id}`);
       updateCounter();
@@ -899,17 +877,9 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('change', (e) => {
   const el = e.target;
-  const c = el.dataset.change;
-  if (c) {
-    const p = curProject(), q = curQuestion();
-    if (c === 'p.status' && p) changeProjectStatus(p, el);
-    if (c === 'q.status' && q) {
-      if (!questionState(p, q).editable || !Object.hasOwn(Q_STATUS, el.value)) return syncQuestionStatus(p, q);
-      q.status = el.value;
-      markDirty(p);
-      updateQItem(p, q);
-    }
-  }
+  if (el.dataset.change !== 'p.status') return;
+  const p = curProject();
+  if (p) changeProjectStatus(p, el);
 });
 
 document.addEventListener('submit', (e) => {

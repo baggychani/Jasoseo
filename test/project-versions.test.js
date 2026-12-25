@@ -50,10 +50,14 @@ test('본문이 같아도 충돌 양쪽의 설정과 메모를 보관하고, 강
 
 test('제출본은 재편집 후에도 불변이고, 전체 복원과 실제 재제출을 구별한다', async (t) => {
   const { api } = await startServer(t);
-  const p = await api('POST', '/projects', example);
+  const legacy = structuredClone(example);
+  legacy.questions[0].status = 'revise';
+  legacy.questions[0].hasWritten = true;
+  const p = await api('POST', '/projects', legacy);
   const route = '/projects/' + p.id;
   assert.deepEqual(await api('GET', route + '/versions'), []);
   const submitted = await api('PUT', route, { ...p, status: 'submitted' });
+  assert.deepEqual(submitted.questions, p.questions);
   const [v] = await api('GET', route + '/versions');
   assert.equal(v.type, 'submitted');
   const source = route + '/versions/' + v.id;

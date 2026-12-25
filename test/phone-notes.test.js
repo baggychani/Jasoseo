@@ -238,7 +238,11 @@ test('한 번에 온 여러 칸은 칸마다 견주어 겹친 칸만 묻고, 지
   await s.take();
   const now = await s.project();
   assert.deepEqual([now.role, now.deadline, now.pinned], ['PC에서 바꾼 직무', '2027-01-31T18:00', true]);
-  const { asks } = await s.phone.state();
+  // PC에서 보이지 않는 문항 단계가 서로 달라도 묻거나 알리지 않는다.
+  await s.send({ kind: 'question.update', projectId: P, questionId: Q, base: { status: 'revise' }, next: { status: 'done' } });
+  await s.take();
+  const { asks, recent } = await s.phone.state();
+  assert.deepEqual(recent.map(r => r.field), ['deadline']);
   assert.deepEqual(asks.map(a => [a.field, a.now, a.want]), [['role', 'PC에서 바꾼 직무', '폰에서 바꾼 직무']]);
   const [version] = await s.projectStore.listProjectVersions(P);
   assert.equal(version.type, 'before-phone');
@@ -417,7 +421,8 @@ test('안드로이드판이 실제로 만든 파일을 모두 넣으면 폰이 �
   for (const p of sample.projects) await fs.writeFile(path.join(s.dirs.projects, p.id + '.json'), JSON.stringify(p));
   for (const [name, note] of Object.entries(sample.files)) await fs.writeFile(path.join(s.box, name), JSON.stringify(note));
   await s.take();
-  const plain = (k, v) => ['updatedAt', 'createdAt'].includes(k) ? undefined : v;
+  // 시각과, 이 버전부터 PC가 새로 적지 않는 hasWritten은 견주지 않는다.
+  const plain = (k, v) => ['updatedAt', 'createdAt', 'hasWritten'].includes(k) ? undefined : v;
   const sorted = list => JSON.parse(JSON.stringify([...list].sort((a, b) => a.id < b.id ? -1 : 1), plain));
   assert.deepEqual(sorted(await s.projectStore.listProjects()), sorted(sample.expected.projects));
   for (const k of ['materials', 'specs']) assert.deepEqual(sorted(await s.lists.readList(k)), sorted(sample.expected[k]));

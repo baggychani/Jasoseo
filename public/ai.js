@@ -164,8 +164,7 @@ function aiInstructions(p, q, scope = 'full') {
     return `### ${i + 1}번 ${x.title || '(제목 없음)'}${i === qi ? '  ← 지금 화면에 열린 문항' : ''}
 - 질문: ${x.prompt || '(질문 없음)'}
 - 분량 기준: ${aiLimitLine(L)}
-- 지금 분량: ${fmt(measure(x.content, L))}${u}
-- 상태: ${questionState(p, x).label}${mats.length ? `\n- 연결한 소재: ${mats.join(', ')}` : ''}${x.memo ? `\n- 문항 메모 · 개요:\n${x.memo}` : ''}
+- 지금 분량: ${fmt(measure(x.content, L))}${u}${mats.length ? `\n- 연결한 소재: ${mats.join(', ')}` : ''}${x.memo ? `\n- 문항 메모 · 개요:\n${x.memo}` : ''}
 
 본문:
 ${x.content.trim() ? x.content : '(저장된 본문 없음)'}`;

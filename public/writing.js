@@ -2,39 +2,10 @@
 
 // 편집기·서버·테스트가 공유하는 작성 규칙.
 const JasoWriting = (() => {
-  const Q_STATUS = { draft: '초안', revise: '퇴고 중', done: '완료' };
   const isSubmitted = p => ['submitted', 'passed', 'failed'].includes(p.status);
   const qEmpty = q => !String(q.content || '').trim();
-  // 이전 버전은 본문 입력·복원 때만 문항의 수정 시각을 기록했다.
-  const hasWritten = q => !qEmpty(q) || (q.hasWritten ?? (q.updatedAt > 0));
 
-  // q.status는 작성 중에 선택한 단계다. 제출을 취소하면 그 단계를 다시 사용한다.
-  function questionState(p, q) {
-    if (isSubmitted(p)) return { key: 'done', label: Q_STATUS.done, editable: false };
-    if (qEmpty(q)) return hasWritten(q)
-      ? { key: 'cleared', label: '본문 없음', editable: false }
-      : { key: 'empty', label: '작성 전', editable: false };
-    const key = Object.hasOwn(Q_STATUS, q.status) ? q.status : 'draft';
-    return { key, label: Q_STATUS[key], editable: true };
-  }
-
-  // 삭제를 취소해 같은 글로 돌아오는 경우에만 이전 단계를 되살린다.
-  // 실행 취소용 본문은 해당 편집 세션에서만 참조하고 지원서에는 저장하지 않는다.
-  const cleared = new WeakMap();
-  function setAnswer(q, content, inputType) {
-    const empty = !content.trim();
-    q.hasWritten = !empty || hasWritten(q);
-    if (empty && !qEmpty(q) && q.status !== 'draft') {
-      cleared.set(q, { content: q.content, status: q.status });
-    }
-    if (empty) {
-      q.status = 'draft';
-    } else if (qEmpty(q)) {
-      const last = cleared.get(q);
-      const undo = inputType === 'historyUndo' || inputType === 'historyRedo';
-      q.status = undo && last?.content === content ? last.status : 'draft';
-      cleared.delete(q);
-    }
+  function setAnswer(q, content) {
     q.content = content;
     q.updatedAt = Date.now();
   }
@@ -199,7 +170,7 @@ const JasoWriting = (() => {
         after.lastIndexOf(c.quote) === found ? found : -1;
     }
   }
-  return { Q_STATUS, isSubmitted, qEmpty, hasWritten, questionState, setAnswer,
+  return { isSubmitted, qEmpty, setAnswer,
     parseLimit, parseQuestions, byteLen, byteSamples, detectByteRule, moveComments };
 })();
 

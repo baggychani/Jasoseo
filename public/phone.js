@@ -7,7 +7,7 @@ const PhoneNotes = (() => {
   const SEEN = 'js-phone-seen', LATER = 'js-phone-later'; // 알린 글의 시각, 나중에 고르기로 한 글
   const NAMES = {
     project: { name: '기관 · 회사명', role: '지원 직종', deadline: '마감', url: '지원 페이지 링크', memo: '지원서 메모', status: '지원서 상태', defaultLimit: '기본 분량' },
-    question: { title: '문항 제목', prompt: '질문 원문', memo: '문항 메모', status: '작성 단계', limit: '분량', materialIds: '연결한 소재' },
+    question: { title: '문항 제목', prompt: '질문 원문', memo: '문항 메모', limit: '분량', materialIds: '연결한 소재' },
     material: { title: '제목', period: '기간', role: '역할', notes: '메모', tags: '태그', ...Object.fromEntries(MAT_FIELDS) },
     spec: { kind: '종류', notes: '메모' },
   };
@@ -30,7 +30,7 @@ const PhoneNotes = (() => {
     : '#/p/' + e.projectId + (e.questionId ? '/' + e.questionId : '');
   function show(e, value) {
     if (value == null) return '';
-    if (e.field === 'status') return (e.type === 'project' ? P_STATUS : Q_STATUS)[value] || String(value);
+    if (e.field === 'status') return P_STATUS[value] || String(value);
     if (e.field === 'limit' || e.field === 'defaultLimit') return limitText({ ...DEFAULT_LIMIT, ...value });
     if (e.field === 'materialIds') return value.map(id => S.materials.find(m => m.id === id)).filter(Boolean).map(materialName).join('\n');
     if (e.field === 'deadline') return fmtDeadline(value);

@@ -173,14 +173,13 @@ test('제목 없는 소재는 첫 줄로 부르고, 사진과 파일 표시는 C
   const page = vm.createContext({
     ACTIONS: {}, Event, window: { addEventListener() {}, dispatchEvent() {} }, document: { addEventListener() {} }, fetch: async () => ({ ok: false }),
     $: () => null, S: { prefs: {}, materials: [material], specs: [] }, NoteEditor: require('../public/note-editor'), MAT_FIELDS: [['action', '내가 한 일']],
-    materialName: m => m.title || m.notes.split('\n')[0], UNIT_LABEL: {}, P_STATUS: {}, fmt: String, measure: () => 0,
-    questionState: require('../public/writing').questionState,
+    materialName: m => m.title || m.notes.split('\n')[0], UNIT_LABEL: {}, P_STATUS: { passed: '서류 합격' }, fmt: String, measure: () => 0,
   });
   vm.runInContext(fs.readFileSync(require.resolve('../public/ai.js'), 'utf8'), page);
   const q = { id: 'q', title: '협업', prompt: '', content: '', status: 'draft', limit: { unit: 'none' }, materialIds: ['m'] };
-  const text = page.aiInstructions({ name: '기관', questions: [q] }, q);
-  assert.match(text, /- 상태: 작성 전\n/);
-  assert.match(page.aiInstructions({ name: '기관', status: 'passed', questions: [q] }, q), /- 상태: 완료\n/);
+  const text = page.aiInstructions({ name: '기관', status: 'passed', questions: [q] }, q);
+  assert.match(text, /- 진행 상태: 서류 합격\n/);
+  assert.doesNotMatch(text, /- 상태: |작성 전|초안/);
   assert.match(text, /- 연결한 소재: 야학에서 가르쳤다\n/);
   assert.match(text, /### 야학에서 가르쳤다\n- 메모: 야학에서 가르쳤다\n출석률이 올랐다\n/);
   assert.doesNotMatch(text, /\[\[사진/);

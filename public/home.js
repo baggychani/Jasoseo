@@ -274,7 +274,6 @@ const { renderHome, renderNav, HomeUndo } = (() => {
 
   function projectCard(p) {
     const dd = p.status === 'writing' ? dday(p.deadline) : null;
-    const done = p.questions.filter(q => questionState(p, q).key === 'done').length;
     return `<a class="pcard ${p.pinned ? 'pinned' : ''}" href="#/p/${p.id}">
       <div class="pc-top">
         ${statusPill(p.status)}
@@ -284,9 +283,8 @@ const { renderHome, renderNav, HomeUndo } = (() => {
       </div>
       <div class="pc-name">${esc(p.name)}</div>
       <div class="pc-role">${esc(p.role) || '&nbsp;'}</div>
-      <div class="pc-bar" aria-hidden="true"><i style="width:${p.questions.length ? done / p.questions.length * 100 : 0}%"></i></div>
       <div class="pc-foot">
-        <span>문항 ${done}/${p.questions.length} 완료</span>
+        <span>${p.questions.length}문항</span>
         <span>${p.deadline ? fmtDeadline(p.deadline) + ' 마감' : fmtTime(p.updatedAt)}</span>
       </div>
     </a>`;
