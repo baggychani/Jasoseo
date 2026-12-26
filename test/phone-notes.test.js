@@ -573,6 +573,17 @@ test('열려 있던 창: 핸드폰에서 버린 글을 창에서 고쳤으면 �
   assert.equal((await s.results()).get(kept.id).result, 'chosen');
 });
 
+test('PC에서 지운 지원서를 되살리면 핸드폰 글과 나란히 보고 고를 수 있다', async t => {
+  const s = await setup(t), note = await s.answer(FIRST, PHONE), key = await s.projectStore.deleteProject(P);
+  await s.take();
+  assert.equal((await s.phone.state()).asks[0].reason, 'gone');
+  await s.trash.restoreItem('project', key);
+  const { asks: [ask] } = await s.phone.state();
+  assert.deepEqual([ask.reason, ask.now, ask.want], ['both', FIRST, PHONE]);
+  await s.phone.choose({ id: note.id, field: 'content', use: 'phone', seen: FIRST });
+  assert.equal(await s.content(), PHONE);
+});
+
 // ---------- 핸드폰에서 고르기 ----------
 const choice = (s, of, use, more) => s.send({ kind: 'question.choose', projectId: P, questionId: Q, of: of.id, field: 'content', use, base: PC, next: PHONE, ...more });
 
