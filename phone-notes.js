@@ -587,8 +587,9 @@ function createPhoneNotes({ root, dirs, projectStore, lists, trash, log }) {
       // PC에서 직접 같은 글로 고쳤다면 물을 것이 없다.
       const keep = row.keep.filter(f => !item || !same(type, f, item[f], row.want[f]));
       if (keep.length < row.keep.length) settled.push({ ...row, keep, result: keep.length ? 'kept' : 'chosen', use: 'same' });
+      // PC에서 지웠던 글을 되살렸으면 두 글을 견주어 고른다.
       for (const field of keep) asks.push({
-        ...describe(row, at), field, reason: !item ? 'gone' : row.reason === 'gone' ? 'both' : row.reason, // 휴지통에서 되살렸으면 두 글을 견준다 locked: !!item && lockedNow(at, field),
+        ...describe(row, at), field, reason: !item ? 'gone' : row.reason === 'gone' ? 'both' : row.reason, locked: !!item && lockedNow(at, field),
         now: item ? item[field] ?? emptyOf(type, field) : null, nowAt: item?.updatedAt || project?.updatedAt || 0, want: row.want[field],
       });
     }
