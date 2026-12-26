@@ -135,13 +135,14 @@ PC에서 직접 만들려면 커밋한 뒤 `packaging\build.ps1`을 실행하세
 안드로이드판([Jasoseorab-Android](https://github.com/baggychani/Jasoseorab-Android))에서 고친 글이 기기 연동 중인 PC에 나타납니다. 핸드폰은 PC의 글을 읽기만 하고, 고친 내용은 연동 폴더 옆의 `Jasoseorab-Phone`에 매번 새 파일로 남깁니다. PC는 그 폴더에 아무것도 쓰거나 지우지 않으며, 폴더를 쓰는 중인 PC 한 대만 원본에 넣습니다.
 
 - **핸드폰에서만 고친 글**은 앱을 열거나 창으로 돌아올 때, 쓰는 동안에는 약 15초마다 확인해 넣습니다. 넣기 직전 글과 핸드폰 글이 모두 수정 기록에 남습니다.
-- **PC와 핸드폰에서 모두 고친 글**은 PC의 글을 그대로 두고 두 글의 전체 내용을 나란히 보여 줍니다. 고르지 않은 글도 남습니다. 나중에 고르려면 왼쪽 메뉴의 **핸드폰 글 고르기**를 누릅니다.
+- **PC와 핸드폰에서 모두 고친 글**은 PC의 글을 그대로 두고 두 글의 전체 내용을 나란히 보여 줍니다. 고르지 않은 글도 남습니다. 나중에 고르려면 왼쪽 메뉴의 **핸드폰 글 고르기**를 누릅니다. 핸드폰에서 골라도 똑같이 들어갑니다.
+- **핸드폰에서 버린 글**은 PC에서도 휴지통으로 가고, 핸드폰에서 되돌리면 돌아옵니다. 핸드폰이 마지막으로 본 뒤에 PC에서 고친 글과 제출한 지원서에서 뺀 문항은 그대로 두고 핸드폰에 돌려줍니다. 핸드폰에서 완전히 지워도 PC의 휴지통에는 남습니다. PC의 휴지통에서 되살리면 핸드폰에도 돌아옵니다.
 - 제출한 지원서, PC에서 지운 글, 핸드폰에서 사진이나 파일이 빠진 소재도 저절로 바꾸지 않고 물어봅니다.
 - **기기 연동 → 핸드폰 글 → 보기**에서 최근 2주 동안 들어온 글의 고치기 전과 후를 보고 되돌릴 수 있습니다. 지원서의 메모와 설정은 **전체 읽기 → 보관본**에도 남습니다.
 - 핸드폰 글이 들어오는 날마다, 넣기 전의 지원서·소재·스펙 한 벌을 이 컴퓨터의 `data-backups/before-phone-…`에 따로 둡니다. 이 사본을 만들지 못하면 핸드폰 글을 넣지 않고 다음에 다시 시도합니다.
 - 창에서 글을 쓰는 동안 핸드폰 글이 들어오면, 창에서 손대지 않은 칸에는 핸드폰 글을 넣고 같은 칸을 고쳤으면 창의 글을 두고 물어봅니다.
 
-파일 하나는 `{ app, version, folderId, id, device, after, at, kind, …, base, next }`입니다. `base`는 핸드폰이 고치기 전에 본 값, `next`는 고친 값이고, `base`가 지금 값과 같을 때만 넣습니다. `kind`는 `question.content`와 `project`·`question`·`material`·`spec`의 `.update`·`.create`입니다. 처리 결과는 `history/phone-notes/YYYY-MM.jsonl`에 한 줄씩 덧붙이며 핸드폰이 이것을 읽습니다. 번호가 같으면 마지막 줄이 지금 상태입니다: `applied`(넣음), `kept`(`keep`에 적은 칸은 고르기를 기다림), `chosen`(골랐음). 자세한 규칙은 [phone-notes.js](phone-notes.js)와 [테스트](test/phone-notes.test.js)에 있습니다.
+파일 하나는 `{ app, version, folderId, id, device, after, at, kind, …, base, next }`입니다. `base`는 핸드폰이 고치기 전에 본 값, `next`는 고친 값이고, `base`가 지금 값과 같을 때만 넣습니다. `kind`는 `question.content`와 `project`·`question`·`material`·`spec`의 `.update`·`.create`·`.trash`·`.restore`·`.choose`입니다(문항에는 `.restore`가 없습니다). `.trash`의 `base`와 `.restore`의 `next`는 글 한 벌이고, `.choose`는 `of`(그 글을 보낸 번호), `field`, `use`(`phone`·`now`), 고를 때 보인 PC 글 `base`, 핸드폰 글 `next`를 담습니다. 처리 결과는 `history/phone-notes/YYYY-MM.jsonl`에 한 줄씩 덧붙이며 핸드폰이 이것을 읽습니다. 번호가 같으면 마지막 줄이 지금 상태입니다: `applied`(넣음), `kept`(`keep`에 적은 칸은 고르기를 기다림), `chosen`(골랐거나, `reason`의 까닭으로 넣지 않음). 버린 글을 PC에서 되살리면 `undone: ["trash"]`를 적습니다. 자세한 규칙은 [phone-notes.js](phone-notes.js)와 [테스트](test/phone-notes.test.js)에 있습니다.
 
 ## 데이터 폴더
 
