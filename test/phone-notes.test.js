@@ -462,6 +462,17 @@ test('핸드폰이 본 뒤로 PC에서 고친 글은 핸드폰에서 버려도 P
     assert.deepEqual([row.result, row.reason], ['chosen', 'changed']);
     assert.equal((await s.phone.state()).recent[0].act, 'stayed');
   }
+  // 겹쳐서 묻고 있던 글을 핸드폰에서 버리면 PC 글만 남기고 더 묻지 않는다.
+  const c = await setup(t), seen = await c.project();
+  await c.answer(FIRST, PHONE);
+  await c.type(PC);
+  await c.take();
+  assert.equal((await c.phone.state()).asks.length, 1);
+  seen.questions[0].content = PHONE;
+  await c.send({ kind: 'question.trash', projectId: P, questionId: Q, base: seen.questions[0] });
+  await c.take();
+  assert.deepEqual([await c.content(), (await c.phone.state()).asks], [PC, []]);
+  assert.ok((await c.past()).includes(PHONE));
   // 묻지 않는 칸(문항별 작성 단계, 고정 표시)만 바뀐 것은 고친 글로 보지 않는다.
   const s = await setup(t), note = await whole(s), p = await s.project();
   p.questions[0].status = 'done'; p.pinned = true;

@@ -423,7 +423,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, trash, log }) {
     }
   }
 
-  // 휴지통으로 간 글에 남아 있던 물음은 더 묻지 않는다. 핸드폰 글은 처리 기록에 남는다.
+  // 핸드폰에서 버린 글의 물음은 더 묻지 않는다. PC 글을 남긴 때도 그렇다. 핸드폰 글은 수정 기록과 처리 기록에 남는다.
   async function dropAsks(known, note) {
     for (const row of [...known.values()]) {
       if (row.result === 'kept' && (sameTarget(row, note) || (note.type !== 'question' && note.projectId && row.projectId === note.projectId))) {
@@ -460,7 +460,7 @@ function createPhoneNotes({ root, dirs, projectStore, lists, trash, log }) {
         try {
           const result = note.choose ? await applyChoice(known, note) : LISTS[note.type] ? await applyItem(note) : await applyProject(note, archived);
           await replaceOlder(known, note);
-          if (note.trash && result.result === 'applied') await dropAsks(known, note);
+          if (note.trash) await dropAsks(known, note);
           await record(known, { ...opOf(note), ...result });
           moved = true; count++;
         } catch (e) {
