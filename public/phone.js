@@ -19,14 +19,16 @@ const PhoneNotes = (() => {
   function place(e) {
     if (e.type === 'material') return ['소재 창고', itemOf(e) ? materialName(itemOf(e)) : e.title];
     if (e.type === 'spec') return ['자격·스펙', e.title];
-    return [e.project, e.type === 'question' && (e.number ? e.number + '번 문항' : '지운 문항'), e.type === 'question' && e.title];
+    return [e.project || (e.type === 'project' && e.title), e.type === 'question' && (e.number ? e.number + '번 문항' : '지운 문항'), e.type === 'question' && e.title];
   }
   function fieldName(e) {
     if (!e.field || e.field === 'content') return '';
     return NAMES[e.type][e.field] || specKind(itemOf(e)).fields.find(([k]) => k === e.field)?.[1] || '내용';
   }
   const label = e => place(e).filter(Boolean).join(' · ');
-  const link = e => e.type === 'material' ? '#/materials/' + e.itemId : e.type === 'spec' ? '#/specs/' + e.itemId
+  // 핸드폰에서 버리거나 되돌린 글. 글을 고친 것과 달리 견줄 두 글이 없다.
+  const ACTS = { trash: '휴지통으로 옮김', stayed: '핸드폰에서 버렸지만 그대로 둠', returned: '버렸다가 PC에서 되살림', restore: '버렸다가 되돌림' };
+  const link = e => e.act === 'trash' && e.type !== 'question' ? '#/trash' : e.type === 'material' ? '#/materials/' + e.itemId : e.type === 'spec' ? '#/specs/' + e.itemId
     : '#/p/' + e.projectId + (e.questionId ? '/' + e.questionId : '');
   function show(e, value) {
     if (value == null) return '';
@@ -125,7 +127,7 @@ const PhoneNotes = (() => {
   // 최근 2주 동안 핸드폰에서 들어온 글과 고른 글. 기기 연동 창에서 연다.
   function openList() {
     const rows = state.recent.map((e, i) => {
-      const what = !e.field ? '새로 만듦' : e.use === 'phone' ? '핸드폰 글로 바꿈' : e.use ? 'PC 글 그대로 둠' : '';
+      const what = e.act ? ACTS[e.act] : !e.field ? '새로 만듦' : e.use === 'phone' ? '핸드폰 글로 바꿈' : e.use ? 'PC 글 그대로 둠' : '';
       const body = `<span class="ph-name">${esc(label(e))}</span><span class="ph-sub">${[e.field === 'content' ? '답변' : fieldName(e), what, fmtTime(e.t)].filter(Boolean).map(esc).join(' · ')}</span>`;
       return `<li>${e.field ? `<button data-row="${i}">${body}</button>` : `<a href="${link(e)}">${body}</a>`}</li>`;
     });
@@ -167,8 +169,10 @@ const PhoneNotes = (() => {
     const news = state.recent.filter(e => !e.use && e.t > store.get(SEEN + S.listFolderId, 0));
     if (!news.length) return;
     store.set(SEEN + S.listFolderId, last);
-    const places = [...new Set(news.map(label))];
-    toast(places.length > 1 ? `핸드폰에서 고친 글이 들어왔습니다 · ${places.length}곳` : `핸드폰에서 고친 글이 들어왔습니다 · ${places[0]}`);
+    const places = [...new Set(news.map(label))], only = act => news.every(e => e.act === act);
+    const what = only('trash') ? '핸드폰에서 버린 글을 휴지통으로 옮겼습니다' : only('stayed') ? '핸드폰에서 버렸지만 PC에서 고치거나 제출한 글이라 그대로 두었습니다'
+      : '핸드폰에서 고친 글이 들어왔습니다';
+    toast(places.length > 1 ? `${what} · ${places.length}곳` : `${what} · ${places[0]}`);
   }
   // 고를 글이 새로 생기면 한 번 열어 준다. 쓰는 중이거나 나중에 고르기로 했으면 왼쪽 메뉴에서 연다.
   function prompt() {

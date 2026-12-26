@@ -71,7 +71,7 @@ function openStores(folder) {
   const lists = createListStore({ root, dirs, daily });
   const trash = createTrashStore({ root, dirs, projectStore, lists, filesDir: attachments.filesDir,
     listFiles: attachments.listFiles, deleteFile: attachments.deleteFile, ownerExists: attachments.ownerExists, log });
-  const phone = createPhoneNotes({ root, dirs, projectStore, lists, log });
+  const phone = createPhoneNotes({ root, dirs, projectStore, lists, trash, log });
   return { root, dirs, projectStore, lists, trash, daily, phone };
 }
 
@@ -411,8 +411,21 @@ async function api(req, res, pathname, query) {
     }
     if (m === 'POST' || m === 'PUT') {
       const body = await readBody(req);
-      if (r === 'restore') return send(res, 200, await serial(() => trash.restoreItem(body.kind, body.key)));
-      if (r === 'restore-batch') return send(res, 200, await serial(() => trash.restoreItems(body.items)));
+      // 핸드폰에서 버린 글을 PC에서 되살리면 핸드폰에도 알린다. 알리지 못해도 되살린 글은 그대로 둔다.
+      const tellPhone = async ({ project, material, spec }) => {
+        const [kind, item] = project ? ['project', project] : material ? ['material', material] : ['spec', spec];
+        if (item?.id) await phone.returned(kind, item.id).catch(e => log('핸드폰에 되살린 글을 알리지 못함', e.message));
+      };
+      if (r === 'restore') return send(res, 200, await serial(async () => {
+        const back = await trash.restoreItem(body.kind, body.key);
+        await tellPhone(back);
+        return back;
+      }));
+      if (r === 'restore-batch') return send(res, 200, await serial(async () => {
+        const out = await trash.restoreItems(body.items);
+        for (const back of out.restored) await tellPhone(back);
+        return out;
+      }));
       if (r === 'expire') { const removed = await serial(() => trash.purgeTrash()); if (removed) await cleanThumbs(); return result({ removed }); }
       if (r === 'purge') {
         const action = await serial(() => trash.purgeItem(body.kind, body.key));
